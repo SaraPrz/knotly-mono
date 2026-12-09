@@ -26,7 +26,13 @@ function ProjectInner({ proj }: { proj: Project }) {
   const [rowsOpen, setRowsOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const b = proj.bracelet;
-  const setB = (patch: Partial<BraceletSettings>) => saveProject({ ...proj, bracelet: { ...b, ...patch } });
+  const setB = (patch: Partial<BraceletSettings>) => {
+    if(proj.progress.knot>0||(proj.progress.action??0)>0||proj.progress.done){
+      if(!window.confirm(lang==='fa'?'تغییر تنظیمات بافت را از ابتدا شروع می‌کند. مطمئن هستید؟':'Changing the pattern settings resets weaving progress. Continue?'))return;
+      return saveProject({...proj,bracelet:{...b,...patch},status:'design',progress:{knot:0,action:0,done:false,seconds:0,updatedAt:Date.now()}});
+    }
+    return saveProject({...proj,bracelet:{...b,...patch}});
+  };
   const fname = (proj.name || 'knotly').replace(/[^\w؀-ۿ -]+/g, '').trim() || 'knotly';
 
   const gridCanvas = useMemo(() => {

@@ -38,7 +38,11 @@ function tx<T>(store: Store, mode: IDBTransactionMode, fn: (s: IDBObjectStore) =
         if (!db) return rej(new Error('nodb'));
         const t = db.transaction(store, mode);
         const r = fn(t.objectStore(store));
-        r.onsuccess = () => res(r.result);
+        let value: T;
+        r.onsuccess = () => { value=r.result; };
+        t.oncomplete=()=>res(value);
+        t.onabort=()=>rej(t.error??new Error('transaction aborted'));
+        t.onerror=()=>rej(t.error??r.error);
         r.onerror = () => rej(r.error);
       }),
   );

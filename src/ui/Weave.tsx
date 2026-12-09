@@ -21,6 +21,10 @@ function WeaveInner({ proj }: { proj: Project }) {
   const total = plan.knots.length;
   const [ki, setKi] = useState(Math.min(proj.progress.knot, total - 1));
   const [si, setSi] = useState(Math.max(0,proj.progress.action??0));
+  const [savedAction,setSavedAction]=useState(proj.progress.action??0);
+  const [saving,setSaving]=useState(false);
+  const writeQueue=useRef<Promise<unknown>>(Promise.resolve());
+  const inFlight=useRef(0);
   const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [fast, setFast] = useState(false);
@@ -38,20 +42,24 @@ function WeaveInner({ proj }: { proj: Project }) {
   const projRef = useRef(proj);
   projRef.current = proj;
 
-  // persist progress
-  const persist = (knot: number, isDone = done) => {
-    saveProject({ ...projRef.current, status: isDone ? 'done' : 'weaving', progress: { knot, action: isDone?0:si, done: isDone, seconds: Math.round(elapsed.current), updatedAt: Date.now() } }, { thumb: false });
+  // Capture an explicit progress snapshot. A single write queue prevents older
+  // saves (including visibility changes) from overtaking a newer confirmation.
+  const cursor=useRef({knot:ki,action:si,done});
+  const persist=(knot:number=cursor.current.knot,isDone=cursor.current.done,action=cursor.current.action)=>{
+    const progress={knot:isDone?total:knot,action:isDone?0:action,done:isDone,seconds:Math.round(elapsed.current),updatedAt:Date.now()};
+    cursor.current={knot:progress.knot,action:progress.action,done:isDone};
+    inFlight.current++;setSaving(true);
+    const task=writeQueue.current.catch(()=>{}).then(()=>saveProject({...projRef.current,status:isDone?'done':'weaving',progress},{thumb:false}));
+    writeQueue.current=task;
+    void task.then(()=>setSavedAction(progress.action)).finally(()=>{inFlight.current--;if(!inFlight.current)setSaving(false);});
+    return task;
   };
-  useEffect(() => {
-    const tm = setTimeout(() => persist(ki), 400);
-    return () => clearTimeout(tm);
-  }, [ki,si,done]);
-  useEffect(() => {
-    const iv = setInterval(() => { if (document.visibilityState === 'visible') elapsed.current += 1; }, 1000);
-    const vis = () => { if (document.visibilityState === 'hidden') persist(ki); };
-    document.addEventListener('visibilitychange', vis);
-    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
-  }, [ki,si,done]);
+  useEffect(()=>{
+    const iv=setInterval(()=>{if(document.visibilityState==='visible')elapsed.current+=1;},1000);
+    const vis=()=>{if(document.visibilityState==='hidden')void persist();};
+    document.addEventListener('visibilitychange',vis);
+    return()=>{clearInterval(iv);document.removeEventListener('visibilitychange',vis);};
+  },[]);
 
   // screen wake lock
   useEffect(() => {
@@ -85,19 +93,21 @@ function WeaveInner({ proj }: { proj: Project }) {
     const c = Math.max(0, Math.min(total - 1, i));
     setKi(c);
     setSi(0);
+    void persist(c,false,0);
     setReplay((r) => r + 1);
   };
   const nextKnot = () => {
     if (ki >= total - 1) {
       setDone(true);
-      persist(total, true);
+      void persist(total, true,0);
       return;
     }
     goKnot(ki + 1);
   };
   const prevKnot = () => goKnot(ki - 1);
-  const nextAction=()=>{if(fast||si>=steps.length-1)nextKnot();else setSi(si+1);};
-  const prevAction=()=>{if(fast||si===0)prevKnot();else setSi(si-1);};
+  const goAction=(a:number)=>{const v=Math.max(0,Math.min(steps.length-1,a));setSi(v);void persist(ki,false,v);};
+  const nextAction=()=>{if(inFlight.current)return;if(fast||si>=steps.length-1)nextKnot();else goAction(si+1);};
+  const prevAction=()=>{if(inFlight.current)return;if(fast||si===0)prevKnot();else goAction(si-1);};
   const nextRow = () => goKnot(plan.rowStart[Math.min(plan.rows - 1, k.row)] ?? total - 1);
   const prevRow = () => goKnot(plan.rowStart[Math.max(0, k.row - 2)]);
   const pct = Math.round(((done ? total : ki) / total) * 100);
@@ -105,6 +115,7 @@ function WeaveInner({ proj }: { proj: Project }) {
   // keyboard (for tablets with keyboards / pedals)
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (done || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextAction(); }
       if (e.key === 'ArrowLeft') prevAction();
       if (e.key === 'ArrowDown' && fast) nextRow();
@@ -132,7 +143,7 @@ function WeaveInner({ proj }: { proj: Project }) {
           <CanvasView canvas={renderBracelet(d.comp.grid, plan, { px: 9, aspect: d.aspect, view: 'front', shape: 'flat', closure: proj.bracelet.closure, ends: true, baseColor: plan.palette[plan.baseColor] })} alt={t('previewAlt')} className="done-img" />
           <div className="row-gap">
             <Btn kind="primary" icon="learn" onClick={() => go('learn/finishing')}>{t('howToFinish')}</Btn>
-            <Btn icon="undo" onClick={() => { setDone(false); persist(total - 1, false); goKnot(total - 1); }}>{t('backToWeaving')}</Btn>
+            <Btn icon="undo" onClick={() => { setDone(false); goKnot(total - 1); }}>{t('backToWeaving')}</Btn>
           </div>
           <Btn kind="ghost" onClick={() => go(`project/${proj.id}`)}>{t('close')}</Btn>
         </div>
@@ -143,7 +154,7 @@ function WeaveInner({ proj }: { proj: Project }) {
   return (
     <div className="page weave">
       <div className="weave-top">
-        <button className="iconbtn flipx" onClick={() => { persist(ki); go(`project/${proj.id}`); }} aria-label={t('close')}><Icon name="back" /></button>
+        <button className="iconbtn flipx" onClick={async () => { await persist(); go(`project/${proj.id}`); }} aria-label={t('close')}><Icon name="back" /></button>
         <div className="weave-progress">
           <div className="bar"><i style={{ width: pct + '%' }} /></div>
           <span className="small">{t('progressLine', { p: pct, r: k.row, rt: plan.rows, k: ki + 1, kt: total })}</span>
@@ -203,7 +214,7 @@ function WeaveInner({ proj }: { proj: Project }) {
 
       <section className="card mono-coach-step" aria-live="polite">
         <small className="muted">{n(si+1)} / {n(steps.length)}</small>
-        <p data-testid="coach-action">{step.text}</p>
+        <p data-testid="coach-action" data-saved-action={savedAction} aria-busy={saving}>{step.text}</p>
         <p className="muted small">{lang==='fa'?'فقط وقتی حرکت را با نخ واقعی انجام دادید، مرحله بعد را بزنید.':'Continue only when you have done the action with your real threads.'}</p>
       </section>
       <Btn block onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>{lang==='fa'?'نقشه و گزینه‌های بیشتر':'Pattern & more options'}</Btn>
@@ -212,7 +223,7 @@ function WeaveInner({ proj }: { proj: Project }) {
       <ol className="steps">
         {steps.map((s, i) => (
           <li key={i} className={`${i === si ? 'on' : ''} ${i < si ? 'past' : ''} k-${s.kind}`}>
-            <button onClick={() => { setSi(i); setReplay((r) => r + 1); }}>
+            <button onClick={() => { goAction(i); setReplay((r) => r + 1); }}>
               <span className="step-n">{n(i + 1)}</span>
               <span>{s.text}</span>
             </button>
@@ -220,8 +231,8 @@ function WeaveInner({ proj }: { proj: Project }) {
         ))}
       </ol>
       <div className="step-nav">
-        <Btn small kind="ghost" icon="back" className="flipx-icon" onClick={() => setSi(Math.max(0, si - 1))} disabled={si === 0}>{t('prevStep')}</Btn>
-        <Btn small kind="ghost" icon="fwd" className="flipx-icon" onClick={() => setSi(Math.min(steps.length - 1, si + 1))} disabled={si >= steps.length - 1}>{t('nextStep')}</Btn>
+        <Btn small kind="ghost" icon="back" className="flipx-icon" onClick={() => goAction(si - 1)} disabled={si === 0}>{t('prevStep')}</Btn>
+        <Btn small kind="ghost" icon="fwd" className="flipx-icon" onClick={() => goAction(si + 1)} disabled={si >= steps.length - 1}>{t('nextStep')}</Btn>
       </div>
 
       <div className="live card">
@@ -233,7 +244,7 @@ function WeaveInner({ proj }: { proj: Project }) {
       <div className="weave-bottom" dir="ltr">
         {fast && <button className="wbtn" onClick={prevRow} aria-label={t('prevRow')}><Icon name="up" /><small>{t('row')}</small></button>}
         <button className="wbtn" onClick={prevAction} aria-label={t('back')} disabled={ki===0&&(fast||si===0)}><Icon name="back" /><small>{t('back')}</small></button>
-        <button className="wbtn primary" onClick={nextAction} data-testid="next-knot"><Icon name="check" /><span>{fast||si>=steps.length-1?t('nextKnot'):lang==='fa'?'انجام دادم، بعدی':'Done, next step'}</span></button>
+        <button className="wbtn primary" onClick={nextAction} disabled={saving} data-testid="next-knot"><Icon name="check" /><span>{fast||si>=steps.length-1?t('nextKnot'):lang==='fa'?'انجام دادم، بعدی':'Done, next step'}</span></button>
         {fast && <button className="wbtn" onClick={nextRow} aria-label={t('nextRow')}><Icon name="down" /><small>{t('row')}</small></button>}
       </div>
     </div>

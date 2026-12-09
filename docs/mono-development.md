@@ -29,3 +29,5 @@ Manual erase/restore brush with bounded undo, optional border-based background r
 
 ## First hands-on course
 A dedicated first-knot route leads a novice through two-thread preparation, two half-hitches and a manual self-check, then generates a five-base-string practice project using the real engine. It reuses existing schematic motion; no claim of hand-tracking or physically validated knot geometry. Binary shape candidates that preserve tiny details may remain visible even if a generic fidelity metric penalizes them. Subject editing now preserves the full-resolution edited mask across reopenings within the draft.
+
+Progress restoration regression was caught by Chromium. Writes now await transaction completion and coach confirmations are queued as explicit snapshots; the test verifies the exact saved project and action after reload. Changes to bracelet settings after confirmed progress require confirmation before resetting the physical plan.

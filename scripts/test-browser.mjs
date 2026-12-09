@@ -58,9 +58,10 @@ try {
   await page.getByTestId('next-knot').click();
   assert.notEqual(await page.getByTestId('coach-action').textContent(),firstAction);
   const action=await page.getByTestId('coach-action').textContent();
-  await page.waitForFunction(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').getAll();r.onsuccess=()=>resolve(r.result);});db.close();return p.some(v=>v.progress.action===1);});
+  await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('data-saved-action')==='1'&&document.querySelector('[data-testid=coach-action]')?.getAttribute('aria-busy')==='false');
+  await page.waitForFunction(async id=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>resolve(r.result);});db.close();return p?.progress.action===1;},projectId);
   await page.reload();await page.getByTestId('coach-action').waitFor();
-  assert.equal(await page.getByTestId('coach-action').textContent(),action);
+  await page.waitForFunction(expected=>document.querySelector('[data-testid=coach-action]')?.textContent===expected,action);
   await page.goto(url+'/dist/#/learn/first-knot');
   await page.getByTestId('first-knot-next').waitFor();
   for(let i=0;i<9;i++)await page.getByTestId('first-knot-next').click();
