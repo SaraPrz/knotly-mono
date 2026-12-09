@@ -6,7 +6,7 @@ import { binaryShapes, type ShapeReference } from './binary-shape';
 import type { Motif, Orientation } from './types';
 
 export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number };
-export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; all: Candidate[] };
+export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; all: Candidate[] };
 type Reference = ShapeReference & {bgRemovedPx:number};
 function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
   const c=drawFramed(src,p.frame,p.w*4,p.h*4,p.cellAspect);
@@ -66,5 +66,7 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
   const distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
   const easy=distinct.filter(c=>c.complexity<recommended.complexity && visual(c)<=visual(recommended)+0.10).sort((a,b)=>a.complexity-b.complexity||visual(a)-visual(b))[0];
   const detail=distinct.filter(c=>c!==easy && visual(c)<visual(recommended)).sort((a,b)=>visual(a)-visual(b))[0];
-  return {recommended,easy,detail,baseline,manual:all[0],all};
+  const protectedShape=all.find(c=>c.id==='shape-detail');
+  const protectedCandidate=protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
+  return {recommended,easy,detail,baseline,manual:all[0],protected:protectedCandidate,all};
 }

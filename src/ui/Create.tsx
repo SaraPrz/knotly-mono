@@ -32,11 +32,12 @@ export function Create() {
   const cellAspect = orientation === 'horizontal' ? cal.rowH / cal.knotW : cal.knotW / cal.rowH;
   const [p, setP] = useState<ip.ConvertParams>(draft.current.params ?? ip.defaultParams(24, 14, cellAspect));
   const [choices, setChoices] = useState<CandidateSet | null>(null);
-  const [picked, setPicked] = useState<'recommended'|'easy'|'detail'|'baseline'|'manual'>('recommended');
+  const [picked, setPicked] = useState<'recommended'|'easy'|'detail'|'baseline'|'manual'|'protected'>('recommended');
   const result = choices?.[picked] ?? choices?.recommended ?? null;
   const [showAdjust, setShowAdjust] = useState(false);
   const [sourceOriginal,setSourceOriginal]=useState<HTMLCanvasElement|null>(draft.current.sourceOriginal??null);
   const [editSubject,setEditSubject]=useState(false);
+  const [subjectMask,setSubjectMask]=useState<HTMLCanvasElement|null>(draft.current.subjectMask??null);
   const [conversionError, setConversionError] = useState(false);
   const [processingMode,setProcessingMode]=useState<'worker'|'fallback'|null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,7 +51,7 @@ export function Create() {
 
   // Keep draft between navigations.
   useEffect(() => {
-    draft.current = { ...draft.current, src, sourceOriginal, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, params: p };
+    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, params: p };
   });
 
   const rotatedRatio = (image: HTMLCanvasElement, degrees: number) => {
@@ -99,7 +100,7 @@ export function Create() {
     if (!f) return;
     try {
       const c = await ip.loadImage(f);
-      setSrc(c);setSourceOriginal(c);setEditSubject(false);
+      setSrc(c);setSourceOriginal(c);setSubjectMask(null);setEditSubject(false);
       setImgName(f.name.replace(/\.[^.]+$/, ''));
       setSuggest(null);
       setP((q) => ({ ...q, frame: ip.defaultFrame() }));
@@ -120,7 +121,7 @@ export function Create() {
 
   const openSaved = async (img: SavedImage) => {
     const c = await ip.loadImage(img.blob);
-    setSrc(c);setSourceOriginal(c);setEditSubject(false);
+    setSrc(c);setSourceOriginal(c);setSubjectMask(null);setEditSubject(false);
     setImgName(img.name.replace(/\.[^.]+$/, ''));
     setImageId(img.id);
     setP((q) => ({ ...q, frame: ip.defaultFrame() }));
@@ -240,7 +241,7 @@ export function Create() {
     <div className="page create">
       <Header
         title={t('createTitle')}
-        back={() => { setSrc(null); setSourceOriginal(null); setEditSubject(false); setChoices(null); }}
+        back={() => { setSrc(null); setSourceOriginal(null); setSubjectMask(null); setEditSubject(false); setChoices(null); }}
         right={<IconBtn icon="image" label={t('changeImage')} onClick={() => fileRef.current?.click()} />}
       />
       <input ref={fileRef} type="file" accept={ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} data-testid="file-input" />
@@ -253,9 +254,9 @@ export function Create() {
           <div className="pix-stage woven" dir="ltr"><CanvasView canvas={woven} alt={t('wovenPreview')} /></div>
           {estimate&&<div className="mono-estimate"><span><b>{n(estimate.baseStrings)}</b> {t('baseStrings')}</span><span><b>{n(estimate.widthCm,1)}</b> {t('cm')}</span><span><b>{fmtMinutes(estimate.minutesLow,lang)}–{fmtMinutes(estimate.minutesHigh,lang)}</b></span></div>}
           <div className="mono-candidates" role="group" aria-label={lang==='fa'?'انتخاب الگو':'Choose a pattern'}>
-            {(['recommended','easy','detail','baseline','manual'] as const).filter(k=>choices?.[k]&&(showAdjust||k==='recommended'||k==='easy'||k==='detail'||k===picked)).map(k=>{
+            {(['recommended','easy','detail','protected','baseline','manual'] as const).filter(k=>choices?.[k]&&(showAdjust||k==='recommended'||k==='easy'||k==='detail'||k==='protected'||k===picked)).map(k=>{
               const c=choices![k]!;
-              const labels={recommended:lang==='fa'?'پیشنهادی':'Recommended',easy:lang==='fa'?'بافت آسان‌تر':'Easier',detail:lang==='fa'?'شباهت بیشتر':'More faithful',baseline:lang==='fa'?'موتور اولیه':'Original engine',manual:lang==='fa'?'تنظیمات دستی':'Manual settings'};
+              const labels={recommended:lang==='fa'?'پیشنهادی':'Recommended',easy:lang==='fa'?'بافت آسان‌تر':'Easier',detail:lang==='fa'?'شباهت بیشتر':'More faithful',baseline:lang==='fa'?'موتور اولیه':'Original engine',manual:lang==='fa'?'تنظیمات دستی':'Manual settings',protected:lang==='fa'?'حفظ جزئیات ریز':'Preserve tiny details'};
               return <button key={k} type="button" className={'mono-option '+(picked===k?'on':'')} aria-pressed={picked===k} onClick={()=>setPicked(k)} data-testid={'candidate-'+k}>
                 <MiniPattern motif={c.motif} aspect={cellAspect}/>
                 <b>{labels[k]}</b><small>{n(c.motif.palette.length)} {lang==='fa'?'رنگ':'colors'} · {n(analyzeDetail(c.motif,orientation).changesPerRow,1)} {lang==='fa'?'تغییر رنگ در رج':'changes / row'}</small>
@@ -265,10 +266,10 @@ export function Create() {
           <p className="muted small">{lang==='fa'?'اگر جزئیات مهم ناپدید شده‌اند، تعداد نخ‌های پایه را بیشتر کنید یا تصویر را برش دهید.':'If key features disappear, increase the number of base strings or crop closer to the subject.'}</p>
         </>}
         <Btn block data-testid="edit-subject" onClick={()=>setEditSubject(v=>!v)}>{lang==='fa'?'حذف پس‌زمینه یا اصلاح سوژه':'Clean up the subject'}</Btn>
-        {sourceOriginal&&src!==sourceOriginal&&<Btn small kind="ghost" onClick={()=>{setSrc(sourceOriginal);setFrame(ip.defaultFrame());}}>{lang==='fa'?'بازگشت به تصویر اصلی':'Restore original image'}</Btn>}
+        {sourceOriginal&&src!==sourceOriginal&&<Btn small kind="ghost" onClick={()=>{setSrc(sourceOriginal);setSubjectMask(null);setFrame(ip.defaultFrame());}}>{lang==='fa'?'بازگشت به تصویر اصلی':'Restore original image'}</Btn>}
         <Btn block data-testid="adjust-pattern" onClick={()=>setShowAdjust(v=>!v)} aria-expanded={showAdjust}>{lang==='fa'?'تنظیم تصویر و اندازه':'Adjust image & size'}</Btn>
       </section>
-      {editSubject&&<SubjectEditor source={sourceOriginal??src} onClose={()=>setEditSubject(false)} onApply={c=>{setSrc(c);setP(q=>({...q,bgMode:'none',frame:ip.defaultFrame()}));setEditSubject(false);}}/>}
+      {editSubject&&<SubjectEditor source={sourceOriginal??src} edited={subjectMask} onClose={()=>setEditSubject(false)} onApply={(c,mask)=>{setSubjectMask(mask);setSrc(c);setP(q=>({...q,bgMode:'none',frame:ip.defaultFrame()}));setEditSubject(false);}}/>}
       <div hidden={!showAdjust}>
       <section className="compare" aria-busy={busy}>
         <figure>

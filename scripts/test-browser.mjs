@@ -61,6 +61,11 @@ try {
   await page.waitForFunction(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').getAll();r.onsuccess=()=>resolve(r.result);});db.close();return p.some(v=>v.progress.action===1);});
   await page.reload();await page.getByTestId('coach-action').waitFor();
   assert.equal(await page.getByTestId('coach-action').textContent(),action);
+  await page.goto(url+'/dist/#/learn/first-knot');
+  await page.getByTestId('first-knot-next').waitFor();
+  for(let i=0;i<9;i++)await page.getByTestId('first-knot-next').click();
+  await page.getByTestId('first-sampler').click();
+  await page.waitForURL(/#\/project\//);
   await page.goto(url + '/dist/#/learn/materials');
   await page.getByTestId('lesson-next').waitFor();
   await page.getByTestId('lesson-next').click();

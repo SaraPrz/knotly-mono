@@ -378,3 +378,5 @@ p { margin: .3em 0 .8em; }
 .mono-brush-row .btn{flex:1}
 .mono-estimate{display:flex;flex-wrap:wrap;gap:10px;font-size:.8rem;color:var(--ink2)}
 .mono-estimate span{background:var(--bg2);border-radius:8px;padding:8px}
+
+.mono-mask-canvas{margin-inline:auto;max-height:none;object-fit:initial}

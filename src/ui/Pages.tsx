@@ -40,7 +40,7 @@ export function Home() {
         <h2>{t('heroTitle')}</h2>
         <p className="muted">{t('heroText')}</p>
         <Btn kind="primary" icon="image" onClick={() => go('create')} data-testid="cta-create">{t('createFromImage')}</Btn>
-        <Btn icon="learn" onClick={() => go('learn/materials')} data-testid="cta-learn">{lang === 'fa' ? 'از صفر بافتن را یاد بگیر' : 'Learn to weave from scratch'}</Btn>
+        <Btn icon="learn" onClick={() => go('learn/first-knot')} data-testid="cta-learn">{lang === 'fa' ? 'از صفر بافتن را یاد بگیر' : 'Learn to weave from scratch'}</Btn>
       </section>
 
       {active && (

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {getKV,setKV} from '../core/storage';
+import {FirstKnot} from './FirstKnot';
 import { useStore, go } from '../ui/store';
 import { Header, Btn } from '../ui/components';
 import { Icon } from '../ui/icons';
@@ -12,6 +13,7 @@ export function Learn({ lessonId }: { lessonId?: string }) {
   const { t, lang, n } = useStore();
   const [progress,setProgress]=useState<Record<string,number>>({});
   useEffect(()=>{let active=true;getKV<Record<string,number>>('learning-progress').then(p=>{if(active)setProgress(p??{});});return()=>{active=false;};},[lessonId]);
+  if(lessonId==='first-knot')return <FirstKnot/>;
   if (lessonId) {
     const i = LESSONS.findIndex((l) => l.id === lessonId);
     const L = LESSONS[i];
@@ -28,6 +30,7 @@ export function Learn({ lessonId }: { lessonId?: string }) {
   return (
     <div className="page">
       <Header title={t('learn')} />
+      <section className="card mono-lesson-action"><h2>{lang==='fa'?'اولین گره را با هم ببافیم':'Make your first knot'}</h2><p>{lang==='fa'?'فقط دو نخ و چسب لازم داری. مرحله به مرحله با نخ واقعی تمرین کن.':'You only need two threads and tape. Practise each motion with real thread.'}</p><Btn block kind="primary" onClick={()=>go('learn/first-knot')}>{lang==='fa'?'شروع تمرین':'Start hands-on practice'}</Btn></section>
       <p className="muted">{t('learnIntro')}</p>
       {groups.map((g) => (
         <section key={g}>

@@ -3,7 +3,7 @@ import {Btn,Slider} from './components';
 import {removeBackground} from '../core/imageproc';
 import {useStore} from './store';
 
-export function SubjectEditor({source,onApply,onClose}:{source:HTMLCanvasElement;onApply:(c:HTMLCanvasElement)=>void;onClose:()=>void}){
+export function SubjectEditor({source,edited,onApply,onClose}:{source:HTMLCanvasElement;edited?:HTMLCanvasElement|null;onApply:(c:HTMLCanvasElement,mask:HTMLCanvasElement)=>void;onClose:()=>void}){
   const {lang}=useStore(),fa=lang==='fa';
   const ref=useRef<HTMLCanvasElement>(null), original=useRef<ImageData|null>(null);
   const history=useRef<ImageData[]>([]),pointer=useRef<number|null>(null),last=useRef<[number,number]|null>(null);
@@ -11,8 +11,8 @@ export function SubjectEditor({source,onApply,onClose}:{source:HTMLCanvasElement
   useEffect(()=>{
     const c=ref.current!;c.width=source.width;c.height=source.height;
     const ctx=c.getContext('2d',{willReadFrequently:true})!;ctx.drawImage(source,0,0);
-    original.current=ctx.getImageData(0,0,c.width,c.height);history.current=[];setCount(0);
-  },[source]);
+    original.current=ctx.getImageData(0,0,c.width,c.height);if(edited&&edited.width===c.width&&edited.height===c.height){ctx.clearRect(0,0,c.width,c.height);ctx.drawImage(edited,0,0);}history.current=[];setCount(0);
+  },[source,edited]);
   const snapshot=()=>{
     const c=ref.current!,ctx=c.getContext('2d')!;
     history.current.push(ctx.getImageData(0,0,c.width,c.height));
@@ -50,14 +50,14 @@ export function SubjectEditor({source,onApply,onClose}:{source:HTMLCanvasElement
     if(x1<0){setEmpty(true);return;}setEmpty(false);
     const out=document.createElement('canvas'),pad=Math.ceil(Math.max(x1-x0,y1-y0)*.05);
     if(crop){x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(c.width-1,x1+pad);y1=Math.min(c.height-1,y1+pad);}else{x0=0;y0=0;x1=c.width-1;y1=c.height-1;}
-    out.width=x1-x0+1;out.height=y1-y0+1;out.getContext('2d')!.drawImage(c,x0,y0,out.width,out.height,0,0,out.width,out.height);onApply(out);
+    out.width=x1-x0+1;out.height=y1-y0+1;out.getContext('2d')!.drawImage(c,x0,y0,out.width,out.height,0,0,out.width,out.height);const mask=document.createElement('canvas');mask.width=c.width;mask.height=c.height;mask.getContext('2d')!.drawImage(c,0,0);onApply(out,mask);
   };
   const [empty,setEmpty]=useState(false);
   return <section className="card mono-subject" data-testid="subject-editor">
     <h3>{fa?'سوژه را جدا کنید':'Clean up the subject'}</h3>
     <p className="muted small">{fa?'پس‌زمینه را حذف کنید یا قسمت‌های مهم را برگردانید. تصویر اصلی تغییر نمی‌کند.':'Remove unwanted areas or restore important details. Your original stays unchanged.'}</p>
     <div className="mono-brush-row"><Btn small onClick={auto} data-testid="auto-mask">{fa?'حذف پس‌زمینه مشابه':'Remove similar background'}</Btn><Btn small disabled={!count} onClick={undo} data-testid="mask-undo">{fa?'برگرداندن':'Undo'}</Btn></div>
-    <canvas ref={ref} className="mono-mask-canvas checker" data-testid="mask-canvas" aria-label={fa?'ویرایش سوژه تصویر':'Image subject brush'} onPointerDown={e=>{if(pointer.current!==null)return;pointer.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);snapshot();last.current=null;paint(e);}} onPointerMove={e=>{if(pointer.current===e.pointerId)paint(e);}} onPointerUp={e=>{if(pointer.current===e.pointerId){paint(e);pointer.current=null;last.current=null;}}} onPointerCancel={()=>{pointer.current=null;last.current=null;}}/>
+    <canvas ref={ref} className="mono-mask-canvas checker" style={{width:`min(100%, ${430*source.width/source.height}px)`}} data-testid="mask-canvas" aria-label={fa?'ویرایش سوژه تصویر':'Image subject brush'} onPointerDown={e=>{if(pointer.current!==null)return;pointer.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);snapshot();last.current=null;paint(e);}} onPointerMove={e=>{if(pointer.current===e.pointerId)paint(e);}} onPointerUp={e=>{if(pointer.current===e.pointerId){paint(e);pointer.current=null;last.current=null;}}} onPointerCancel={()=>{pointer.current=null;last.current=null;}}/>
     <div className="mono-brush-row"><Btn kind={mode==='remove'?'primary':'soft'} onClick={()=>setMode('remove')} aria-pressed={mode==='remove'}>{fa?'پاک کردن':'Erase'}</Btn><Btn kind={mode==='restore'?'primary':'soft'} onClick={()=>setMode('restore')} aria-pressed={mode==='restore'}>{fa?'برگرداندن جزئیات':'Restore'}</Btn></div>
     <Slider label={fa?'اندازه قلم':'Brush size'} value={size} min={2} max={30} onChange={setSize} unit="%"/>
     <Slider label={fa?'حساسیت حذف خودکار':'Automatic removal tolerance'} value={tolerance} min={0} max={100} onChange={setTolerance}/>
