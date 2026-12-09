@@ -50,13 +50,13 @@ function ProjectInner({ proj }: { proj: Project }) {
       [t('baseStrings'), n(meas.baseStrings)],
       [t('difficulty'), t(meas.difficulty)],
       [t('timeLabel'), `${fmtMinutes(meas.minutesLow, lang)} – ${fmtMinutes(meas.minutesHigh, lang)}`],
-      [t('technique'), `${b.straightEdges ? t('straightEdges') : t('normalEdges')} · ${b.carry === 'inside' ? t('carryInside') : t('carryFloat')}`],
+      [t('technique'), `${b.straightEdges ? t('straightEdges') : t('normalEdges')} · ${b.carry === 'inside' ? t('carryInside') : t('carryFloat')}${plan.colorSwitch==='flat'?' · Flat Alpha':''}`],
     ] as [string, string][],
     threadsTitle: t('materials'),
     threads: meas.threads.map((th) => [plan.palette[th.color], threadLabel(th), `${n(th.count)} × ${n(th.lengthCm)} ${t('cm')}`] as [string, string, string]),
     gridTitle: t('patternGrid'),
     rowsTitle: t('writtenRows'),
-    notes: [t('noteEstimates'), t('noteGrid'), t('noteEdges'), t('noteCarry')],
+    notes: [t('noteEstimates'), t('noteGrid'), t('noteEdges'), t('noteCarry'), ...(plan.colorSwitch==='flat'?[lang==='fa'?'آلفای تخت: در تعویض رنگ داخل رج، نخ قبلی بین دو نیم‌گره رنگ جدید قرار می‌گیرد؛ در لبه‌ها تعویض عادی است. راهنمای مرحله‌ای را ببینید.':'Flat Alpha: at interior colour switches sandwich the old thread between the new thread’s two half-hitches; use regular switches on edges. See the guided coach.']:[])],
     page: t('page'),
   });
   function threadLabel(th: (typeof meas.threads)[number]) {
@@ -165,6 +165,11 @@ function ProjectInner({ proj }: { proj: Project }) {
         <label className="field-label">{t('carryMode')}</label>
         <Seg value={b.carry} onChange={(v) => setB({ carry: v })} options={[{ v: 'inside', l: t('carryInside') }, { v: 'float', l: t('carryFloat') }]} />
         <p className="muted small">{b.carry === 'inside' ? t('carryInsideHint') : t('carryFloatHint')}</p>
+        {b.carry==='float' && <>
+          <Toggle label={lang==='fa'?'تعویض رنگ آلفای تخت (آزمایشی)':'Flat Alpha colour switches (experimental)'} value={b.colorSwitch==='flat'} onChange={v=>setB({colorSwitch:v?'flat':'regular'})} />
+          <p className="muted small">{lang==='fa'?'نخ رنگ قبلی بین دو نیم‌گره قرار می‌گیرد. در لبه‌ها تعویض معمولی انجام می‌شود. هنوز با بافت فیزیکی تأیید نشده است.':'The old thread is trapped between the two half-hitches; edge switches stay regular. Not yet physically validated.'}</p>
+          <Btn small kind="ghost" onClick={()=>go('learn/flatalpha')}>{lang==='fa'?'آموزش تکنیک':'Learn the technique'}</Btn>
+        </>}
         {meas.maxFloat > 6 && b.carry === 'float' && <div className="notice warn small">{t('longFloats', { n: meas.maxFloat })}</div>}
         <Toggle label={t('introduceWhenNeeded')} hint={t('introduceHint')} value={b.introduceWhenNeeded} onChange={(v) => setB({ introduceWhenNeeded: v })} />
         <label className="field-label">{t('baseColor')}</label>

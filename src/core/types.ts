@@ -34,8 +34,9 @@ export interface BraceletSettings {
   repeatGap: number; // background rows between repeats
   orientation: Orientation;
   closure: Closure;
-  straightEdges: boolean; // Flat Alpha straight-edge technique (BF / FB edge knots)
+  straightEdges: boolean; // BF / FB edge knots (independent of colour-switch technique)
   carry: CarryMode;
+  colorSwitch?: 'regular' | 'flat'; // flat switch requires float carry
   introduceWhenNeeded: boolean;
   baseColor: number; // palette index for the base strings
 }
@@ -72,6 +73,7 @@ export interface Knot {
   color: number; // palette index of the leading (working) string that ties this knot
   prevColor: number | null;
   colorChange: boolean;
+  tuckPrevious?: number; // previous working thread sandwiched between the two half-hitches
   firstUse: boolean; // first knot ever tied with this colour (thread must be introduced)
   lastUse: boolean; // last knot ever tied with this colour
   edge: 'left' | 'right' | null;
@@ -104,6 +106,7 @@ export interface Plan {
   baseColor: number;
   straightEdges: boolean;
   carry: CarryMode;
+  colorSwitch?: 'regular' | 'flat';
   colorChanges: number;
 }
 

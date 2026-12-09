@@ -96,6 +96,8 @@ export interface KnotAnimProps {
   replayKey?: number;
   manualProgress?: number;
   contrastNote?: string;
+  tuckColor?: string;
+  tuckLabel?: string;
 }
 
 export function KnotAnim(p: KnotAnimProps) {
@@ -168,8 +170,14 @@ export function KnotAnim(p: KnotAnimProps) {
         const x = bx + side * 26;
         return strokeThread([[bx + side * 8, Y0 - 30], [x, Y0], [x + side * 4, Y0 + 60], [x + side * 2, Y0 + 130]], 'wait');
       })()}
-      {/* front layer */}
-      {all.map((a, i) => runs(a.segs, 'f', back).map((r, j) => strokeThread(r, `f${i}${j}`)))}
+      {/* front layer: show the old working string between the half-hitches. */}
+      {all.slice(0,1).map((a,i)=>runs(a.segs,'f',back).map((r,j)=>strokeThread(r,`f${i}${j}`)))}
+      {p.tuckColor && (()=>{const direction=((p.hitches[0]==='b')!==back)?-1:1;const y=Y0+STEP-3;return <g>
+        <path d={`M${bx-direction*96},${y-32} Q${bx-direction*40},${y-6} ${bx},${y} Q${bx+direction*48},${y+4} ${bx+direction*98},${y+38}`} fill="none" stroke={shade(p.tuckColor,-0.25)} strokeWidth={8} strokeLinecap="round"/>
+        <path d={`M${bx-direction*96},${y-32} Q${bx-direction*40},${y-6} ${bx},${y} Q${bx+direction*48},${y+4} ${bx+direction*98},${y+38}`} fill="none" stroke={p.tuckColor} strokeWidth={5} strokeLinecap="round"/>
+        <text x={bx} y={36} textAnchor="middle" fontSize="12" fill="currentColor">{p.tuckLabel}</text>
+      </g>;})()}
+      {all.slice(1).map((a,i)=>runs(a.segs,'f',back).map((r,j)=>strokeThread(r,`f${i+1}${j}`)))}
       {/* hints */}
       {anim && p.playing !== undefined && (
         <g className="anim-hint" fontSize="15" fontWeight={700} fill="currentColor" style={{ paintOrder: 'stroke', stroke: 'var(--card)', strokeWidth: 5 } as any}>

@@ -60,7 +60,8 @@ export function measure(plan: Plan, s: BraceletSettings, cal: Calibration): Meas
     let len = 0;
     // tying: each knot wraps the core (base string + carried strings)
     const avgCarried = plan.carry === 'inside' ? averageCarried(plan, t.color) : 0;
-    len += t.tied * cal.tiePerKnot * (1 + 0.15 * avgCarried);
+    const tucked=plan.knots.filter(k=>k.color===t.color&&k.tuckPrevious!==undefined).length;
+    len += (t.tied * (1 + 0.15 * avgCarried)+tucked*0.08) * cal.tiePerKnot;
     // travelling inside other knots
     len += t.carried * cal.knotW * 1.1;
     // floats across the back
@@ -98,8 +99,9 @@ export function measure(plan: Plan, s: BraceletSettings, cal: Calibration): Meas
   const difficulty: Difficulty = score < 22 ? 'beginner' : score < 48 ? 'intermediate' : 'advanced';
 
   // Time: seconds per knot (range) + colour changes + setup & finishing.
-  const minutesLow = Math.round((total * 6 + plan.colorChanges * 8) / 60 + 15);
-  const minutesHigh = Math.round((total * 11 + plan.colorChanges * 15) / 60 + 30);
+  const tucks=plan.knots.filter(k=>k.tuckPrevious!==undefined).length;
+  const minutesLow = Math.round((total * 6 + plan.colorChanges * 8 + tucks*3) / 60 + 15);
+  const minutesHigh = Math.round((total * 11 + plan.colorChanges * 15 + tucks*8) / 60 + 30);
 
   return {
     widthCm,

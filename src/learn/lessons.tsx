@@ -114,11 +114,14 @@ export const LESSONS: Lesson[] = [
   {
     id: 'flatalpha', group: 'alpha',
     title: { en: 'Flat Alpha technique', fa: 'تکنیک آلفای تخت (Flat Alpha)' },
-    intro: { en: 'Flat Alpha is the alpha method with straight-edge knots and careful colour switches, so the bracelet lies flat instead of curling. Knotly generates Flat Alpha patterns by default.', fa: 'آلفای تخت همان روش آلفا با گره‌های لبه صاف و تعویض رنگ دقیق است تا دستبند صاف بماند و جمع نشود. Knotly به‌طور پیش‌فرض الگوی آلفای تخت می‌سازد.' },
+    intro: { en: 'Flat Alpha is a way to make colour changes smoother. It is separate from the straight-edge technique. Practise on a few rows before using it on a full bracelet.', fa: 'آلفای تخت روشی برای هموارتر شدن محل تعویض رنگ است و با تکنیک لبه صاف تفاوت دارد. ابتدا روی چند رج تمرین کنید.' },
     steps: [
-      { diagram: 'flat', text: { en: 'Inside the row nothing changes: F knots going right, B knots going left.', fa: 'داخل ردیف چیزی عوض نمی‌شود: گره F رو به راست و گره B رو به چپ.' } },
-      { text: { en: 'On the leftmost base string tie BF instead of F/B. On the rightmost base string tie FB instead of F/B.', fa: 'روی چپ‌ترین نخ پایه به جای F/B گره BF بزنید. روی راست‌ترین نخ پایه به جای F/B گره FB بزنید.' } },
-      { text: { en: 'Keep every knot snug and the base strings straight. Slide each knot up so the rows sit tightly together.', fa: 'همه گره‌ها را جمع‌وجور بزنید و نخ‌های پایه را صاف نگه دارید. هر گره را بالا بکشید تا ردیف‌ها به هم بچسبند.' } },
+      { text: { en: 'Prepare at least five base strings and two contrasting working threads. Practise regular alpha rows first. Choose float carry in the project settings for this experimental method.', fa: 'حداقل پنج نخ پایه و دو نخ گره‌زن با رنگ متفاوت آماده کنید. ابتدا چند رج آلفای معمولی تمرین کنید. برای این روش آزمایشی در تنظیمات پروژه حمل شناور را انتخاب کنید.' } },
+      { text: { en: 'Choose a colour change on an interior base string. Set the previous working thread toward the top temporarily; keep it available.', fa: 'یک محل تعویض رنگ روی نخ پایه‌ای در وسط رج انتخاب کنید. نخ گره‌زن قبلی را موقتاً رو به بالا کنار بگذارید؛ هنوز به آن نیاز دارید.' } },
+      { text: { en: 'Use only the new working thread to tie the first half-hitch on the target base string.', fa: 'با نخ گره‌زن جدید، فقط نیم‌گره اول را روی نخ پایه مورد نظر بزنید.' } },
+      { text: { en: 'Bring the old working thread across the half-knot in the direction of the row. Keep the new thread separate.', fa: 'نخ گره‌زن قبلی را روی نیم‌گره و در جهت رج عبور دهید. نخ جدید را جدا نگه دارید.' } },
+      { text: { en: 'Finish the knot with the new thread, trapping the old thread inside the second half. Guide the old thread behind the work without pulling the row out of shape.', fa: 'گره را با نخ جدید کامل کنید تا نخ قبلی بین دو نیم‌گره محکم شود. نخ قبلی را بدون کشیدن بیش از حد رج به پشت کار هدایت کنید.' } },
+      { text: { en: 'At either edge, switch colours normally instead: otherwise the tucked thread may protrude. Straight edges are a separate option. Compare a sample of each method before committing to a bracelet.', fa: 'روی نخ‌های پایه دو لبه، رنگ را به روش معمولی عوض کنید؛ وگرنه نخ قبلی ممکن است از کناره بیرون بزند. لبه صاف تنظیم جداگانه‌ای است. ابتدا یک نمونه از هر روش ببافید و مقایسه کنید.' } },
     ],
     practice: ['practice-stripes', 'practice-checker'],
   },
@@ -144,7 +147,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'switching', group: 'alpha',
     title: { en: 'Switching colours', fa: 'تعویض رنگ' },
-    intro: { en: 'When the next pixel is a different colour, the other leading string ties that knot. All leading strings are always in the same gap, so the switch happens on the spot.', fa: 'وقتی پیکسل بعدی رنگ دیگری دارد، نخ گره‌زن دیگر آن گره را می‌زند. همه نخ‌های گره‌زن همیشه در یک فاصله هستند؛ پس تعویض همان‌جا انجام می‌شود.' },
+    intro: { en: 'When the next pixel is a different colour, the other leading string ties that knot. The instructions below describe the optional inside-carry method; float carry and Flat Alpha use different switches.', fa: 'وقتی پیکسل بعدی رنگ دیگری دارد، نخ گره‌زن دیگر آن گره را می‌زند. مراحل زیر روش حمل داخل گره را توضیح می‌دهند؛ در حمل شناور و آلفای تخت تعویض متفاوت است.' },
     steps: [
       { diagram: 'switch', text: { en: 'Lay the old colour alongside the base string (it will be hidden inside the knot).', fa: 'رنگ قبلی را کنار نخ پایه بگذارید (داخل گره پنهان می‌شود).' } },
       { text: { en: 'Pick the new colour out of the bundle and tie the knot around the base string and the old colour together.', fa: 'رنگ جدید را از دسته بیرون بکشید و گره را دور نخ پایه و رنگ قبلی با هم بزنید.' } },
@@ -156,7 +159,7 @@ export const LESSONS: Lesson[] = [
     title: { en: 'Carrying inactive threads', fa: 'حمل نخ‌های غیرفعال' },
     intro: { en: 'Leading strings that are not tying travel with the row. Knotly supports two methods; choose one in the project settings.', fa: 'نخ‌های گره‌زنی که گره نمی‌زنند همراه ردیف حرکت می‌کنند. Knotly دو روش را پشتیبانی می‌کند؛ در تنظیمات پروژه یکی را انتخاب کنید.' },
     steps: [
-      { diagram: 'carry', text: { en: 'Inside (clean back): hold inactive strings against the base string so every knot encloses them. Neat back; knots are a bit thicker. Best with up to 3–4 colours.', fa: 'داخل گره (پشت تمیز): نخ‌های غیرفعال را کنار نخ پایه نگه دارید تا هر گره آن‌ها را بپوشاند. پشت کار مرتب است؛ گره‌ها کمی ضخیم‌تر می‌شوند. برای حداکثر ۳ تا ۴ رنگ بهترین است.' } },
+      { diagram: 'carry', text: { en: 'Inside carry: hold inactive strings against the base string so every knot encloses them. Neat back; knots are a bit thicker. Best with up to 3–4 colours.', fa: 'حمل داخل گره: نخ‌های غیرفعال را کنار نخ پایه نگه دارید تا هر گره آن‌ها را بپوشاند. پشت کار مرتب است؛ گره‌ها کمی ضخیم‌تر می‌شوند. برای حداکثر ۳ تا ۴ رنگ بهترین است.' } },
       { text: { en: 'Float behind: inactive strings hang at the back and are brought across the back when needed. Thinner, but long floats can snag. Knotly warns about long floats.', fa: 'شناور پشت کار: نخ‌های غیرفعال پشت کار آویزان می‌مانند و هر وقت لازم شد از پشت آورده می‌شوند. نازک‌تر است ولی نخ‌های شناور بلند ممکن است گیر کنند. Knotly درباره شناورهای بلند هشدار می‌دهد.' } },
     ],
   },

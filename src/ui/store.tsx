@@ -26,6 +26,7 @@ export function derive(p: Project, calibration: Record<ThreadSize, Calibration>)
   const plan = buildPlan(comp.grid, {
     straightEdges: p.bracelet.straightEdges,
     carry: p.bracelet.carry,
+    colorSwitch: p.bracelet.colorSwitch,
     introduceWhenNeeded: p.bracelet.introduceWhenNeeded,
     baseColor: Math.min(p.bracelet.baseColor, p.motif.palette.length - 1),
   });

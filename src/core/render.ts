@@ -266,7 +266,12 @@ export function renderStrip(grid: WeaveGrid, plan: Plan | null, o: RenderOpts): 
     ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(1, kw * 0.16);
     for (const k of plan.knots) {
-      if (!k.float || k.i >= prog) continue;
+      if(k.i>=prog)continue;
+      if(k.tuckPrevious!==undefined){
+        const y=oy+(k.row-0.5)*rh;
+        ctx.strokeStyle=shade(grid.palette[k.tuckPrevious],-0.05);ctx.beginPath();ctx.moveTo(ox+(W-k.gapBefore)*kw,y-rh*0.12);ctx.lineTo(ox+(W-k.gapAfter)*kw,y+rh*0.12);ctx.stroke();
+      }
+      if (!k.float) continue;
       const gx = (g: number) => ox + (W - g) * kw; // mirrored gap position
       const y1 = oy + (k.row - 0.5) * rh;
       const y0 = oy + (Math.max(1, k.float.fromRow) - 0.5) * rh;

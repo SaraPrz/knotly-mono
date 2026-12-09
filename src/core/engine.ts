@@ -1,4 +1,4 @@
-// Deterministic Flat Alpha engine.
+// Deterministic Alpha engine, with separate edge, carry and colour-switch techniques.
 //
 // Physical model (as you face the work, the top of the bracelet pinned away from you):
 //  * Base strings hang vertically and never move. Base string 1 is the leftmost.
@@ -8,7 +8,7 @@
 //  * Odd rows travel to the RIGHT with forward knots (F), even rows travel to
 //    the LEFT with backward knots (B). Every knot is tied by the leading string
 //    of the pixel's colour around one base string, so that colour shows on top.
-//  * Straight edges (Flat Alpha): the edge knot on the leftmost base string is a
+//  * Straight edges: the edge knot on the leftmost base string is a
 //    backward-forward knot (BF) and the edge knot on the rightmost base string is
 //    a forward-backward knot (FB). At a row turn the leading string ties two edge
 //    knots in a row on the same base string (last knot of one row + first knot of
@@ -23,6 +23,7 @@ import type { CarryMode, Dir, Knot, KnotType, Plan, ThreadUse, WeaveGrid } from 
 export interface EngineOptions {
   straightEdges: boolean;
   carry: CarryMode;
+  colorSwitch?: 'regular' | 'flat';
   introduceWhenNeeded: boolean;
   baseColor: number;
   retireAfter?: number; // knots to keep carrying a finished colour before trimming
@@ -95,6 +96,7 @@ export function buildPlan(grid: WeaveGrid, opts: EngineOptions): Plan {
   if (grid.cells.length !== W * H) throw new Error('Grid size mismatch');
   const straight = opts.straightEdges;
   const retireAfter = opts.retireAfter ?? 3;
+  const flatSwitch=opts.carry==='float' && opts.colorSwitch==='flat';
 
   // Order of knots: row by row, alternating direction.
   const order: { row: number; col: number; dir: Dir }[] = [];
@@ -155,6 +157,9 @@ export function buildPlan(grid: WeaveGrid, opts: EngineOptions): Plan {
     const turn = !!prev && prev.col === col && prev.row !== row;
     const firstUse = first.get(color) === i;
     const lastUse = last.get(color) === i;
+    // Standard Flat Alpha: sandwich old leading string only at an interior switch.
+    // At either row edge use an ordinary switch to avoid visible side loops.
+    const tuckPrevious=flatSwitch && edge===null && prevColor!==null && prevColor!==color ? prevColor : undefined;
     let float: Knot['float'] = null;
 
     if (!introduced.has(color)) {
@@ -200,6 +205,7 @@ export function buildPlan(grid: WeaveGrid, opts: EngineOptions): Plan {
       color,
       prevColor,
       colorChange: prevColor !== null && prevColor !== color,
+      ...(tuckPrevious!==undefined?{tuckPrevious}:{}),
       firstUse,
       lastUse,
       edge,
@@ -222,6 +228,13 @@ export function buildPlan(grid: WeaveGrid, opts: EngineOptions): Plan {
       u.maxFloat = Math.max(u.maxFloat, float.gaps + float.rowsBack);
     }
     for (const c of carried) usage.get(c)!.carried++;
+    if(tuckPrevious!==undefined){
+      // The previous colour travels across this base string once, but stays inactive.
+      usage.get(tuckPrevious)!.carried++;
+      gapOf.set(tuckPrevious,ga);
+      lastRowOf.set(tuckPrevious,row);
+      lastKnotOf.set(tuckPrevious,i);
+    }
     gapOf.set(color, ga);
     lastRowOf.set(color, row);
     lastKnotOf.set(color, i);
@@ -237,6 +250,8 @@ export function buildPlan(grid: WeaveGrid, opts: EngineOptions): Plan {
         retired.add(c);
         k.retire.push(c);
       } else if (opts.carry === 'float' && lu === i && i !== order.length - 1) {
+        const next=order[i+1];
+        if(flatSwitch && next.col>1 && next.col<W && colorAt(next.row,next.col)!==c) continue; // needed for next sandwich
         retired.add(c);
         k.retire.push(c);
       }
@@ -253,6 +268,7 @@ export function buildPlan(grid: WeaveGrid, opts: EngineOptions): Plan {
     baseColor: opts.baseColor,
     straightEdges: straight,
     carry: opts.carry,
+    colorSwitch: flatSwitch?'flat':'regular',
     colorChanges: changes,
   };
 }
@@ -303,6 +319,8 @@ export function validatePlan(plan: Plan, grid: WeaveGrid): ValidationIssue[] {
         issues.push({ knot: k.i, msg: String(e) });
       }
     }
+    const expectedTuck=plan.colorSwitch==='flat' && plan.carry==='float' && k.col>1 && k.col<W && idx>0 && plan.knots[idx-1].color!==k.color?plan.knots[idx-1].color:undefined;
+    if(k.tuckPrevious!==expectedTuck)issues.push({knot:k.i,msg:'invalid Flat Alpha colour-switch location'});
     // continuity
     if (plan.carry === 'inside') {
       if (bundle !== null && bundle !== k.gapBefore) issues.push({ knot: k.i, msg: 'bundle discontinuity' });
@@ -311,6 +329,11 @@ export function validatePlan(plan: Plan, grid: WeaveGrid): ValidationIssue[] {
     } else {
       const p = pos.get(k.color);
       if (p !== undefined && p !== k.gapBefore && !k.float) issues.push({ knot: k.i, msg: 'string teleported without float' });
+      if(k.tuckPrevious!==undefined){
+        if(pos.get(k.tuckPrevious)!==k.gapBefore)issues.push({knot:k.i,msg:'previous thread not at Flat Alpha switch'});
+        if(plan.knots[idx-1]?.retire.includes(k.tuckPrevious))issues.push({knot:k.i,msg:'previous thread retired before Flat Alpha tuck'});
+        pos.set(k.tuckPrevious,k.gapAfter);
+      }
       pos.set(k.color, k.gapAfter);
     }
     // turns

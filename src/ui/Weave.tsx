@@ -32,7 +32,8 @@ function WeaveInner({ proj }: { proj: Project }) {
   const steps = useMemo(() => stepsForKnot(plan, k, lang), [plan, k, lang]);
   const step = steps[Math.min(si, steps.length - 1)];
   const hitchSteps = steps.filter((s) => s.kind === 'hitch');
-  const activeHitch = step.kind === 'hitch' ? step.hitch!.n - 1 : steps.findIndex((s) => s.kind === 'hitch') < si ? hitchSteps.length : -1;
+  const completedHitches=steps.slice(0,si).filter(s=>s.kind==='hitch').length;
+  const activeHitch = step.kind==='hitch'?step.hitch!.n-1:completedHitches===0?-1:completedHitches;
   const elapsed = useRef(proj.progress.seconds);
   const projRef = useRef(proj);
   projRef.current = proj;
@@ -180,6 +181,9 @@ function WeaveInner({ proj }: { proj: Project }) {
           color={color}
           baseColor={plan.palette[plan.baseColor]}
           carried={k.carried.map((c) => plan.palette[c])}
+          tuckColor={k.tuckPrevious!==undefined&&completedHitches>=1?plan.palette[k.tuckPrevious]:undefined}
+          tuckLabel={lang==='fa'?'نخ رنگ قبلی':'Previous working thread'}
+          manualProgress={step.kind==='tuck'?0:undefined}
           playing={playing}
           speed={speed}
           view={view}

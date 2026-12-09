@@ -1,3 +1,4 @@
+import { stepsForKnot } from '../src/core/instructions';
 // Node tests for the deterministic weaving engine. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -168,4 +169,39 @@ test('source-aware cleanup retains real eye holes and diagonal strokes', () => {
   assert.deepEqual(ops.refineSupportedCells(3,3,hole,holeVotes,3), hole);
   assert.deepEqual(ops.refineSupportedCells(3,3,hole,hole.map(c => c ? [0,100] : [5,95]),1), Array(9).fill(1));
   assert.deepEqual(ops.refineSupportedCells(3,3,hole,holeVotes,0), hole);
+});
+
+
+test('Flat Alpha tucks only interior colour switches and defers old thread retirement',()=>{
+  const grid:WeaveGrid={cols:5,rows:2,palette:['#000000','#ffffff','#cc3322'],bg:0,cells:[0,1,1,2,0,1,2,0,1,1]};
+  for(const straightEdges of [true,false]){
+    const p=buildPlan(grid,{straightEdges,carry:'float',colorSwitch:'flat',introduceWhenNeeded:true,baseColor:0});
+    assert.deepEqual(validatePlan(p,grid),[]);
+    assert.ok(p.knots.some(k=>k.tuckPrevious!==undefined));
+    for(const k of p.knots){
+      if(k.tuckPrevious!==undefined){
+        assert.ok(k.col>1&&k.col<grid.cols);
+        assert.equal(k.tuckPrevious,k.prevColor);
+        assert.ok(!p.knots[k.i-1].retire.includes(k.tuckPrevious));
+      }
+    }
+  }
+  for(const seed of [1,2,3,7,11,43])for(const straightEdges of [true,false]){
+    const g=randomGrid(7,12,4,seed);
+    const p=buildPlan(g,{straightEdges,carry:'float',colorSwitch:'flat',introduceWhenNeeded:true,baseColor:0});
+    assert.deepEqual(validatePlan(p,g),[]);
+  }
+  const regular=buildPlan(grid,{straightEdges:true,carry:'inside',colorSwitch:'flat',introduceWhenNeeded:true,baseColor:0});
+  assert.equal(regular.colorSwitch,'regular');
+  assert.ok(regular.knots.every(k=>k.tuckPrevious===undefined));
+});
+
+test('Flat Alpha coach inserts the tuck exactly between half-hitches in both languages',()=>{
+  const grid:WeaveGrid={cols:5,rows:1,palette:['#000000','#ffffff'],bg:0,cells:[0,1,0,1,0]};
+  const plan=buildPlan(grid,{straightEdges:true,carry:'float',colorSwitch:'flat',introduceWhenNeeded:true,baseColor:0});
+  for(const k of plan.knots)for(const lang of ['en','fa'] as const){
+    const steps=stepsForKnot(plan,k,lang);
+    const h=steps.map(s=>s.kind).filter(s=>s==='hitch'||s==='tuck');
+    assert.deepEqual(h,k.tuckPrevious===undefined?['hitch','hitch']:['hitch','tuck','hitch']);
+  }
 });

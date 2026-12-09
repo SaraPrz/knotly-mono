@@ -5,7 +5,7 @@ import type { Knot, Plan } from './types';
 import { colorName } from './color';
 
 export type Lang = 'en' | 'fa';
-export type StepKind = 'row' | 'float' | 'introduce' | 'switch' | 'hold' | 'hitch' | 'retire' | 'edge';
+export type StepKind = 'row' | 'float' | 'introduce' | 'switch' | 'hold' | 'hitch' | 'tuck' | 'retire' | 'edge';
 
 export interface Step {
   kind: StepKind;
@@ -67,6 +67,9 @@ export function stepsForKnot(plan: Plan, k: Knot, lang: Lang): Step[] {
         : `${cap(C(k.color))} is hanging at the back (${gapText(f.fromGap, W, lang)}${f.fromRow ? `, row ${f.fromRow}` : ''}). Bring it across the BACK and out ${gapText(k.gapBefore, W, lang)}. Keep it flat, not tight.`,
     });
   }
+  if (k.tuckPrevious!==undefined) {
+    steps.push({kind:'switch',text:fa?`تغییر رنگ آلفای تخت: نخ ${C(k.tuckPrevious)} را فعلاً رو به بالا کنار بگذارید؛ هنوز آن را پشت کار نبرید. نخ ${C(k.color)} را برای نیم‌گره اول آماده کنید.`:`Flat Alpha switch: set ${C(k.tuckPrevious)} aside toward the top for now. Prepare ${C(k.color)} for the first half-hitch.`});
+  }
   if (k.firstUse) {
     steps.push({
       kind: 'introduce',
@@ -74,7 +77,7 @@ export function stepsForKnot(plan: Plan, k: Knot, lang: Lang): Step[] {
         ? `نخ جدید: ${C(k.color)} را بردارید. حدود ${n(6)} سانتی‌متر دنباله پشت کار بگذارید و آن را ${gapText(k.gapBefore, W, lang)} قرار دهید.${plan.carry === 'inside' ? ' از این به بعد وقتی استفاده نمی‌شود، داخل گره‌ها همراه برده می‌شود.' : ''}`
         : `New thread: take ${C(k.color)}. Leave a ${6} cm tail at the back and place it ${gapText(k.gapBefore, W, lang)}.${plan.carry === 'inside' ? ' From now on it travels inside the knots whenever it is not tying.' : ''}`,
     });
-  } else if (k.colorChange && k.prevColor !== null) {
+  } else if (k.colorChange && k.prevColor !== null && k.tuckPrevious===undefined) {
     steps.push({
       kind: 'switch',
       text: plan.carry === 'inside'
@@ -85,6 +88,9 @@ export function stepsForKnot(plan: Plan, k: Knot, lang: Lang): Step[] {
           ? `تعویض رنگ: ${C(k.prevColor)} را پشت دستبند رها کنید و ${C(k.color)} را بردارید.`
           : `Colour switch: drop ${C(k.prevColor)} to the back of the bracelet and pick up ${C(k.color)}.`,
     });
+  }
+  if(k.firstUse && k.prevColor!==null && k.colorChange && plan.carry==='float' && k.tuckPrevious===undefined){
+    steps.push({kind:'switch',text:fa?`نخ قبلی (${C(k.prevColor)}) را پشت کار نگه دارید؛ با نخ جدید گره بزنید.`:`Keep the previous thread (${C(k.prevColor)}) behind the work. Tie with the new thread.`});
   }
   const carriedTxt = k.carried.length
     ? fa
@@ -101,6 +107,12 @@ export function stepsForKnot(plan: Plan, k: Knot, lang: Lang): Step[] {
   hs.forEach((h, j) => {
     const num = (j + 1) as 1 | 2;
     steps.push({ kind: 'hitch', hitch: { n: num, dir: h }, text: hitchText(h, num, k.col, C(k.color), lang) });
+    if(num===1 && k.tuckPrevious!==undefined){
+      steps.push({kind:'tuck',text:fa?`حالا نخ قبلی (${C(k.tuckPrevious)}) را روی نیم‌گره اول قرار دهید و به سمت ${k.dir==='R'?'راست':'چپ'} ببرید. نخ جدید را دوباره بردارید؛ نیم‌گره دوم باید روی نخ قبلی بسته شود.`:`Lay the previous working thread (${C(k.tuckPrevious)}) across the first half-knot toward the ${k.dir==='R'?'right':'left'}. Pick up the new thread again; its second half-hitch will trap the old thread.`});
+    }
+    if(num===2 && k.tuckPrevious!==undefined){
+      steps.push({kind:'switch',text:fa?'نخ قبلی را به پشت کار هدایت کنید و فقط به اندازه‌ای تنظیم کنید که حلقه اضافه دیده نشود. نخ جدید برای ادامه ردیف فعال است.':'Guide the trapped old thread behind the work and gently adjust any slack. Continue the row with the new thread.'});
+    }
   });
   for (const c of k.retire) {
     steps.push({

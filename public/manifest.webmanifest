@@ -1,7 +1,7 @@
 {
   "name": "Knotly Mono — Friendship Bracelet Designer",
   "short_name": "Knotly Mono",
-  "description": "Turn any image into a weavable Flat Alpha friendship bracelet with step-by-step weaving instructions. Works offline.",
+  "description": "Turn any image into a weavable Alpha friendship bracelet with step-by-step weaving instructions. Works offline.",
   "id": "./",
   "start_url": "./#/",
   "scope": "./",
