@@ -26,7 +26,7 @@ export function Home() {
         <div className="brand">
           <Logo />
           <div>
-            <h1>Knotly</h1>
+            <h1>Knotly Mono</h1>
             <p className="muted">{t('tagline')}</p>
           </div>
         </div>
@@ -40,6 +40,7 @@ export function Home() {
         <h2>{t('heroTitle')}</h2>
         <p className="muted">{t('heroText')}</p>
         <Btn kind="primary" icon="image" onClick={() => go('create')} data-testid="cta-create">{t('createFromImage')}</Btn>
+        <Btn icon="learn" onClick={() => go('learn/materials')} data-testid="cta-learn">{lang === 'fa' ? 'از صفر بافتن را یاد بگیر' : 'Learn to weave from scratch'}</Btn>
       </section>
 
       {active && (

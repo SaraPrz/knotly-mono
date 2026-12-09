@@ -4,11 +4,12 @@
 // saliency-weighted voting -> despeckle -> optional outline.
 import { clamp, hexToLab, labDist, linearToOklab, oklabToRgb, rgbToHex, srgbToLinear8, nearestThread, type Lab } from './color';
 import type { Motif } from './types';
-import { despeckle, outline, mergeSimilar, compactPalette } from './gridops';
+import { refineSupportedCells, outline, mergeSimilar, compactPalette } from './gridops';
 
 export interface Frame {
   rotate: number; // degrees
-  zoom: number; // 1 = cover
+  zoom: number; // 1 = selected fit
+  fit?: 'contain' | 'cover'; // old saved frames without fit retain cover
   panX: number; // -1..1 fraction of frame width
   panY: number;
   flipH: boolean;
@@ -36,12 +37,12 @@ export interface ConvertParams {
   seed: number;
 }
 
-export const defaultFrame = (): Frame => ({ rotate: 0, zoom: 1, panX: 0, panY: 0, flipH: false });
+export const defaultFrame = (): Frame => ({ rotate: 0, zoom: 1, panX: 0, panY: 0, flipH: false, fit: 'contain' });
 
 export function defaultParams(w: number, h: number, cellAspect: number): ConvertParams {
   return {
-    w, h, cellAspect, colors: 3, frame: defaultFrame(), brightness: 0, contrast: 10, saturation: 10, detail: 55,
-    bgMode: 'auto', bgTolerance: 28, bgColor: '#f3ead8', threshold: null, invert: false, sampling: 'sharp',
+    w, h, cellAspect, colors: 3, frame: defaultFrame(), brightness: 0, contrast: 0, saturation: 0, detail: 55,
+    bgMode: 'none', bgTolerance: 28, bgColor: '#f3ead8', threshold: null, invert: false, sampling: 'sharp',
     despeckle: 1, outline: null, snapThreads: false, seed: 7,
   };
 }
@@ -85,7 +86,7 @@ export function drawFramed(src: HTMLCanvasElement, frame: Frame, outW: number, o
   // aspectFix = physical width/height of one output cell. Measured in horizontal-pixel units the
   // box is outW wide and outH/aspectFix tall; the vertical axis is then stretched by aspectFix.
   const physH = outH / aspectFix;
-  const scale = Math.max(outW / bw, physH / bh) * frame.zoom;
+  const scale = (frame.fit === 'contain' ? Math.min(outW / bw, physH / bh) : Math.max(outW / bw, physH / bh)) * frame.zoom;
   ctx.translate(outW / 2 + frame.panX * outW, outH / 2 + frame.panY * outH);
   ctx.scale(1, aspectFix);
   ctx.rotate(rad);
@@ -281,7 +282,9 @@ export function convert(src: HTMLCanvasElement, p: ConvertParams): ConvertResult
       let bi = 0;
       for (let j = 1; j < all.length; j++) if (borderCount[j] > borderCount[bi]) bi = j;
       pal = [all[bi], ...all.filter((_, j) => j !== bi)];
-      if (p.bgMode === 'none') bgHex = rgbToHex(oklabToRgb(all[bi])); // keep the picture's own background
+      // If no background was actually removed, preserve the learned source colour.
+      // Otherwise labels were learned against one colour but rendered with another.
+      bgHex = rgbToHex(oklabToRgb(all[bi]));
     }
   }
 
@@ -326,7 +329,9 @@ export function convert(src: HTMLCanvasElement, p: ConvertParams): ConvertResult
       const idx = cy * p.w + cx;
       const cnt = counts[idx];
       if (p.sampling === 'smooth') {
-        cellLabel[idx] = nearest(pal, cellMean[idx], 0);
+        // Threshold is a binary mask, not a nearest-colour operation. This also
+        // preserves the selected polarity when background and ink are similar.
+        cellLabel[idx] = p.threshold !== null ? (cnt[1] > cnt[0] ? 1 : 0) : nearest(pal, cellMean[idx], 0);
         continue;
       }
       // neighbourhood mean (3x3) for saliency
@@ -352,9 +357,9 @@ export function convert(src: HTMLCanvasElement, p: ConvertParams): ConvertResult
   // Build motif
   let palette = pal.map((l, i) => (i === 0 ? bgHex : rgbToHex(oklabToRgb(l))));
   if (p.snapThreads) palette = palette.map((h, i) => (i === 0 ? h : nearestThread(h).hex));
-  let motif: Motif = { w: p.w, h: p.h, cells: Array.from(cellLabel), palette, bg: 0 };
+  const cells = refineSupportedCells(p.w, p.h, cellLabel, counts, p.despeckle);
+  let motif: Motif = { w: p.w, h: p.h, cells, palette, bg: 0 };
   motif = mergeSimilar(motif, 0.03);
-  if (p.despeckle > 0) motif = despeckle(motif, p.despeckle);
   if (p.outline) motif = outline(motif, p.outline);
   motif = compactPalette(motif);
   return { motif, framed, bgRemovedPx };

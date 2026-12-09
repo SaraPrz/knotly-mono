@@ -11,6 +11,22 @@ const out: any = { cases: 0, failures: [] as string[], details: [] as any[] };
 (window as any).__results = null;
 
 async function run() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 120; canvas.height = 60;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#000000'; ctx.fillRect(0,0,120,60);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(45,10,30,40);
+  const base = { ...ip.defaultParams(12,12,1), frame: { ...ip.defaultFrame(), fit: 'cover' as const }, colors: 2, bgMode: 'none' as const, detail: 0 };
+  const original = ip.convert(canvas, base).motif;
+  if (original.palette[original.bg] !== '#000000') out.failures.push('opaque source background was not preserved');
+  const rejected = ip.convert(canvas, { ...base, bgMode: 'auto', bgTolerance: 0 }).motif;
+  if (rejected.palette.length > 2) out.failures.push('unexpected palette size');
+  const framed = ip.drawFramed(canvas, ip.defaultFrame(), 120,120);
+  if (framed.getContext('2d')!.getImageData(0,0,1,1).data[3] !== 0) out.failures.push('contain fit clipped/padded incorrectly');
+  const dark = ip.convert(canvas, { ...base, bgColor: '#ffffff', threshold: 128, sampling: 'smooth', despeckle: 0 }).motif;
+  const light = ip.convert(canvas, { ...base, bgColor: '#000000', threshold: 128, invert: true, sampling: 'smooth', despeckle: 0 }).motif;
+  if (dark.cells[0] === dark.bg || light.cells[0] !== light.bg) out.failures.push('binary polarity ignored');
+  out.cases += 5;
   const imgs = ['landscape.jpg', 'heart_transparent.png', 'cat.webp', 'text.png', 'busy.png'];
   const cal = DEFAULT_CALIBRATION.standard;
   for (const name of imgs) {

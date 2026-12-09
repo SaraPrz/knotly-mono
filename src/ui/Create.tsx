@@ -43,13 +43,18 @@ export function Create() {
     draft.current = { ...draft.current, src, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, params: p };
   });
 
+  const rotatedRatio = (image: HTMLCanvasElement, degrees: number) => {
+    const rad = degrees * Math.PI / 180;
+    const c = Math.abs(Math.cos(rad)), s = Math.abs(Math.sin(rad));
+    return (image.width * c + image.height * s) / (image.width * s + image.height * c);
+  };
+
   // art dimensions
   const artH = orientation === 'horizontal' ? strings : 0;
   const artW = orientation === 'vertical' ? strings : 0;
   const dims = useMemo(() => {
     if (!src) return { w: 24, h: strings };
-    const r = (p.frame.rotate % 180 + 180) % 180;
-    const A = r === 90 ? src.height / src.width : src.width / src.height;
+    const A = rotatedRatio(src, p.frame.rotate);
     if (orientation === 'horizontal') {
       const auto = Math.round((A * artH) / cellAspect);
       return { w: Math.max(4, Math.min(160, lenAuto ? auto : len)), h: artH };
@@ -68,6 +73,7 @@ export function Create() {
         setResult(r);
       } catch (e) {
         console.error(e);
+        setResult(null);
       }
       setBusy(false);
     }, 120);
@@ -149,10 +155,9 @@ export function Create() {
     const cands = [8, 10, 12, 14, 16, 18, 20, 24];
     const out: { h: number; err: number }[] = [];
     for (const s of cands) {
-      const r = (p.frame.rotate % 180 + 180) % 180;
-      const A = r === 90 ? src.height / src.width : src.width / src.height;
-      const w = orientation === 'horizontal' ? Math.max(4, Math.round((A * s) / cellAspect)) : s;
-      const h = orientation === 'horizontal' ? s : Math.max(4, Math.round((s / A) * cellAspect));
+      const A = rotatedRatio(src, p.frame.rotate);
+      const w = orientation === 'horizontal' ? Math.max(4, Math.min(160, Math.round((A * s) / cellAspect))) : s;
+      const h = orientation === 'horizontal' ? s : Math.max(4, Math.min(160, Math.round((s / A) * cellAspect)));
       out.push({ h: s, err: ip.reconstructionError(src, { ...p, w, h, cellAspect }) });
     }
     setSuggest(out);
@@ -246,6 +251,7 @@ export function Create() {
         <IconBtn icon="zoomIn" label={t('zoomIn')} onClick={() => setFrame({ zoom: Math.min(6, p.frame.zoom * 1.15) })} />
         <IconBtn icon="center" label={t('resetFrame')} onClick={() => setFrame(ip.defaultFrame())} />
       </div>
+      <Seg value={p.frame.fit ?? 'cover'} onChange={(v: 'contain' | 'cover') => setFrame({ fit: v, zoom: 1, panX: 0, panY: 0 })} options={[{ v: 'contain', l: lang === 'fa' ? 'کل تصویر' : 'Fit whole image' }, { v: 'cover', l: lang === 'fa' ? 'پر کردن قاب' : 'Fill frame' }]} label={lang === 'fa' ? 'کادربندی' : 'Framing'} />
       <Slider label={t('fineRotate')} value={p.frame.rotate} min={0} max={359} onChange={(v) => setFrame({ rotate: v })} unit="°" />
 
       {detail && detail.level !== 'ok' && (
@@ -270,7 +276,7 @@ export function Create() {
             {suggest.map((s) => (
               <button key={s.h} role="listitem" className={`chip ${s.h === strings ? 'on' : ''} ${s.h === bestSuggest ? 'best' : ''}`} onClick={() => setStrings(s.h)}>
                 {n(s.h)} {s.h === bestSuggest ? '★' : ''}
-                <small>{n(Math.max(0, 100 - s.err * 400))}%</small>
+                {s.h === bestSuggest && <small>{lang === 'fa' ? 'پیشنهادی' : 'Recommended'}</small>}
               </button>
             ))}
           </div>
@@ -331,8 +337,8 @@ export function Create() {
       )}
 
       <div className="sticky-actions">
-        <Btn kind="ghost" icon="pencil" onClick={() => generate(true)} disabled={!result}>{t('editFirst')}</Btn>
-        <Btn kind="primary" icon="sparkle" onClick={() => generate(false)} disabled={!result} data-testid="generate">{t('generate')}</Btn>
+        <Btn kind="ghost" icon="pencil" onClick={() => generate(true)} disabled={!result || busy}>{t('editFirst')}</Btn>
+        <Btn kind="primary" icon="sparkle" onClick={() => generate(false)} disabled={!result || busy} data-testid="generate">{t('generate')}</Btn>
       </div>
     </div>
   );

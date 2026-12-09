@@ -293,3 +293,47 @@ export function fromAscii(rows: string[], map: Record<string, number>, palette: 
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells.push(map[rows[y][x] ?? '.'] ?? bg);
   return { w, h, cells, palette, bg };
 }
+
+
+/**
+ * Conservative source-aware cleanup for image conversion. A one-knot detail
+ * can be a real eye, a hole, or part of a diagonal stroke. Do not remove a
+ * source-supported cell just because its four neighbours have another colour.
+ * Counts are the original supersampled colour votes, before palette merging.
+ */
+export function refineSupportedCells(
+  w: number, h: number, labels: ArrayLike<number>,
+  votes: ReadonlyArray<ArrayLike<number>>, passes: number
+): number[] {
+  let cells = Array.from(labels);
+  for (let pass = 0; pass < Math.max(0, Math.min(3, passes)); pass++) {
+    const next = cells.slice();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, current = cells[i], v = votes[i];
+      const total = Array.from(v).reduce((a, b) => a + b, 0);
+      if (!total || (v[current] ?? 0) / total >= 0.25) continue;
+      const adjacent: number[] = [];
+      let connected = false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if ((!dx && !dy) || x + dx < 0 || x + dx >= w || y + dy < 0 || y + dy >= h) continue;
+        const c = cells[(y + dy) * w + x + dx];
+        if (c === current) connected = true;
+        if (Math.abs(dx) + Math.abs(dy) === 1) adjacent.push(c);
+      }
+      if (connected || !adjacent.length) continue;
+      let best = current, evidence = (v[current] ?? 0) / total;
+      for (const candidate of new Set(adjacent)) {
+        const support = adjacent.filter(c => c === candidate).length;
+        const coverage = (v[candidate] ?? 0) / total;
+        // Only replace an isolated, weakly supported cell if the actual image
+        // and a majority of its orthogonal neighbours both support replacement.
+        if (support > adjacent.length / 2 && coverage >= 0.5 && coverage > evidence) {
+          best = candidate; evidence = coverage;
+        }
+      }
+      next[i] = best;
+    }
+    cells = next;
+  }
+  return cells;
+}

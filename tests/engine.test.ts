@@ -157,3 +157,15 @@ test('grid ops keep dimensions and content consistent', () => {
   const filled = ops.floodFill(ops.blank(5, 5), 0, 0, 1);
   assert.ok(filled.cells.every((v) => v === 1));
 });
+
+
+test('source-aware cleanup retains real eye holes and diagonal strokes', () => {
+  const diagonal = [1,0,0,0,1,0,0,0,1];
+  const votes = diagonal.map((c) => c ? [80,20] : [100,0]);
+  assert.deepEqual(ops.refineSupportedCells(3,3,diagonal,votes,3), diagonal);
+  const hole = [1,1,1,1,0,1,1,1,1];
+  const holeVotes = hole.map((c) => c ? [0,100] : [30,70]);
+  assert.deepEqual(ops.refineSupportedCells(3,3,hole,holeVotes,3), hole);
+  assert.deepEqual(ops.refineSupportedCells(3,3,hole,hole.map(c => c ? [0,100] : [5,95]),1), Array(9).fill(1));
+  assert.deepEqual(ops.refineSupportedCells(3,3,hole,holeVotes,0), hole);
+});

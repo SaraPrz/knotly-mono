@@ -1,7 +1,8 @@
 // IndexedDB persistence with an in-memory fallback (e.g. sandboxed iframes).
 import type { AppSettings, Project, SavedImage } from './types';
 
-const DB = 'knotly';
+// Independent database: both editions share a GitHub Pages origin.
+const DB = 'mono-knotly';
 const VER = 1;
 type Store = 'projects' | 'images' | 'kv';
 
