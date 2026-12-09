@@ -364,3 +364,8 @@ p { margin: .3em 0 .8em; }
 .mono-mini i {display:block;min-width:0}
 .mono-lesson-action {display:grid;gap:18px;padding:18px;margin-block:16px}
 .mono-lesson-nav {display:grid;grid-template-columns:1fr 2fr;gap:10px}
+
+.mono-coach-step {margin-block:12px;padding:14px}
+.mono-coach-step p {margin:8px 0}
+.mono-motion-steps {display:grid;gap:8px}
+.mono-phase-buttons {display:flex;flex-wrap:wrap;justify-content:center;gap:6px}

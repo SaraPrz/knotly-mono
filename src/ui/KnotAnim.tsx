@@ -3,7 +3,7 @@
 // ("4" shape), goes BEHIND the base string, comes up THROUGH the loop on the front,
 // then is pulled up and to the right. Backward is the exact mirror image.
 import React, { useEffect, useRef, useState } from 'react';
-import { shade } from '../core/color';
+import { shade, hexDist } from '../core/color';
 
 type Pt = [number, number];
 type Layer = 'f' | 'b';
@@ -94,10 +94,13 @@ export interface KnotAnimProps {
   baseLabel?: string;
   onDone?: () => void;
   replayKey?: number;
+  manualProgress?: number;
+  contrastNote?: string;
 }
 
 export function KnotAnim(p: KnotAnimProps) {
-  const [t, setT] = useState(0);
+  const [elapsed, setT] = useState(0);
+  const t = p.manualProgress === undefined ? elapsed : Math.max(0,Math.min(1,p.manualProgress));
   const raf = useRef(0);
   const last = useRef(0);
   const tRef = useRef(0);
@@ -106,7 +109,7 @@ export function KnotAnim(p: KnotAnimProps) {
     setT(0);
   }, [p.active, p.replayKey, p.hitches.join('')]);
   useEffect(() => {
-    if (!p.playing || p.active < 0 || p.active >= p.hitches.length) return;
+    if (p.manualProgress !== undefined || !p.playing || p.active < 0 || p.active >= p.hitches.length) return;
     const step = (ts: number) => {
       const dt = last.current ? (ts - last.current) / 1000 : 0;
       last.current = ts;
@@ -118,12 +121,15 @@ export function KnotAnim(p: KnotAnimProps) {
     last.current = 0;
     raf.current = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf.current);
-  }, [p.playing, p.active, p.speed, p.replayKey, p.hitches.join('')]);
+  }, [p.playing, p.active, p.speed, p.replayKey, p.manualProgress, p.hitches.join('')]);
 
   const back = p.view === 'back';
   const Y0 = 70, STEP = 20;
   const bx = 150;
   const thread = p.color;
+  // Contrast aid only; this does not change the actual colour in the pattern.
+  const similar = hexDist(p.color,p.baseColor)<0.12;
+  const baseVisual = similar ? (hexDist(p.color,'#ffffff')>0.5?'#b8b2a7':'#57534e') : p.baseColor;
   const sw = 11;
   const done = Math.max(0, Math.min(p.active, p.hitches.length));
   const completed = p.hitches.slice(0, done).map((d, i) => shapeAt(d, Y0 + i * STEP, 1, back));
@@ -153,8 +159,8 @@ export function KnotAnim(p: KnotAnimProps) {
       {(p.carried ?? []).map((c, i) => (
         <line key={i} x1={bx + (i % 2 ? 1 : -1) * (5 + 3 * Math.floor(i / 2))} y1={0} x2={bx + (i % 2 ? 1 : -1) * (5 + 3 * Math.floor(i / 2))} y2={300} stroke={c} strokeWidth={5} opacity={0.9} />
       ))}
-      <line x1={bx} y1={0} x2={bx} y2={300} stroke={shade(p.baseColor, -0.3)} strokeWidth={14} strokeLinecap="round" />
-      <line x1={bx} y1={0} x2={bx} y2={300} stroke={p.baseColor} strokeWidth={11} />
+      <line x1={bx} y1={0} x2={bx} y2={300} stroke={shade(baseVisual, -0.3)} strokeWidth={14} strokeLinecap="round" />
+      <line x1={bx} y1={0} x2={bx} y2={300} stroke={baseVisual} strokeWidth={11} />
       <line x1={bx} y1={0} x2={bx} y2={300} stroke="url(#twist)" strokeWidth={11} />
       {/* waiting thread before the first half-hitch */}
       {p.active < 0 && p.hitches.length > 0 && (() => {
@@ -185,6 +191,7 @@ export function KnotAnim(p: KnotAnimProps) {
           )}
         </g>
       )}
+      {similar && p.contrastNote && <text x={bx} y={258} textAnchor="middle" fontSize="10" fill="currentColor">{p.contrastNote}</text>}
       <text x={bx} y={292} textAnchor="middle" fontSize="13" fill="currentColor" opacity={0.75}>{p.baseLabel ?? p.labels.base}</text>
       {(p.carried?.length ?? 0) > 0 && <text x={bx + 22} y={276} fontSize="11" fill="currentColor" opacity={0.7}>+ {p.labels.carried}</text>}
     </svg>

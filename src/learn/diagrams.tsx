@@ -37,8 +37,9 @@ const Arrow = ({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: num
 };
 
 export function KnotDemo({ type }: { type: 'F' | 'B' | 'FB' | 'BF' }) {
-  const { t, n, settings } = useStore();
-  const [playing, setPlaying] = useState(true);
+  const { t, n, settings, lang } = useStore();
+  const [playing, setPlaying] = useState(false);
+  const [phase,setPhase]=useState<number|undefined>(0.34);
   const [view, setView] = useState<'front' | 'back'>('front');
   const [active, setActive] = useState(0);
   const [key, setKey] = useState(0);
@@ -55,16 +56,20 @@ export function KnotDemo({ type }: { type: 'F' | 'B' | 'FB' | 'BF' }) {
         speed={speed}
         view={view}
         replayKey={key}
+        manualProgress={phase}
         labels={{ over: t('over'), under: t('under'), through: t('throughLoop'), pull: t('pull'), base: t('baseString'), carried: t('carriedShort') }}
-        onDone={() => setTimeout(() => {
-          if (active < hitches.length - 1) setActive(active + 1);
-          else if (playing) setTimeout(() => { setActive(0); setKey((k) => k + 1); }, 1200);
-        }, 500)}
+        onDone={()=>setPlaying(false)}
       />
+      <div className="mono-motion-steps">
+        <Seg value={String(active)} onChange={(v:string)=>{setActive(Number(v));setPhase(0.34);setPlaying(false);}} options={[{v:'0',l:lang==='fa'?'نیم‌گره اول':'First half'},{v:'1',l:lang==='fa'?'نیم‌گره دوم':'Second half'}]}/>
+        <div className="mono-phase-buttons">
+          {[{v:0.34,l:t('over')},{v:0.71,l:t('throughLoop')},{v:1,l:t('pull')}].map(x=><button key={x.v} className={'chip '+(phase===x.v?'on':'')} aria-pressed={phase===x.v} onClick={()=>{setPlaying(false);setPhase(x.v);}}>{x.l}</button>)}
+        </div>
+      </div>
       <div className="anim-ctl">
         <Seg value={view} onChange={setView} options={[{ v: 'front', l: t('front') }, { v: 'back', l: t('back_') }]} />
-        <IconBtn icon="replay" label={t('replay')} onClick={() => { setActive(0); setKey((k) => k + 1); }} />
-        <IconBtn icon={playing ? 'pause' : 'play'} label={playing ? t('pause') : t('play')} onClick={() => setPlaying(!playing)} />
+        <IconBtn icon="replay" label={t('replay')} onClick={() => { setPhase(undefined); setKey((k) => k + 1); setPlaying(true); }} />
+        <IconBtn icon={playing ? 'pause' : 'play'} label={playing ? t('pause') : t('play')} onClick={() => { if(phase!==undefined){setPhase(undefined);setKey(k=>k+1);setPlaying(true);}else{setPlaying(!playing);} }} />
         <button className="chip" onClick={() => setSpeed(speed >= 2 ? 0.5 : speed + 0.5)}>{n(speed, 1)}×</button>
       </div>
       <div className="muted small center">{t('halfHitchN', { n: active + 1, t: hitches.length })} — {hitches[active] === 'f' ? t('forwardHalf') : t('backwardHalf')}</div>

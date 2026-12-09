@@ -11,3 +11,7 @@ Next acceptance gates:
 5. Verify independent installed PWA identity, scoped offline caches, project persistence and Android use before release.
 
 Do not deploy the development branch to Pages. Main stays at the baseline until the candidate is verified and approved.
+
+
+## Second milestone
+Candidate selection scores real conversions against a shared unsharpened reference; original conversion remains a fallback. Metrics are internal proxies (weighted OKLab distance, spatial contrast error, normalized color changes plus isolation), not a claim of human recognizability. The ten initial same-image comparisons use existing fixtures; do not treat them as independent holdout results. Chromium CI confirms 165 matrix cases. The follow-up adds a worker execution assertion and manual lesson/coach progression. No new physical knot mechanics are claimed: animation controls and contrast aids are improvements to existing diagrams, not verified demonstrations of Flat Alpha.

@@ -5,7 +5,7 @@ import { analyzeDetail } from './gridops';
 import type { Motif, Orientation } from './types';
 
 export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number };
-export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; all: Candidate[] };
+export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; all: Candidate[] };
 type Reference = { pixels: Lab[]; w: number; h: number; stride: number };
 function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
   const c=drawFramed(src,p.frame,p.w*4,p.h*4,p.cellAspect);
@@ -43,6 +43,7 @@ const signature=(m:Motif)=>m.cells.map(i=>m.palette[i]).join(',');
 export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orientation:Orientation):CandidateSet {
   const r=reference(src,p);
   const variants:[string,ConvertParams][]=[
+    ['manual',{...p}],
     ['balanced',{...p,sampling:'sharp'}],
     ['structure',{...p,sampling:'structure'}],
     ['smooth',{...p,sampling:'smooth',detail:Math.min(p.detail,20)}],
@@ -62,5 +63,5 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
   const distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
   const easy=distinct.filter(c=>c.complexity<recommended.complexity && visual(c)<=visual(recommended)+0.10).sort((a,b)=>a.complexity-b.complexity||visual(a)-visual(b))[0];
   const detail=distinct.filter(c=>c!==easy && visual(c)<visual(recommended)).sort((a,b)=>visual(a)-visual(b))[0];
-  return {recommended,easy,detail,baseline,all};
+  return {recommended,easy,detail,baseline,manual:all[0],all};
 }

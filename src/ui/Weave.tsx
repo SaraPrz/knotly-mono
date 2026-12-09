@@ -22,6 +22,8 @@ function WeaveInner({ proj }: { proj: Project }) {
   const [ki, setKi] = useState(Math.min(proj.progress.knot, total - 1));
   const [si, setSi] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [fast, setFast] = useState(false);
   const [view, setView] = useState<'front' | 'back'>('front');
   const [replay, setReplay] = useState(0);
   const [done, setDone] = useState(proj.progress.done);
@@ -75,15 +77,8 @@ function WeaveInner({ proj }: { proj: Project }) {
   }, [step.text, settings.voice]);
   useEffect(() => () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); }, []);
 
-  // auto-play text steps
-  useEffect(() => {
-    if (!playing || step.kind === 'hitch') return;
-    const tm = setTimeout(() => {
-      if (si < steps.length - 1) setSi(si + 1);
-      else setPlaying(false);
-    }, (1400 + step.text.length * 28) / speed);
-    return () => clearTimeout(tm);
-  }, [playing, si, steps, speed]);
+  // Physical actions never advance automatically. Only the animation plays.
+  useEffect(() => { setPlaying(step.kind === 'hitch' && !matchMedia('(prefers-reduced-motion: reduce)').matches); }, [ki,si,step.kind]);
 
   const goKnot = (i: number) => {
     const c = Math.max(0, Math.min(total - 1, i));
@@ -100,6 +95,8 @@ function WeaveInner({ proj }: { proj: Project }) {
     goKnot(ki + 1);
   };
   const prevKnot = () => goKnot(ki - 1);
+  const nextAction=()=>{if(fast||si>=steps.length-1)nextKnot();else setSi(si+1);};
+  const prevAction=()=>{if(fast||si===0)prevKnot();else setSi(si-1);};
   const nextRow = () => goKnot(plan.rowStart[Math.min(plan.rows - 1, k.row)] ?? total - 1);
   const prevRow = () => goKnot(plan.rowStart[Math.max(0, k.row - 2)]);
   const pct = Math.round(((done ? total : ki) / total) * 100);
@@ -107,10 +104,10 @@ function WeaveInner({ proj }: { proj: Project }) {
   // keyboard (for tablets with keyboards / pedals)
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextKnot(); }
-      if (e.key === 'ArrowLeft') prevKnot();
-      if (e.key === 'ArrowDown') nextRow();
-      if (e.key === 'ArrowUp') prevRow();
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextAction(); }
+      if (e.key === 'ArrowLeft') prevAction();
+      if (e.key === 'ArrowDown' && fast) nextRow();
+      if (e.key === 'ArrowUp' && fast) prevRow();
     };
     addEventListener('keydown', on);
     return () => removeEventListener('keydown', on);
@@ -153,7 +150,7 @@ function WeaveInner({ proj }: { proj: Project }) {
         <IconBtn icon={settings.voice ? 'volume' : 'mute'} label={t('voice')} active={settings.voice} onClick={() => setSettings({ voice: !settings.voice })} />
       </div>
 
-      <RowStrip plan={plan} ki={ki} />
+      {expanded && <RowStrip plan={plan} ki={ki} />}
 
       <div className="current card" style={{ ['--thread' as any]: color }}>
         <div className="current-head">
@@ -183,23 +180,32 @@ function WeaveInner({ proj }: { proj: Project }) {
           color={color}
           baseColor={plan.palette[plan.baseColor]}
           carried={k.carried.map((c) => plan.palette[c])}
-          playing={playing || step.kind === 'hitch'}
+          playing={playing}
           speed={speed}
           view={view}
           replayKey={replay + si * 100}
           labels={{ over: t('over'), under: t('under'), through: t('throughLoop'), pull: t('pull'), base: t('baseString'), carried: t('carriedShort') }}
           baseLabel={t('onBaseString', { n: k.col })}
-          onDone={() => { if (playing && si < steps.length - 1) setTimeout(() => setSi((s) => Math.min(steps.length - 1, s + 1)), 500); else if (playing) setPlaying(false); }}
+          contrastNote={lang==='fa'?'رنگ نخ پایه فقط در شکل تغییر کرده':'Base colour changed in diagram only'}
+          onDone={() => setPlaying(false)}
         />
         <div className="anim-ctl">
           <Seg value={view} onChange={setView} options={[{ v: 'front', l: t('front') }, { v: 'back', l: t('back_') }]} label={t('view')} />
-          <IconBtn icon="replay" label={t('replay')} onClick={() => { setReplay((r) => r + 1); }} />
+          <IconBtn icon="replay" label={t('replay')} onClick={() => { setReplay((r) => r + 1); setPlaying(true); }} />
           <IconBtn icon={playing ? 'pause' : 'play'} label={playing ? t('pause') : t('play')} active={playing} onClick={() => setPlaying(!playing)} />
           <button className="chip" onClick={() => setSettings({ animSpeed: speed >= 2 ? 0.5 : speed + 0.5 })} aria-label={t('speed')}>{n(speed, 1)}×</button>
         </div>
       </div>
 
-      <ol className="steps" aria-live="polite">
+      <section className="card mono-coach-step" aria-live="polite">
+        <small className="muted">{n(si+1)} / {n(steps.length)}</small>
+        <p data-testid="coach-action">{step.text}</p>
+        <p className="muted small">{lang==='fa'?'فقط وقتی حرکت را با نخ واقعی انجام دادید، مرحله بعد را بزنید.':'Continue only when you have done the action with your real threads.'}</p>
+      </section>
+      <Btn block onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>{lang==='fa'?'نقشه و گزینه‌های بیشتر':'Pattern & more options'}</Btn>
+      {expanded && <>
+      <Seg value={fast?'fast':'guided'} onChange={(v:'fast'|'guided')=>setFast(v==='fast')} options={[{v:'guided',l:lang==='fa'?'مرحله‌به‌مرحله':'Guided actions'},{v:'fast',l:lang==='fa'?'گره‌به‌گره':'Fast knots'}]} label={lang==='fa'?'روش راهنمایی':'Coach mode'}/>
+      <ol className="steps">
         {steps.map((s, i) => (
           <li key={i} className={`${i === si ? 'on' : ''} ${i < si ? 'past' : ''} k-${s.kind}`}>
             <button onClick={() => { setSi(i); setReplay((r) => r + 1); }}>
@@ -219,11 +225,12 @@ function WeaveInner({ proj }: { proj: Project }) {
         <div className="live-img" dir="ltr"><CanvasView canvas={live} alt={t('previewAlt')} /></div>
       </div>
 
+      </>}
       <div className="weave-bottom" dir="ltr">
-        <button className="wbtn" onClick={prevRow} aria-label={t('prevRow')}><Icon name="up" /><small>{t('row')}</small></button>
-        <button className="wbtn" onClick={prevKnot} aria-label={t('prevKnot')} disabled={ki === 0}><Icon name="back" /><small>{t('knot')}</small></button>
-        <button className="wbtn primary" onClick={nextKnot} data-testid="next-knot"><Icon name="check" /><span>{t('nextKnot')}</span></button>
-        <button className="wbtn" onClick={nextRow} aria-label={t('nextRow')}><Icon name="down" /><small>{t('row')}</small></button>
+        {fast && <button className="wbtn" onClick={prevRow} aria-label={t('prevRow')}><Icon name="up" /><small>{t('row')}</small></button>}
+        <button className="wbtn" onClick={prevAction} aria-label={t('back')} disabled={ki===0&&(fast||si===0)}><Icon name="back" /><small>{t('back')}</small></button>
+        <button className="wbtn primary" onClick={nextAction} data-testid="next-knot"><Icon name="check" /><span>{fast||si>=steps.length-1?t('nextKnot'):lang==='fa'?'انجام دادم، بعدی':'Done, next step'}</span></button>
+        {fast && <button className="wbtn" onClick={nextRow} aria-label={t('nextRow')}><Icon name="down" /><small>{t('row')}</small></button>}
       </div>
     </div>
   );

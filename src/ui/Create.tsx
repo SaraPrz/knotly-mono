@@ -30,10 +30,11 @@ export function Create() {
   const cellAspect = orientation === 'horizontal' ? cal.rowH / cal.knotW : cal.knotW / cal.rowH;
   const [p, setP] = useState<ip.ConvertParams>(draft.current.params ?? ip.defaultParams(24, 14, cellAspect));
   const [choices, setChoices] = useState<CandidateSet | null>(null);
-  const [picked, setPicked] = useState<'recommended'|'easy'|'detail'|'baseline'>('recommended');
+  const [picked, setPicked] = useState<'recommended'|'easy'|'detail'|'baseline'|'manual'>('recommended');
   const result = choices?.[picked] ?? choices?.recommended ?? null;
   const [showAdjust, setShowAdjust] = useState(false);
   const [conversionError, setConversionError] = useState(false);
+  const [processingMode,setProcessingMode]=useState<'worker'|'fallback'|null>(null);
   const [busy, setBusy] = useState(false);
   const [suggest, setSuggest] = useState<{ h: number; err: number }[] | null>(null);
   const [advanced, setAdvanced] = useState(false);
@@ -72,17 +73,17 @@ export function Create() {
   useEffect(() => {
     if (!src) return;
     let cancelled=false, worker:Worker|undefined;
-    setBusy(true);setChoices(null);setConversionError(false);setPicked('recommended');
+    setBusy(true);setChoices(null);setConversionError(false);setProcessingMode(null);setPicked('recommended');
     const params={...p,w:dims.w,h:dims.h,cellAspect};
-    const accept=(r:CandidateSet)=>{if(!cancelled){setChoices(r);setBusy(false);}};
+    const accept=(r:CandidateSet,mode:'worker'|'fallback')=>{if(!cancelled){setChoices(r);setProcessingMode(mode);setBusy(false);}};
     const fail=()=>{if(!cancelled){setConversionError(true);setBusy(false);}};
-    const fallback=()=>{try{accept(generateCandidates(src,params,orientation));}catch{fail();}};
+    const fallback=()=>{try{accept(generateCandidates(src,params,orientation),'fallback');}catch{fail();}};
     const tm=setTimeout(()=>{
       if(typeof Worker==='undefined'||typeof OffscreenCanvas==='undefined'){fallback();return;}
       try{
         const image=src.getContext('2d')!.getImageData(0,0,src.width,src.height);
         worker=new Worker(new URL('./pattern-worker.js',document.baseURI),{type:'module'});
-        worker.onmessage=(e)=>{worker?.terminate();if(e.data.error)fallback();else accept(e.data.result);};
+        worker.onmessage=(e)=>{worker?.terminate();if(e.data.error)fallback();else accept(e.data.result,'worker');};
         worker.onerror=()=>{worker?.terminate();if(!cancelled)fallback();};
         worker.postMessage({image,params,orientation},[image.data.buffer]);
       }catch{worker?.terminate();fallback();}
@@ -239,16 +240,16 @@ export function Create() {
       />
       <input ref={fileRef} type="file" accept={ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} data-testid="file-input" />
 
-      <section className="card mono-result" aria-busy={busy}>
+      <section className="card mono-result" data-processing={processingMode??undefined} aria-busy={busy}>
         <h2>{lang==='fa'?'طرح دستبند شما':'Your bracelet pattern'}</h2>
         {busy && <p role="status">{lang==='fa'?'در حال بررسی چند الگو…':'Finding the best pattern…'}</p>}
         {conversionError && <p role="alert">{lang==='fa'?'تبدیل تصویر ناموفق بود. تصویر یا تنظیمات را تغییر دهید.':'Could not convert this image. Try another image or adjust the settings.'}</p>}
         {result && <>
           <div className="pix-stage woven" dir="ltr"><CanvasView canvas={woven} alt={t('wovenPreview')} /></div>
           <div className="mono-candidates" role="group" aria-label={lang==='fa'?'انتخاب الگو':'Choose a pattern'}>
-            {(['recommended','easy','detail','baseline'] as const).filter(k=>choices?.[k]).map(k=>{
+            {(['recommended','easy','detail','baseline','manual'] as const).filter(k=>choices?.[k]&&(showAdjust||k==='recommended'||k==='easy'||k==='detail'||k===picked)).map(k=>{
               const c=choices![k]!;
-              const labels={recommended:lang==='fa'?'پیشنهادی':'Recommended',easy:lang==='fa'?'بافت آسان‌تر':'Easier',detail:lang==='fa'?'شباهت بیشتر':'More faithful',baseline:lang==='fa'?'موتور اولیه':'Original engine'};
+              const labels={recommended:lang==='fa'?'پیشنهادی':'Recommended',easy:lang==='fa'?'بافت آسان‌تر':'Easier',detail:lang==='fa'?'شباهت بیشتر':'More faithful',baseline:lang==='fa'?'موتور اولیه':'Original engine',manual:lang==='fa'?'تنظیمات دستی':'Manual settings'};
               return <button key={k} type="button" className={'mono-option '+(picked===k?'on':'')} aria-pressed={picked===k} onClick={()=>setPicked(k)} data-testid={'candidate-'+k}>
                 <span className="mono-mini" dir="ltr" style={{gridTemplateColumns:'repeat('+c.motif.w+',1fr)',aspectRatio:String(c.motif.w*cellAspect/c.motif.h)}}>{c.motif.cells.map((v,i)=><i key={i} style={{background:c.motif.palette[v]}}/>)}</span>
                 <b>{labels[k]}</b><small>{n(c.motif.palette.length)} {lang==='fa'?'رنگ':'colors'} · {n(analyzeDetail(c.motif,orientation).changesPerRow,1)} {lang==='fa'?'تغییر رنگ در رج':'changes / row'}</small>
@@ -257,7 +258,7 @@ export function Create() {
           </div>
           <p className="muted small">{lang==='fa'?'اگر جزئیات مهم ناپدید شده‌اند، تعداد نخ‌های پایه را بیشتر کنید یا تصویر را برش دهید.':'If key features disappear, increase the number of base strings or crop closer to the subject.'}</p>
         </>}
-        <Btn block onClick={()=>setShowAdjust(v=>!v)} aria-expanded={showAdjust}>{lang==='fa'?'تنظیم تصویر و اندازه':'Adjust image & size'}</Btn>
+        <Btn block data-testid="adjust-pattern" onClick={()=>setShowAdjust(v=>!v)} aria-expanded={showAdjust}>{lang==='fa'?'تنظیم تصویر و اندازه':'Adjust image & size'}</Btn>
       </section>
       <div hidden={!showAdjust}>
       <section className="compare" aria-busy={busy}>
