@@ -3,6 +3,7 @@
 // palette (k-means++ in OKLab, deterministic) -> per-knot sampling with
 // saliency-weighted voting -> despeckle -> optional outline.
 import { clamp, hexToLab, labDist, linearToOklab, oklabToRgb, rgbToHex, srgbToLinear8, nearestThread, type Lab } from './color';
+import { makeCanvas } from './canvas';
 import type { Motif } from './types';
 import { refineSupportedCells, outline, mergeSimilar, compactPalette } from './gridops';
 
@@ -30,7 +31,7 @@ export interface ConvertParams {
   bgColor: string; // colour for background/transparent areas
   threshold: number | null; // two-colour mode: luminance threshold 0..255
   invert: boolean;
-  sampling: 'sharp' | 'smooth';
+  sampling: 'sharp' | 'smooth' | 'structure';
   despeckle: number; // 0..2 passes
   outline: string | null;
   snapThreads: boolean;
@@ -62,7 +63,7 @@ export async function loadImage(blob: Blob, maxDim = 1400): Promise<HTMLCanvasEl
   }
   const sw = (bmp as any).width, sh = (bmp as any).height;
   const s = Math.min(1, maxDim / Math.max(sw, sh));
-  const c = document.createElement('canvas');
+  const c = makeCanvas();
   c.width = Math.max(1, Math.round(sw * s));
   c.height = Math.max(1, Math.round(sh * s));
   const ctx = c.getContext('2d')!;
@@ -72,7 +73,7 @@ export async function loadImage(blob: Blob, maxDim = 1400): Promise<HTMLCanvasEl
 
 /** Draw the source into a box of outW x outH using the frame transform ("cover" fit at zoom 1). */
 export function drawFramed(src: HTMLCanvasElement, frame: Frame, outW: number, outH: number, aspectFix = 1): HTMLCanvasElement {
-  const c = document.createElement('canvas');
+  const c = makeCanvas();
   c.width = outW;
   c.height = outH;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
@@ -324,6 +325,8 @@ export function convert(src: HTMLCanvasElement, p: ConvertParams): ConvertResult
       counts.push(cnt);
     }
   const sal = p.detail / 100;
+  // Estimate the dominant source colour in each cell before spatial refinement.
+  const dominant = counts.map(c => { let best = 0; for (let j = 1; j < c.length; j++) if (c[j] > c[best]) best = j; return best; });
   for (let cy = 0; cy < p.h; cy++)
     for (let cx = 0; cx < p.w; cx++) {
       const idx = cy * p.w + cx;
@@ -348,7 +351,21 @@ export function convert(src: HTMLCanvasElement, p: ConvertParams): ConvertResult
         if (!cnt[j]) continue;
         const cov = cnt[j] / tot;
         const saliency = Math.min(1, labDist(pal[j], nm) / 0.35);
-        const score = cov * (1 + sal * 2.2 * saliency * (cov > 0.12 ? 1 : 0));
+        let score = cov * (1 + sal * 2.2 * saliency * (cov > 0.12 ? 1 : 0));
+        if (p.sampling === 'structure') {
+          // A narrow stroke supported by adjacent cells is different from random noise.
+          // Preserve negative space and diagonals symmetrically, including background holes.
+          let support = 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            if ((!dx && !dy) || cx+dx < 0 || cx+dx >= p.w || cy+dy < 0 || cy+dy >= p.h) continue;
+            const ni = (cy+dy)*p.w+cx+dx, nc = counts[ni];
+            const nt = nc.reduce((a,b)=>a+b,0);
+            if (dominant[ni] === j || (nt && nc[j]/nt >= 0.28)) support++;
+          }
+          score = cov + (cov >= 0.16 ? 0.19 * saliency * Math.min(1,support/2) : 0);
+          // Retain a high-contrast enclosed one-cell detail even without same-colour neighbours.
+          if (cov >= 0.23 && saliency > 0.8 && support === 0) score += 0.14;
+        }
         if (score > bs) { bs = score; best = j; }
       }
       cellLabel[idx] = best;

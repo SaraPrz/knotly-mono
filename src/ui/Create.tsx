@@ -4,6 +4,7 @@ import { Btn, Header, Seg, Slider, Stepper, Toggle, CanvasView, Swatch, IconBtn,
 import { Icon } from './icons';
 import * as ip from '../core/imageproc';
 import * as db from '../core/storage';
+import { generateCandidates, type CandidateSet } from '../core/candidates';
 import { analyzeDetail } from '../core/gridops';
 import { DEFAULT_CALIBRATION, composeBracelet, defaultBracelet, effectiveCal } from '../core/compose';
 import { buildPlan } from '../core/engine';
@@ -28,7 +29,11 @@ export function Create() {
   const cal = effectiveCal(settings.calibration.standard ?? DEFAULT_CALIBRATION.standard, 'normal');
   const cellAspect = orientation === 'horizontal' ? cal.rowH / cal.knotW : cal.knotW / cal.rowH;
   const [p, setP] = useState<ip.ConvertParams>(draft.current.params ?? ip.defaultParams(24, 14, cellAspect));
-  const [result, setResult] = useState<{ motif: Motif; framed: HTMLCanvasElement; bgRemovedPx: number } | null>(null);
+  const [choices, setChoices] = useState<CandidateSet | null>(null);
+  const [picked, setPicked] = useState<'recommended'|'easy'|'detail'|'baseline'>('recommended');
+  const result = choices?.[picked] ?? choices?.recommended ?? null;
+  const [showAdjust, setShowAdjust] = useState(false);
+  const [conversionError, setConversionError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [suggest, setSuggest] = useState<{ h: number; err: number }[] | null>(null);
   const [advanced, setAdvanced] = useState(false);
@@ -63,22 +68,27 @@ export function Create() {
     return { w: artW, h: Math.max(4, Math.min(160, lenAuto ? auto : len)) };
   }, [src, orientation, strings, lenAuto, len, cellAspect, p.frame.rotate, artH, artW]);
 
-  // Convert (debounced)
+  // Debounced worker, terminated on every parameter change (no stale results).
   useEffect(() => {
     if (!src) return;
-    setBusy(true);
-    const tm = setTimeout(() => {
-      try {
-        const r = ip.convert(src, { ...p, w: dims.w, h: dims.h, cellAspect });
-        setResult(r);
-      } catch (e) {
-        console.error(e);
-        setResult(null);
-      }
-      setBusy(false);
-    }, 120);
-    return () => clearTimeout(tm);
-  }, [src, p, dims.w, dims.h, cellAspect]);
+    let cancelled=false, worker:Worker|undefined;
+    setBusy(true);setChoices(null);setConversionError(false);setPicked('recommended');
+    const params={...p,w:dims.w,h:dims.h,cellAspect};
+    const accept=(r:CandidateSet)=>{if(!cancelled){setChoices(r);setBusy(false);}};
+    const fail=()=>{if(!cancelled){setConversionError(true);setBusy(false);}};
+    const fallback=()=>{try{accept(generateCandidates(src,params,orientation));}catch{fail();}};
+    const tm=setTimeout(()=>{
+      if(typeof Worker==='undefined'||typeof OffscreenCanvas==='undefined'){fallback();return;}
+      try{
+        const image=src.getContext('2d')!.getImageData(0,0,src.width,src.height);
+        worker=new Worker(new URL('./pattern-worker.js',document.baseURI),{type:'module'});
+        worker.onmessage=(e)=>{worker?.terminate();if(e.data.error)fallback();else accept(e.data.result);};
+        worker.onerror=()=>{worker?.terminate();if(!cancelled)fallback();};
+        worker.postMessage({image,params,orientation},[image.data.buffer]);
+      }catch{worker?.terminate();fallback();}
+    },120);
+    return ()=>{cancelled=true;clearTimeout(tm);worker?.terminate();};
+  }, [src,p,dims.w,dims.h,cellAspect,orientation]);
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
@@ -224,11 +234,32 @@ export function Create() {
     <div className="page create">
       <Header
         title={t('createTitle')}
-        back={() => { setSrc(null); setResult(null); }}
+        back={() => { setSrc(null); setChoices(null); }}
         right={<IconBtn icon="image" label={t('changeImage')} onClick={() => fileRef.current?.click()} />}
       />
       <input ref={fileRef} type="file" accept={ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} data-testid="file-input" />
 
+      <section className="card mono-result" aria-busy={busy}>
+        <h2>{lang==='fa'?'طرح دستبند شما':'Your bracelet pattern'}</h2>
+        {busy && <p role="status">{lang==='fa'?'در حال بررسی چند الگو…':'Finding the best pattern…'}</p>}
+        {conversionError && <p role="alert">{lang==='fa'?'تبدیل تصویر ناموفق بود. تصویر یا تنظیمات را تغییر دهید.':'Could not convert this image. Try another image or adjust the settings.'}</p>}
+        {result && <>
+          <div className="pix-stage woven" dir="ltr"><CanvasView canvas={woven} alt={t('wovenPreview')} /></div>
+          <div className="mono-candidates" role="group" aria-label={lang==='fa'?'انتخاب الگو':'Choose a pattern'}>
+            {(['recommended','easy','detail','baseline'] as const).filter(k=>choices?.[k]).map(k=>{
+              const c=choices![k]!;
+              const labels={recommended:lang==='fa'?'پیشنهادی':'Recommended',easy:lang==='fa'?'بافت آسان‌تر':'Easier',detail:lang==='fa'?'شباهت بیشتر':'More faithful',baseline:lang==='fa'?'موتور اولیه':'Original engine'};
+              return <button key={k} type="button" className={'mono-option '+(picked===k?'on':'')} aria-pressed={picked===k} onClick={()=>setPicked(k)} data-testid={'candidate-'+k}>
+                <span className="mono-mini" dir="ltr" style={{gridTemplateColumns:'repeat('+c.motif.w+',1fr)',aspectRatio:String(c.motif.w*cellAspect/c.motif.h)}}>{c.motif.cells.map((v,i)=><i key={i} style={{background:c.motif.palette[v]}}/>)}</span>
+                <b>{labels[k]}</b><small>{n(c.motif.palette.length)} {lang==='fa'?'رنگ':'colors'} · {n(analyzeDetail(c.motif,orientation).changesPerRow,1)} {lang==='fa'?'تغییر رنگ در رج':'changes / row'}</small>
+              </button>;
+            })}
+          </div>
+          <p className="muted small">{lang==='fa'?'اگر جزئیات مهم ناپدید شده‌اند، تعداد نخ‌های پایه را بیشتر کنید یا تصویر را برش دهید.':'If key features disappear, increase the number of base strings or crop closer to the subject.'}</p>
+        </>}
+        <Btn block onClick={()=>setShowAdjust(v=>!v)} aria-expanded={showAdjust}>{lang==='fa'?'تنظیم تصویر و اندازه':'Adjust image & size'}</Btn>
+      </section>
+      <div hidden={!showAdjust}>
       <section className="compare" aria-busy={busy}>
         <figure>
           <figcaption>{t('original')}</figcaption>
@@ -312,7 +343,7 @@ export function Create() {
         </button>
         {advanced && (
           <div className="adv">
-            <Seg value={p.sampling} onChange={(v) => set({ sampling: v })} options={[{ v: 'sharp', l: t('samplingSharp') }, { v: 'smooth', l: t('samplingSmooth') }]} label={t('sampling')} />
+            <Seg value={p.sampling} onChange={(v) => set({ sampling: v })} options={[{ v: 'sharp', l: t('samplingSharp') }, { v: 'smooth', l: t('samplingSmooth') }, { v: 'structure', l: lang==='fa'?'حفظ فرم':'Shape-aware' }]} label={t('sampling')} />
             <Toggle label={t('thresholdMode')} hint={t('thresholdHint')} value={p.threshold !== null} onChange={(v) => set({ threshold: v ? 128 : null, colors: v ? 2 : Math.max(3, p.colors) })} />
             {p.threshold !== null && <Slider label={t('threshold')} value={p.threshold} min={10} max={245} onChange={(v) => set({ threshold: v })} />}
             {p.threshold !== null && <Toggle label={t('invert')} value={p.invert} onChange={(v) => set({ invert: v })} />}
@@ -336,6 +367,7 @@ export function Create() {
         </section>
       )}
 
+      </div>
       <div className="sticky-actions">
         <Btn kind="ghost" icon="pencil" onClick={() => generate(true)} disabled={!result || busy}>{t('editFirst')}</Btn>
         <Btn kind="primary" icon="sparkle" onClick={() => generate(false)} disabled={!result || busy} data-testid="generate">{t('generate')}</Btn>

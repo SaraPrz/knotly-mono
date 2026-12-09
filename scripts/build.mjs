@@ -37,6 +37,9 @@ const outputs = Object.keys(result.metafile.outputs).map((p) => path.relative(di
 const entry = outputs.find((o) => /assets\/main-.*\.js$/.test(o));
 const css = outputs.find((o) => /assets\/main-.*\.css$/.test(o));
 
+// Stable worker entry URL, precached together with the application.
+await build({ entryPoints: [path.join(root,'src/core/pattern.worker.ts')], bundle:true, format:'esm', outfile:path.join(dist,'pattern-worker.js'), target:['chrome90','safari15','firefox90'], minify:!process.env.DEBUG });
+
 // copy public
 const copy = (src, dst) => {
   for (const f of fs.readdirSync(src)) {

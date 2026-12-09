@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useStore, go } from '../ui/store';
 import { Header, Btn } from '../ui/components';
 import { Icon } from '../ui/icons';
@@ -17,34 +17,7 @@ export function Learn({ lessonId }: { lessonId?: string }) {
     return (
       <div className="page lesson">
         <Header title={L.title[lang]} back="learn" sub={GROUPS[L.group][lang]} />
-        <p className="lead">{L.intro[lang]}</p>
-        <ol className="lesson-steps">
-          {L.steps.map((s, j) => {
-            const D = s.diagram ? DIAGRAMS[s.diagram] : null;
-            return (
-              <li key={j}>
-                {D && <div className="diagram-wrap"><D /></div>}
-                <p>{s.text[lang]}</p>
-              </li>
-            );
-          })}
-        </ol>
-        {L.practice && (
-          <section>
-            <h3 className="section-title">{t('tryIt')}</h3>
-            <div className="hscroll">
-              {L.practice.map((id) => {
-                const it = LIBRARY.find((x) => x.id === id);
-                return it ? <LibCard key={id} item={it} /> : null;
-              })}
-            </div>
-          </section>
-        )}
-        {next && (
-          <Btn kind="primary" block icon="fwd" className="flipx-icon" onClick={() => go(`learn/${next.id}`)}>
-            {t('nextLesson')}: {next.title[lang]}
-          </Btn>
-        )}
+        <GuidedLesson key={L.id} lesson={L} next={next} />
       </div>
     );
   }
@@ -72,4 +45,28 @@ export function Learn({ lessonId }: { lessonId?: string }) {
       ))}
     </div>
   );
+}
+
+function GuidedLesson({lesson:L,next}:{lesson:typeof LESSONS[number];next?:typeof LESSONS[number]}) {
+  const {t,lang,n}=useStore();
+  const [step,setStep]=useState(0);
+  const done=step>=L.steps.length;
+  const s=L.steps[Math.min(step,L.steps.length-1)];
+  const D=s.diagram?DIAGRAMS[s.diagram]:null;
+  return <>
+    <p className="lead">{step===0?L.intro[lang]:lang==='fa'?'نخ‌ها را آماده نگه دارید؛ با سرعت خودتان پیش بروید.':'Keep your threads in place and go at your own pace.'}</p>
+    <div className="bar" role="progressbar" aria-valuenow={Math.min(step,L.steps.length)} aria-valuemin={0} aria-valuemax={L.steps.length}><i style={{width:100*Math.min(step,L.steps.length)/L.steps.length+'%'}}/></div>
+    {!done?<section className="card mono-lesson-action">
+      <small className="muted">{n(step+1)} / {n(L.steps.length)}</small>
+      {D&&<div className="diagram-wrap"><D/></div>}
+      <p className="lead">{s.text[lang]}</p>
+      <div className="mono-lesson-nav"><Btn disabled={step===0} onClick={()=>setStep(v=>v-1)}>{t('back')}</Btn><Btn kind="primary" data-testid="lesson-next" onClick={()=>setStep(v=>v+1)}>{lang==='fa'?'آماده‌ام، مرحله بعد':'Ready, next step'}</Btn></div>
+    </section>:<section className="card mono-lesson-action">
+      <h2>{lang==='fa'?'این درس تمام شد':'Lesson complete'}</h2>
+      <p>{lang==='fa'?'اگر حرکت را با نخ واقعی انجام نداده‌اید، قبل از درس بعد تمرین کنید.':'If you have not tried this with real threads, practise before the next lesson.'}</p>
+      {L.practice&&<div className="hscroll">{L.practice.map(id=>{const item=LIBRARY.find(x=>x.id===id);return item?<LibCard key={id} item={item}/>:null;})}</div>}
+      <Btn onClick={()=>setStep(0)}>{lang==='fa'?'مرور درس':'Repeat lesson'}</Btn>
+      <Btn kind="primary" block onClick={()=>go(next?'learn/'+next.id:'learn')}>{next?t('nextLesson')+': '+next.title[lang]:t('learn')}</Btn>
+    </section>}
+  </>;
 }

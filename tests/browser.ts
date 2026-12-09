@@ -1,5 +1,6 @@
 // In-browser test matrix for the image pipeline + engine + renderer consistency.
 import * as ip from '../src/core/imageproc';
+import { generateCandidates } from '../src/core/candidates';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION } from '../src/core/compose';
 import { buildPlan, validatePlan } from '../src/core/engine';
 import { measure } from '../src/core/calc';
@@ -27,6 +28,7 @@ async function run() {
   const light = ip.convert(canvas, { ...base, bgColor: '#000000', threshold: 128, invert: true, sampling: 'smooth', despeckle: 0 }).motif;
   if (dark.cells[0] === dark.bg || light.cells[0] !== light.bg) out.failures.push('binary polarity ignored');
   out.cases += 5;
+  out.comparisons=[];
   const imgs = ['landscape.jpg', 'heart_transparent.png', 'cat.webp', 'text.png', 'busy.png'];
   const cal = DEFAULT_CALIBRATION.standard;
   for (const name of imgs) {
@@ -43,6 +45,13 @@ async function run() {
           const tag = `${name} ${orientation} s${strings} c${colors}`;
           try {
             const r = ip.convert(src, p);
+            if(strings===12 && (colors===2||colors===5) && orientation==='vertical'){
+              const cs=generateCandidates(src,p,orientation);
+              for(const c of [cs.recommended,...cs.all,cs.baseline]){
+                if(c.motif.w!==w||c.motif.h!==h||c.motif.palette.length>colors||!Number.isFinite(c.error)||!Number.isFinite(c.edgeError))out.failures.push(tag+': invalid candidate '+c.id);
+              }
+              out.comparisons.push({tag,baseline:{error:cs.baseline.error,edgeError:cs.baseline.edgeError,complexity:cs.baseline.complexity},recommended:{id:cs.recommended.id,error:cs.recommended.error,edgeError:cs.recommended.edgeError,complexity:cs.recommended.complexity},candidates:cs.all.map(c=>({id:c.id,error:c.error,edgeError:c.edgeError,complexity:c.complexity}))});
+            }
             const m = r.motif;
             out.cases++;
             if (m.w !== w || m.h !== h) out.failures.push(`${tag}: size ${m.w}x${m.h}`);

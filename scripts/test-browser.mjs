@@ -35,8 +35,16 @@ try {
   await page.getByTestId('generate').waitFor();
   await page.waitForFunction(() => !document.querySelector('[data-testid=generate]')?.disabled);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await page.getByTestId('candidate-recommended').waitFor();
+  await page.getByTestId('candidate-baseline').click();
+  await page.getByTestId('candidate-recommended').click();
   await page.getByTestId('generate').click();
   await page.waitForURL(/#\/project\//);
+  await page.goto(url + '/dist/#/learn/materials');
+  await page.getByTestId('lesson-next').waitFor();
+  await page.getByTestId('lesson-next').click();
+  assert.ok(await page.getByTestId('lesson-next').isVisible());
+  await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons,null,2));
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

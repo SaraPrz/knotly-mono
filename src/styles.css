@@ -351,3 +351,16 @@ p { margin: .3em 0 .8em; }
 @media print {
   .bottomnav, .topbar, .sticky-actions { display: none; }
 }
+
+/* Mono: the recommended woven pattern is the focus, not a settings dashboard. */
+.mono-result {display:grid;gap:14px}
+.mono-result h2 {margin:0}
+.mono-result .pix-stage {min-height:120px}
+.mono-candidates {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.mono-option {min-width:0;display:grid;gap:7px;align-content:start;text-align:start;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:inherit;cursor:pointer}
+.mono-option.on {outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-soft)}
+.mono-option small {font-size:.72rem;overflow-wrap:anywhere}
+.mono-mini {display:grid;max-height:104px;width:100%;overflow:hidden;border-radius:4px}
+.mono-mini i {display:block;min-width:0}
+.mono-lesson-action {display:grid;gap:18px;padding:18px;margin-block:16px}
+.mono-lesson-nav {display:grid;grid-template-columns:1fr 2fr;gap:10px}

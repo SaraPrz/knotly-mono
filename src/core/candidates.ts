@@ -1,0 +1,66 @@
+import { convert, drawFramed, adjust, removeBackground, type ConvertParams } from './imageproc';
+import { convert as legacyConvert, type ConvertParams as LegacyParams } from './legacy-imageproc';
+import { hexToLab, rgbToOklab, labDist, type Lab } from './color';
+import { analyzeDetail } from './gridops';
+import type { Motif, Orientation } from './types';
+
+export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number };
+export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; all: Candidate[] };
+type Reference = { pixels: Lab[]; w: number; h: number; stride: number };
+function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
+  const c=drawFramed(src,p.frame,p.w*4,p.h*4,p.cellAspect);
+  const ctx=c.getContext('2d')!, im=ctx.getImageData(0,0,c.width,c.height);
+  adjust(im,p.brightness,p.contrast,p.saturation);
+  if(p.bgMode==='auto') removeBackground(im,p.bgTolerance);
+  const bg=hexToLab(p.bgColor), pixels:Lab[]=[];
+  for(let i=0;i<im.data.length;i+=4) pixels.push(im.data[i+3]<128?bg:rgbToOklab([im.data[i],im.data[i+1],im.data[i+2]]));
+  return {pixels,w:c.width,h:c.height,stride:4};
+}
+// All candidates use one unsharpened reference, not a reference altered by their own filters.
+function evaluate(m:Motif,r:Reference,orientation:Orientation):Pick<Candidate,'error'|'edgeError'|'complexity'> {
+  const palette=m.palette.map(hexToLab), s=r.stride;
+  let err=0, edgeErr=0, edges=0, total=0;
+  const col=(x:number,y:number)=>palette[m.cells[Math.floor(y/s)*m.w+Math.floor(x/s)]];
+  for(let y=0;y<r.h;y++) for(let x=0;x<r.w;x++){
+    const i=y*r.w+x,a=r.pixels[i],b=col(x,y);
+    let local=0;
+    if(x+1<r.w) local=Math.max(local,labDist(a,r.pixels[i+1]));
+    if(y+1<r.h) local=Math.max(local,labDist(a,r.pixels[i+r.w]));
+    const weight=1+Math.min(3,local*8);
+    err+=weight*labDist(a,b);total+=weight;
+    for(const [dx,dy] of [[s,0],[0,s]]) {
+      if(x+dx>=r.w||y+dy>=r.h)continue;
+      const actual=labDist(a,r.pixels[(y+dy)*r.w+x+dx]);
+      const reproduced=labDist(b,col(x+dx,y+dy));
+      edgeErr+=Math.abs(actual-reproduced);edges++;
+    }
+  }
+  const d=analyzeDetail(m,orientation), across=orientation==='horizontal'?m.h:m.w;
+  return {error:err/Math.max(1,total),edgeError:edgeErr/Math.max(1,edges),complexity:d.changesPerRow/Math.max(1,across-1)+d.isolated/Math.max(1,m.cells.length)*0.4};
+}
+const visual=(c:Candidate)=>c.error+0.65*c.edgeError;
+const signature=(m:Motif)=>m.cells.map(i=>m.palette[i]).join(',');
+export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orientation:Orientation):CandidateSet {
+  const r=reference(src,p);
+  const variants:[string,ConvertParams][]=[
+    ['balanced',{...p,sampling:'sharp'}],
+    ['structure',{...p,sampling:'structure'}],
+    ['smooth',{...p,sampling:'smooth',detail:Math.min(p.detail,20)}],
+    ['fine',{...p,sampling:'structure',detail:Math.max(p.detail,85),despeckle:0}],
+    ['simple',{...p,sampling:'smooth',detail:0,colors:p.threshold===null?Math.max(2,p.colors-1):2,despeckle:Math.max(1,p.despeckle)}],
+  ];
+  const all=variants.map(([id,params])=>{const c=convert(src,params);return {id,motif:c.motif,bgRemovedPx:c.bgRemovedPx,...evaluate(c.motif,r,orientation)}});
+  // Legacy conversion uses cover framing. Reframe the same input first so it
+  // receives the same composition, including the selected contain padding.
+  const legacyFrame=drawFramed(src,p.frame,p.w*8,p.h*8,p.cellAspect);
+  const legacyParams:LegacyParams={...p,cellAspect:1,frame:{rotate:0,zoom:1,panX:0,panY:0,flipH:false},sampling:p.sampling==='smooth'?'smooth':'sharp'};
+  const l=legacyConvert(legacyFrame,legacyParams);
+  const baseline:Candidate={id:'legacy',motif:l.motif,bgRemovedPx:l.bgRemovedPx,...evaluate(l.motif,r,orientation)};
+  const unique=[...new Map([...all,baseline].map(c=>[signature(c.motif),c])).values()];
+  const ranked=unique.slice().sort((a,b)=>visual(a)+0.12*a.complexity-visual(b)-0.12*b.complexity);
+  const recommended=ranked[0];
+  const distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
+  const easy=distinct.filter(c=>c.complexity<recommended.complexity && visual(c)<=visual(recommended)+0.10).sort((a,b)=>a.complexity-b.complexity||visual(a)-visual(b))[0];
+  const detail=distinct.filter(c=>c!==easy && visual(c)<visual(recommended)).sort((a,b)=>visual(a)-visual(b))[0];
+  return {recommended,easy,detail,baseline,all};
+}
