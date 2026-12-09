@@ -38,6 +38,13 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.getByTestId('candidate-recommended').waitFor();
   assert.equal(await page.locator('.mono-result').getAttribute('data-processing'),'worker');
+  await page.getByTestId('edit-subject').click();
+  const mask=page.getByTestId('mask-canvas');
+  await mask.waitFor();
+  await page.getByTestId('auto-mask').click();
+  await page.getByTestId('mask-undo').click();
+  await page.getByTestId('apply-mask').click();
+  await page.getByTestId('candidate-recommended').waitFor();
   await page.getByTestId('adjust-pattern').click();
   await page.getByTestId('candidate-baseline').click();
   await page.getByTestId('candidate-recommended').click();
@@ -50,6 +57,10 @@ try {
   const firstAction=await page.getByTestId('coach-action').textContent();
   await page.getByTestId('next-knot').click();
   assert.notEqual(await page.getByTestId('coach-action').textContent(),firstAction);
+  const action=await page.getByTestId('coach-action').textContent();
+  await page.waitForFunction(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').getAll();r.onsuccess=()=>resolve(r.result);});db.close();return p.some(v=>v.progress.action===1);});
+  await page.reload();await page.getByTestId('coach-action').waitFor();
+  assert.equal(await page.getByTestId('coach-action').textContent(),action);
   await page.goto(url + '/dist/#/learn/materials');
   await page.getByTestId('lesson-next').waitFor();
   await page.getByTestId('lesson-next').click();

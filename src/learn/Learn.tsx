@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import {getKV,setKV} from '../core/storage';
 import { useStore, go } from '../ui/store';
 import { Header, Btn } from '../ui/components';
 import { Icon } from '../ui/icons';
@@ -9,6 +10,8 @@ import { LIBRARY } from '../core/library';
 
 export function Learn({ lessonId }: { lessonId?: string }) {
   const { t, lang, n } = useStore();
+  const [progress,setProgress]=useState<Record<string,number>>({});
+  useEffect(()=>{let active=true;getKV<Record<string,number>>('learning-progress').then(p=>{if(active)setProgress(p??{});});return()=>{active=false;};},[lessonId]);
   if (lessonId) {
     const i = LESSONS.findIndex((l) => l.id === lessonId);
     const L = LESSONS[i];
@@ -32,7 +35,7 @@ export function Learn({ lessonId }: { lessonId?: string }) {
           <div className="lesson-list">
             {LESSONS.filter((l) => l.group === g).map((l) => (
               <button key={l.id} className="lesson-item" onClick={() => go(`learn/${l.id}`)}>
-                <span className="lesson-num">{n(LESSONS.indexOf(l) + 1)}</span>
+                <span className="lesson-num">{progress[l.id]>=l.steps.length?'✓':n(LESSONS.indexOf(l) + 1)}</span>
                 <span className="grow">
                   <b>{l.title[lang]}</b>
                   <small className="muted">{l.intro[lang].slice(0, 80)}…</small>
@@ -50,9 +53,13 @@ export function Learn({ lessonId }: { lessonId?: string }) {
 function GuidedLesson({lesson:L,next}:{lesson:typeof LESSONS[number];next?:typeof LESSONS[number]}) {
   const {t,lang,n}=useStore();
   const [step,setStep]=useState(0);
+  const [loaded,setLoaded]=useState(false);
+  useEffect(()=>{let active=true;getKV<Record<string,number>>('learning-progress').then(p=>{if(active){setStep(Math.max(0,Math.min(L.steps.length,p?.[L.id]??0)));setLoaded(true);}});return()=>{active=false;};},[L.id]);
+  const move=(v:number)=>{setStep(v);void getKV<Record<string,number>>('learning-progress').then(p=>setKV('learning-progress',{...p,[L.id]:v}));};
   const done=step>=L.steps.length;
   const s=L.steps[Math.min(step,L.steps.length-1)];
   const D=s.diagram?DIAGRAMS[s.diagram]:null;
+  if(!loaded)return <p role="status">{lang==='fa'?'در حال باز کردن درس…':'Opening lesson…'}</p>;
   return <>
     <p className="lead">{step===0?L.intro[lang]:lang==='fa'?'نخ‌ها را آماده نگه دارید؛ با سرعت خودتان پیش بروید.':'Keep your threads in place and go at your own pace.'}</p>
     <div className="bar" role="progressbar" aria-valuenow={Math.min(step,L.steps.length)} aria-valuemin={0} aria-valuemax={L.steps.length}><i style={{width:100*Math.min(step,L.steps.length)/L.steps.length+'%'}}/></div>
@@ -60,12 +67,12 @@ function GuidedLesson({lesson:L,next}:{lesson:typeof LESSONS[number];next?:typeo
       <small className="muted">{n(step+1)} / {n(L.steps.length)}</small>
       {D&&<div className="diagram-wrap"><D/></div>}
       <p className="lead">{s.text[lang]}</p>
-      <div className="mono-lesson-nav"><Btn disabled={step===0} onClick={()=>setStep(v=>v-1)}>{t('back')}</Btn><Btn kind="primary" data-testid="lesson-next" onClick={()=>setStep(v=>v+1)}>{lang==='fa'?'آماده‌ام، مرحله بعد':'Ready, next step'}</Btn></div>
+      <div className="mono-lesson-nav"><Btn disabled={step===0} onClick={()=>move(step-1)}>{t('back')}</Btn><Btn kind="primary" data-testid="lesson-next" onClick={()=>move(step+1)}>{lang==='fa'?'آماده‌ام، مرحله بعد':'Ready, next step'}</Btn></div>
     </section>:<section className="card mono-lesson-action">
       <h2>{lang==='fa'?'این درس تمام شد':'Lesson complete'}</h2>
       <p>{lang==='fa'?'اگر حرکت را با نخ واقعی انجام نداده‌اید، قبل از درس بعد تمرین کنید.':'If you have not tried this with real threads, practise before the next lesson.'}</p>
       {L.practice&&<div className="hscroll">{L.practice.map(id=>{const item=LIBRARY.find(x=>x.id===id);return item?<LibCard key={id} item={item}/>:null;})}</div>}
-      <Btn onClick={()=>setStep(0)}>{lang==='fa'?'مرور درس':'Repeat lesson'}</Btn>
+      <Btn onClick={()=>move(0)}>{lang==='fa'?'مرور درس':'Repeat lesson'}</Btn>
       <Btn kind="primary" block onClick={()=>go(next?'learn/'+next.id:'learn')}>{next?t('nextLesson')+': '+next.title[lang]:t('learn')}</Btn>
     </section>}
   </>;

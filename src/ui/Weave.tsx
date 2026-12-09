@@ -20,7 +20,7 @@ function WeaveInner({ proj }: { proj: Project }) {
   const { plan } = d;
   const total = plan.knots.length;
   const [ki, setKi] = useState(Math.min(proj.progress.knot, total - 1));
-  const [si, setSi] = useState(0);
+  const [si, setSi] = useState(Math.max(0,proj.progress.action??0));
   const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [fast, setFast] = useState(false);
@@ -40,18 +40,18 @@ function WeaveInner({ proj }: { proj: Project }) {
 
   // persist progress
   const persist = (knot: number, isDone = done) => {
-    saveProject({ ...projRef.current, status: isDone ? 'done' : 'weaving', progress: { knot, done: isDone, seconds: Math.round(elapsed.current), updatedAt: Date.now() } }, { thumb: false });
+    saveProject({ ...projRef.current, status: isDone ? 'done' : 'weaving', progress: { knot, action: isDone?0:si, done: isDone, seconds: Math.round(elapsed.current), updatedAt: Date.now() } }, { thumb: false });
   };
   useEffect(() => {
     const tm = setTimeout(() => persist(ki), 400);
     return () => clearTimeout(tm);
-  }, [ki]);
+  }, [ki,si,done]);
   useEffect(() => {
     const iv = setInterval(() => { if (document.visibilityState === 'visible') elapsed.current += 1; }, 1000);
     const vis = () => { if (document.visibilityState === 'hidden') persist(ki); };
     document.addEventListener('visibilitychange', vis);
     return () => { clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
-  }, [ki]);
+  }, [ki,si,done]);
 
   // screen wake lock
   useEffect(() => {

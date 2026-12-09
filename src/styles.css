@@ -371,3 +371,10 @@ p { margin: .3em 0 .8em; }
 .mono-phase-buttons {display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 
 .mono-mini img{width:100%;height:100%;min-height:0;object-fit:fill;image-rendering:pixelated}
+
+.mono-subject{display:grid;gap:12px}
+.mono-mask-canvas{display:block;width:100%;height:auto;max-height:430px;object-fit:contain;touch-action:none;border-radius:12px}
+.mono-brush-row{display:flex;gap:8px;flex-wrap:wrap}
+.mono-brush-row .btn{flex:1}
+.mono-estimate{display:flex;flex-wrap:wrap;gap:10px;font-size:.8rem;color:var(--ink2)}
+.mono-estimate span{background:var(--bg2);border-radius:8px;padding:8px}

@@ -23,3 +23,6 @@ Reference: BraceletBook, arf820, “How To Make Color Switches In An Alpha” (h
 
 ## Shape-specific candidate and comparative reports
 High-contrast sources now get additional two-colour candidates only when the sample is sufficiently close to two distinct colour clusters. Supersampled connected components can protect source-supported small holes and isolated marks. No neural segmentation or semantic recognition is claimed. Synthetic mask regression specifically checks two enclosed eye holes; benchmark reports include every comparison (not just wins), original images, candidate grids and woven simulations. The existing fixtures and synthetic case are not independent holdout data. Chromium smoke coverage adds Persian/dark, offline reload, worker conversion without network and independent cache checks. A successful CI run uploads the built preview but does not deploy Pages.
+
+## Source cleanup and learning continuity
+Manual erase/restore brush with bounded undo, optional border-based background removal and transparent-margin crop. This is a local raster editor, not automatic semantic segmentation. Original upload remains available; subject edits are applied to the current creation draft. Lessons record position locally, and the coach preserves the current physical action in addition to knot progress. Estimates are derived from the full composed bracelet.

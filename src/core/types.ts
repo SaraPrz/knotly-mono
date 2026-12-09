@@ -112,6 +112,7 @@ export interface Plan {
 
 export interface Progress {
   knot: number; // number of completed knots
+  action?: number; // confirmed physical actions within the current knot
   done: boolean;
   seconds: number;
   updatedAt: number;
