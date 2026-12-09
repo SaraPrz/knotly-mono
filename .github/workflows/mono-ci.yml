@@ -27,5 +27,11 @@ jobs:
         if: always()
         with:
           name: mono-comparison
-          path: .test/browser/comparison.json
+          path: |
+            .test/browser/comparison.json
+            .test/browser/comparison.html
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mono-tested-preview
+          path: dist/

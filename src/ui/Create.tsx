@@ -251,7 +251,7 @@ export function Create() {
               const c=choices![k]!;
               const labels={recommended:lang==='fa'?'پیشنهادی':'Recommended',easy:lang==='fa'?'بافت آسان‌تر':'Easier',detail:lang==='fa'?'شباهت بیشتر':'More faithful',baseline:lang==='fa'?'موتور اولیه':'Original engine',manual:lang==='fa'?'تنظیمات دستی':'Manual settings'};
               return <button key={k} type="button" className={'mono-option '+(picked===k?'on':'')} aria-pressed={picked===k} onClick={()=>setPicked(k)} data-testid={'candidate-'+k}>
-                <span className="mono-mini" dir="ltr" style={{gridTemplateColumns:'repeat('+c.motif.w+',1fr)',aspectRatio:String(c.motif.w*cellAspect/c.motif.h)}}>{c.motif.cells.map((v,i)=><i key={i} style={{background:c.motif.palette[v]}}/>)}</span>
+                <MiniPattern motif={c.motif} aspect={cellAspect}/>
                 <b>{labels[k]}</b><small>{n(c.motif.palette.length)} {lang==='fa'?'رنگ':'colors'} · {n(analyzeDetail(c.motif,orientation).changesPerRow,1)} {lang==='fa'?'تغییر رنگ در رج':'changes / row'}</small>
               </button>;
             })}
@@ -434,3 +434,14 @@ function FrameEditor({ src, frame, onFrame, dims, cellAspect }: { src: HTMLCanva
 
 export { THREAD_COLORS };
 export const _unused = (x: any) => [Sheet, x];
+
+// One tiny canvas per candidate instead of thousands of DOM nodes.
+function MiniPattern({motif,aspect}:{motif:Motif;aspect:number}){
+  const canvas=useMemo(()=>{
+    const c=document.createElement('canvas');c.width=motif.w;c.height=motif.h;
+    const ctx=c.getContext('2d')!;
+    for(let y=0;y<motif.h;y++)for(let x=0;x<motif.w;x++){ctx.fillStyle=motif.palette[motif.cells[y*motif.w+x]];ctx.fillRect(x,y,1,1);}
+    return c;
+  },[motif]);
+  return <span className="mono-mini" dir="ltr" style={{aspectRatio:String(motif.w*aspect/motif.h)}}><CanvasView canvas={canvas} alt=""/></span>;
+}

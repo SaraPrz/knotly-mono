@@ -2,19 +2,21 @@ import { convert, drawFramed, adjust, removeBackground, type ConvertParams } fro
 import { convert as legacyConvert, type ConvertParams as LegacyParams } from './legacy-imageproc';
 import { hexToLab, rgbToOklab, labDist, type Lab } from './color';
 import { analyzeDetail } from './gridops';
+import { binaryShapes, type ShapeReference } from './binary-shape';
 import type { Motif, Orientation } from './types';
 
 export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number };
 export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; all: Candidate[] };
-type Reference = { pixels: Lab[]; w: number; h: number; stride: number };
+type Reference = ShapeReference & {bgRemovedPx:number};
 function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
   const c=drawFramed(src,p.frame,p.w*4,p.h*4,p.cellAspect);
   const ctx=c.getContext('2d')!, im=ctx.getImageData(0,0,c.width,c.height);
   adjust(im,p.brightness,p.contrast,p.saturation);
-  if(p.bgMode==='auto') removeBackground(im,p.bgTolerance);
+  const bgRemovedPx=p.bgMode==='auto'?removeBackground(im,p.bgTolerance):0;
   const bg=hexToLab(p.bgColor), pixels:Lab[]=[];
-  for(let i=0;i<im.data.length;i+=4) pixels.push(im.data[i+3]<128?bg:rgbToOklab([im.data[i],im.data[i+1],im.data[i+2]]));
-  return {pixels,w:c.width,h:c.height,stride:4};
+  let hasTransparency=false;
+  for(let i=0;i<im.data.length;i+=4){if(im.data[i+3]<128)hasTransparency=true;pixels.push(im.data[i+3]<128?bg:rgbToOklab([im.data[i],im.data[i+1],im.data[i+2]]));}
+  return {pixels,w:c.width,h:c.height,stride:4,hasTransparency,bgRemovedPx};
 }
 // All candidates use one unsharpened reference, not a reference altered by their own filters.
 function evaluate(m:Motif,r:Reference,orientation:Orientation):Pick<Candidate,'error'|'edgeError'|'complexity'> {
@@ -51,13 +53,14 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     ['simple',{...p,sampling:'smooth',detail:0,colors:p.threshold===null?Math.max(2,p.colors-1):2,despeckle:Math.max(1,p.despeckle)}],
   ];
   const all=variants.map(([id,params])=>{const c=convert(src,params);return {id,motif:c.motif,bgRemovedPx:c.bgRemovedPx,...evaluate(c.motif,r,orientation)}});
+  for(const candidate of binaryShapes(r,p))all.push({...candidate,bgRemovedPx:r.bgRemovedPx,...evaluate(candidate.motif,r,orientation)});
   // Legacy conversion uses cover framing. Reframe the same input first so it
   // receives the same composition, including the selected contain padding.
   const legacyFrame=drawFramed(src,p.frame,p.w*8,p.h*8,p.cellAspect);
   const legacyParams:LegacyParams={...p,cellAspect:1,frame:{rotate:0,zoom:1,panX:0,panY:0,flipH:false},sampling:p.sampling==='smooth'?'smooth':'sharp'};
   const l=legacyConvert(legacyFrame,legacyParams);
   const baseline:Candidate={id:'legacy',motif:l.motif,bgRemovedPx:l.bgRemovedPx,...evaluate(l.motif,r,orientation)};
-  const unique=[...new Map([...all,baseline].map(c=>[signature(c.motif),c])).values()];
+  const unique=[...new Map([baseline,...all].map(c=>[signature(c.motif),c])).values()];
   const ranked=unique.slice().sort((a,b)=>visual(a)+0.12*a.complexity-visual(b)-0.12*b.complexity);
   const recommended=ranked[0];
   const distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));

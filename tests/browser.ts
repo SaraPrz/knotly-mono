@@ -29,11 +29,31 @@ async function run() {
   if (dark.cells[0] === dark.bg || light.cells[0] !== light.bg) out.failures.push('binary polarity ignored');
   out.cases += 5;
   out.comparisons=[];
+  out.sources={};
+  const shape=document.createElement('canvas');shape.width=48;shape.height=48;
+  const sc=shape.getContext('2d')!;sc.fillStyle='#000000';sc.fillRect(0,0,48,48);sc.fillStyle='#ffffff';sc.fillRect(8,16,32,24);
+  sc.strokeStyle='#ffffff';sc.lineWidth=2;sc.beginPath();sc.moveTo(9,17);sc.lineTo(3,3);sc.moveTo(39,17);sc.lineTo(45,3);sc.stroke();
+  sc.fillStyle='#000000';sc.fillRect(17,25,2,2);sc.fillRect(29,25,2,2);
+  const shapeParams={...ip.defaultParams(12,12,1),colors:2,detail:40};
+  const shapeSet=generateCandidates(shape,shapeParams,'vertical');
+  const protectedShape=shapeSet.all.find(c=>c.id==='shape-detail');
+  if(!protectedShape||protectedShape.motif.cells[6*12+4]!==protectedShape.motif.bg||protectedShape.motif.cells[6*12+7]!==protectedShape.motif.bg)out.failures.push('binary shape lost enclosed eye holes');
+  out.cases++;
+  out.sources['mask-original.png']=shape.toDataURL();
+  function record(tag:string,set:ReturnType<typeof generateCandidates>,orientation:'horizontal'|'vertical'){
+    const info=(c:typeof set.recommended)=>({id:c.id,error:c.error,edgeError:c.edgeError,complexity:c.complexity,motif:c.motif});
+    const m=set.recommended.motif, comp=composeBracelet(m,{...defaultBracelet(),orientation,layout:'single',baseColor:m.bg},DEFAULT_CALIBRATION.standard);
+    const plan=buildPlan(comp.grid,{straightEdges:true,carry:'inside',introduceWhenNeeded:true,baseColor:m.bg});
+    const woven=renderStrip(comp.grid,plan,{px:6,aspect:1,view:'front',shape:'flat',closure:'braids',ends:false,baseColor:plan.palette[m.bg]}).toDataURL();
+    out.comparisons.push({tag,baseline:info(set.baseline),recommended:info(set.recommended),candidates:set.all.map(info),woven});
+  }
+  record('mask-original.png vertical s12 c2',shapeSet,'vertical');
   const imgs = ['landscape.jpg', 'heart_transparent.png', 'cat.webp', 'text.png', 'busy.png'];
   const cal = DEFAULT_CALIBRATION.standard;
   for (const name of imgs) {
     const blob = await (await fetch('./images/' + name)).blob();
     const src = await ip.loadImage(blob);
+    const thumbnail=document.createElement('canvas');const scale=Math.min(1,400/Math.max(src.width,src.height));thumbnail.width=Math.max(1,Math.round(src.width*scale));thumbnail.height=Math.max(1,Math.round(src.height*scale));thumbnail.getContext('2d')!.drawImage(src,0,0,thumbnail.width,thumbnail.height);out.sources[name]=thumbnail.toDataURL();
     for (const orientation of ['horizontal', 'vertical'] as const)
       for (const strings of [8, 12, 16, 24])
         for (const colors of [2, 3, 5, 8]) {
@@ -45,12 +65,12 @@ async function run() {
           const tag = `${name} ${orientation} s${strings} c${colors}`;
           try {
             const r = ip.convert(src, p);
-            if(strings===12 && (colors===2||colors===5) && orientation==='vertical'){
+            if((colors===2||colors===5) && orientation==='vertical'){
               const cs=generateCandidates(src,p,orientation);
               for(const c of [cs.recommended,...cs.all,cs.baseline]){
                 if(c.motif.w!==w||c.motif.h!==h||c.motif.palette.length>colors||!Number.isFinite(c.error)||!Number.isFinite(c.edgeError))out.failures.push(tag+': invalid candidate '+c.id);
               }
-              out.comparisons.push({tag,baseline:{error:cs.baseline.error,edgeError:cs.baseline.edgeError,complexity:cs.baseline.complexity},recommended:{id:cs.recommended.id,error:cs.recommended.error,edgeError:cs.recommended.edgeError,complexity:cs.recommended.complexity},candidates:cs.all.map(c=>({id:c.id,error:c.error,edgeError:c.edgeError,complexity:c.complexity}))});
+              record(tag,cs,orientation);
             }
             const m = r.motif;
             out.cases++;
