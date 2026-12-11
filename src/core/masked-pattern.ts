@@ -25,7 +25,14 @@ export function maskedPatterns(src:HTMLCanvasElement,p:ConvertParams){
  const bg=hexToLab(p.bgColor);
  const variants=[{id:'masked-balanced',cut:.5,detail:0},{id:'masked-detail',cut:.74,detail:.16},{id:'masked-clean',cut:.39,detail:0}];
  const centers=pts.length?kmeans(pts,pts.map(()=>1),Math.max(1,p.colors-1),p.seed):[bg];
- const foreground=centers.map(a=>{const h=rgbToHex(oklabToRgb(a));return p.snapThreads?nearestThread(h).hex:h;});
+ // For an actual flat-colour illustration, prefer a dominant observed RGB
+ // within each cluster over a centroid shifted by antialiased boundary pixels.
+ // Photos with no dominant colour retain their centroid.
+ const votes=centers.map(()=>new Map<string,number>()),sizes=centers.map(()=>0);
+ for(const a of pts){let k=0;for(let i=1;i<centers.length;i++)if(labDist(a,centers[i])<labDist(a,centers[k]))k=i;
+  const h=rgbToHex(oklabToRgb(a));votes[k].set(h,(votes[k].get(h)??0)+1);sizes[k]++;
+ }
+ const foreground=centers.map((a,k)=>{let h=rgbToHex(oklabToRgb(a));const best=[...votes[k]].sort((a,b)=>b[1]-a[1])[0];if(best&&best[1]/Math.max(1,sizes[k])>.55)h=best[0];return p.snapThreads?nearestThread(h).hex:h;});
  const palette=[p.bgColor,...foreground],labs=foreground.map(hexToLab);
  const nearest=(a:Lab)=>{let b=0;for(let k=1;k<labs.length;k++)if(labDist(a,labs[k])<labDist(a,labs[b]))b=k;return b;};
  const patterns=variants.map(v=>{

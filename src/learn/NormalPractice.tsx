@@ -6,7 +6,7 @@ import {useStore,go} from '../ui/store';
 import {KnotAnim} from '../ui/KnotAnim';
 const colors=['#c4623a','#2f7fc1','#e0b548','#3f805d'];
 function Threads({strands,active,fa}:{strands:Strand[];active:string[];fa:boolean}){
- return <svg viewBox="0 0 320 130" className="normal-threads" dir="ltr" role="img" aria-label={fa?'ترتیب نخ‌ها از چپ به راست':'Physical left-to-right strand order'}>
+ return <svg viewBox="0 0 320 130" className="normal-threads" style={{direction:"ltr"}} role="img" aria-label={fa?'ترتیب نخ‌ها از چپ به راست':'Physical left-to-right strand order'}>
   <rect x="14" y="6" width="292" height="22" rx="6" fill="#aa9578" opacity=".35"/>
   {strands.map((s,i)=>{const x=28+i*264/Math.max(1,strands.length-1),on=active.includes(s.id);return <g key={s.id}><line x1={x} y1="23" x2={x} y2="100" stroke={s.color} strokeWidth={on?11:7} strokeLinecap="round" opacity={!active.length||on?1:.55}/><circle cx={x} cy="112" r="11" fill={s.color}/><text x={x} y="116" fill="#171c19" stroke="#fff" strokeWidth=".2" textAnchor="middle" fontSize="12" fontWeight="bold">{s.id}</text>{on&&<circle cx={x} cy="112" r="13" fill="none" stroke="currentColor" strokeWidth="1.5"/>}</g>})}
  </svg>;

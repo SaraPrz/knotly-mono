@@ -42,7 +42,7 @@ export function Create() {
   const [creating,setCreating]=useState(false);
   const [showAll,setShowAll]=useState(false);
   const [calOpen,setCalOpen]=useState(false);
-  const [baseThread,setBaseThread]=useState<number|null>(draft.current.baseThread??null);
+  const [baseThread,setBaseThread]=useState<string|null>(draft.current.baseThreadColor??null);
   const [focusApplied,setFocusApplied]=useState(false);
   const focusPreview=useMemo(()=>src?focusSubject(src):null,[src]);
   const [sourceOriginal,setSourceOriginal]=useState<HTMLCanvasElement|null>(draft.current.sourceOriginal??null);
@@ -61,7 +61,7 @@ export function Create() {
 
   // Keep draft between navigations.
   useEffect(() => {
-    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, baseThread, params: p };
+    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, baseThreadColor:baseThread, params: p };
   });
 
   const rotatedRatio = (image: HTMLCanvasElement, degrees: number) => {
@@ -143,7 +143,7 @@ export function Create() {
   };
 
   // composed preview from the same pipeline used by Generate
-  const bracelet = useMemo(() => ({ ...defaultBracelet(), orientation, wristCm: wrist, layout, repeatGap:layout==='repeat'?2:0, baseColor:baseThread!==null&&baseThread<(result?.motif.palette.length??0)?baseThread:result?.motif.bg??0 }), [orientation,wrist,layout,result?.motif.bg,result?.motif.palette.length,baseThread]);
+  const bracelet = useMemo(() => ({ ...defaultBracelet(), orientation, wristCm: wrist, layout, repeatGap:layout==='repeat'?2:0, baseColor:baseThread!==null&&result?.motif.palette.includes(baseThread)?result.motif.palette.indexOf(baseThread):result?.motif.bg??0 }), [orientation,wrist,layout,result?.motif,baseThread]);
   const estimate=useMemo(()=>{if(!result)return null;try{const comp=composeBracelet(result.motif,bracelet,cal);const plan=buildPlan(comp.grid,{straightEdges:true,carry:'inside',introduceWhenNeeded:true,baseColor:bracelet.baseColor});return {...measure(plan,bracelet,cal),motifLength:comp.motifRows*cal.rowH,extended:comp.extended,repeats:comp.repeats};}catch{return null;}},[result,bracelet,cal]);
   const woven = useMemo(() => {
     if (!result) return null;
@@ -286,7 +286,7 @@ export function Create() {
             <Seg value={layout} onChange={setLayout} options={[{v:'single',l:lang==='fa'?'یک نقش':'Single motif'},{v:'repeat',l:lang==='fa'?'تکرار نقش':'Repeat motif'}]}/>
             {estimate.extended&&<p className="studio-tip" role="status">{lang==='fa'?'طرح از طول مناسب مچ بلندتر است؛ عرض یا طول نقش را کم کن.':'The motif is longer than your target wrist size. Reduce the width or motif length.'}</p>}
             <p className="muted small">{lang==='fa'?'اندازه‌ها فقط بخش بافته‌شده‌اند، بدون بندها. برای دقت بیشتر با نخ خودت نمونه بباف.':'Dimensions exclude ties and depend on actual thread thickness and tension.'}</p><Btn small kind="ghost" data-testid="create-calibrate" onClick={()=>setCalOpen(true)}>{lang==='fa'?'تنظیم اندازه با نمونه واقعی':'Calibrate with real sample'}</Btn>
-            <h4>{lang==='fa'?'رنگ نخ پایه (جدا از زمینه)':'Base string color (not the background)'}</h4><div className="studio-bg-swatches">{result.motif.palette.map((hex,i)=><button type="button" key={i} title={hex} aria-label={(lang==='fa'?'نخ پایه ':'Base thread ')+i} aria-pressed={bracelet.baseColor===i} style={{background:hex}} onClick={()=>setBaseThread(i)}/>)}</div>
+            <h4>{lang==='fa'?'رنگ نخ پایه (جدا از زمینه)':'Base string color (not the background)'}</h4><div className="studio-bg-swatches">{result.motif.palette.map((hex,i)=><button type="button" key={i} title={hex} aria-label={(lang==='fa'?'نخ پایه ':'Base thread ')+i} aria-pressed={bracelet.baseColor===i} style={{background:hex}} onClick={()=>setBaseThread(hex)}/>)}</div>
           </section>}
           <div className="studio-subheading"><h3>{lang==='fa'?'یک سبک انتخاب کن':'Choose your pattern'}</h3><span>{lang==='fa'?'هر طرح واقعاً قابل تولید است':'Each is a real generated grid'}</span></div>
           <div className="mono-candidates" role="group" aria-label={lang==='fa'?'انتخاب الگو':'Choose a pattern'}>
