@@ -12,8 +12,8 @@ export interface Lesson {
 export const GROUPS: Record<Lesson['group'], L> = {
   basics: { en: 'Getting started', fa: 'شروع کار' },
   knots: { en: 'The four knots', fa: 'چهار گره اصلی' },
-  styles: { en: 'Bracelet styles', fa: 'سبک‌های دستبند' },
-  alpha: { en: 'Alpha techniques', fa: 'تکنیک‌های آلفا' },
+  styles: { en: 'Normal bracelets — moving strands', fa: 'بافت معمولی (Normal) — نخ‌های متحرک' },
+  alpha: { en: 'Alpha bracelets — fixed base strings', fa: 'بافت تصویری (Alpha) — نخ‌های پایه ثابت' },
   finish: { en: 'Finishing & fixing', fa: 'تمام کردن و رفع اشکال' },
 };
 
@@ -81,7 +81,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'candy', group: 'styles',
-    title: { en: 'Candy stripe bracelet', fa: 'دستبند راه‌راه مورب (Candy Stripe)' },
+    title: { en: 'Candy Stripe — diagonal stripes', fa: 'Candy Stripe — راه‌راه مورب' },
     intro: { en: 'The classic first bracelet: diagonal stripes made only with forward knots. Great for practising even tension.', fa: 'دستبند کلاسیک اول: راه‌های مورب که فقط با گره رو به جلو ساخته می‌شوند. برای تمرین کشش یکنواخت عالی است.' },
     steps: [
       { diagram: 'candy', text: { en: 'Arrange 4–8 strings in colour order (e.g. A A B B C C D D, or one of each).', fa: '۴ تا ۸ نخ را به ترتیب رنگ بچینید (مثلاً A A B B C C D D یا از هر رنگ یکی).' } },
@@ -91,7 +91,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'chevron', group: 'styles',
-    title: { en: 'Chevron bracelet', fa: 'دستبند هفتی (شورون)' },
+    title: { en: 'Chevron — V-shaped stripes', fa: 'Chevron — هفتی' },
     intro: { en: 'A V-shaped pattern made from two mirrored halves that meet in the middle.', fa: 'نقش هفتی که از دو نیمه آینه‌ای ساخته می‌شود که وسط به هم می‌رسند.' },
     steps: [
       { diagram: 'chevron', text: { en: 'Arrange the strings symmetrically, e.g. A B C D D C B A.', fa: 'نخ‌ها را قرینه بچینید، مثلاً A B C D D C B A.' } },

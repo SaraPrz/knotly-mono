@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {getKV,setKV} from '../core/storage';
 import {FirstKnot} from './FirstKnot';
+import {NormalPractice} from './NormalPractice';
 import { useStore, go } from '../ui/store';
 import { Header, Btn } from '../ui/components';
 import { Icon } from '../ui/icons';
@@ -14,6 +15,7 @@ export function Learn({ lessonId }: { lessonId?: string }) {
   const [progress,setProgress]=useState<Record<string,number>>({});
   useEffect(()=>{let active=true;getKV<Record<string,number>>('learning-progress').then(p=>{if(active)setProgress(p??{});});return()=>{active=false;};},[lessonId]);
   if(lessonId==='first-knot')return <FirstKnot/>;
+  if(lessonId==='normal-candy'||lessonId==='normal-chevron')return <NormalPractice key={lessonId} kind={lessonId==='normal-candy'?'candy-stripe':'chevron'}/>;
   if (lessonId) {
     const i = LESSONS.findIndex((l) => l.id === lessonId);
     const L = LESSONS[i];
@@ -32,9 +34,11 @@ export function Learn({ lessonId }: { lessonId?: string }) {
       <Header title={t('learn')} />
       <section className="card mono-lesson-action"><h2>{lang==='fa'?'اولین گره را با هم ببافیم':'Make your first knot'}</h2><p>{lang==='fa'?'فقط دو نخ و چسب لازم داری. مرحله به مرحله با نخ واقعی تمرین کن.':'You only need two threads and tape. Practise each motion with real thread.'}</p><Btn block kind="primary" onClick={()=>go('learn/first-knot')}>{lang==='fa'?'شروع تمرین':'Start hands-on practice'}</Btn></section>
       <p className="muted">{t('learnIntro')}</p>
+      <div className="studio-tip">{lang==='fa'?'Normal: نخ‌ها جابه‌جا می‌شوند. Alpha: نخ‌های پایه ثابت‌اند و تصویر با نخ‌های گره‌زن ساخته می‌شود. ابتدا نوع بافت خودت را انتخاب کن.':'Normal: strands change positions. Alpha: base strings stay fixed, and separate working threads form the image. Choose your technique first.'}</div>
       {groups.map((g) => (
         <section key={g}>
           <h3 className="section-title">{GROUPS[g][lang]}</h3>
+          {g==='styles'&&<div className="academy-normal">{[{id:'normal-candy',name:'Candy Stripe',fa:'راه‌راه مورب',en:'Diagonal stripes'},{id:'normal-chevron',name:'Chevron',fa:'هفتی',en:'V-shaped stripes'}].map(v=><button key={v.id} className="lesson-item" data-testid={v.id} onClick={()=>go('learn/'+v.id)}><span className="lesson-num">↗</span><span className="grow"><b>{v.name}</b><small>{lang==='fa'?v.fa:v.en} · {lang==='fa'?'تمرین تعاملی با نخ واقعی':'Interactive physical practice'}</small></span><Icon name="fwd"/></button>)}</div>}
           <div className="lesson-list">
             {LESSONS.filter((l) => l.group === g).map((l) => (
               <button key={l.id} className="lesson-item" onClick={() => go(`learn/${l.id}`)}>
@@ -74,7 +78,8 @@ function GuidedLesson({lesson:L,next}:{lesson:typeof LESSONS[number];next?:typeo
     </section>:<section className="card mono-lesson-action">
       <h2>{lang==='fa'?'این درس تمام شد':'Lesson complete'}</h2>
       <p>{lang==='fa'?'اگر حرکت را با نخ واقعی انجام نداده‌اید، قبل از درس بعد تمرین کنید.':'If you have not tried this with real threads, practise before the next lesson.'}</p>
-      {L.practice&&<div className="hscroll">{L.practice.map(id=>{const item=LIBRARY.find(x=>x.id===id);return item?<LibCard key={id} item={item}/>:null;})}</div>}
+      {(L.id==='candy'||L.id==='chevron')&&<Btn block kind="primary" onClick={()=>go(L.id==='candy'?'learn/normal-candy':'learn/normal-chevron')}>{lang==='fa'?'شروع تمرین تعاملی با نخ واقعی':'Start interactive physical practice'}</Btn>}
+      {L.practice&&L.id!=='candy'&&L.id!=='chevron'&&<div className="hscroll">{L.practice.map(id=>{const item=LIBRARY.find(x=>x.id===id);return item?<LibCard key={id} item={item}/>:null;})}</div>}
       <Btn onClick={()=>move(0)}>{lang==='fa'?'مرور درس':'Repeat lesson'}</Btn>
       <Btn kind="primary" block onClick={()=>go(next?'learn/'+next.id:'learn')}>{next?t('nextLesson')+': '+next.title[lang]:t('learn')}</Btn>
     </section>}

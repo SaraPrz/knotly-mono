@@ -2,6 +2,7 @@
 import * as ip from '../src/core/imageproc';
 import { generateCandidates } from '../src/core/candidates';
 import {exteriorMask} from '../src/core/subject-background';
+import {normalPractice} from '../src/core/normal-practice';
 import {profileSource,focusSubject} from '../src/core/source-profile';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION } from '../src/core/compose';
 import { buildPlan, validatePlan } from '../src/core/engine';
@@ -39,6 +40,8 @@ async function run() {
   const ex=exteriorMask(ax.getImageData(0,0,80,80),{mode:'replace',tolerance:10});if(!ex.mask[0]||ex.mask[32*80+32])out.failures.push('exterior mask erased enclosed white detail');
   const cs=generateCandidates(a,{...ip.defaultParams(20,20,1),colors:3,bgColor:'#315c4d',explicitBackground:true},'vertical');
   for(const candidate of cs.all){const m=candidate.motif;if(m.palette[m.bg]!=='#315c4d'||m.cells[0]!==m.bg||m.cells[8*20+8]===m.bg||m.palette[m.cells[8*20+8]].toLowerCase()!=='#ffffff'||m.palette.length>3)out.failures.push('selected background or enclosed white detail lost: '+candidate.id);}
+  out.cases+=2;
+  for(const kind of ['candy-stripe','chevron'] as const){const plan=normalPractice(kind,['#e8673c','#2f7fc1','#f6d13a'],2);const count=kind==='candy-stripe'?12:30;if(plan.steps.length!==count||plan.final.map(s=>s.id).join('')!==plan.strands.map(s=>s.id).join(''))out.failures.push('normal practice sequence '+kind);for(const k of plan.steps)if(k.before[k.leftPosition-1].id!==k.after[k.rightPosition-1].id||k.before[k.rightPosition-1].id!==k.after[k.leftPosition-1].id)out.failures.push('normal practice swap '+kind);}
   out.cases+=2;
   out.comparisons=[];
   out.sources={};

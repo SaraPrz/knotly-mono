@@ -93,6 +93,12 @@ try {
   for(let i=0;i<9;i++)await page.getByTestId('first-knot-next').click();
   await page.getByTestId('first-sampler').click();
   await page.waitForURL(/#\/project\//);
+  await page.goto(url+'/dist/#/learn');
+  await page.getByTestId('normal-candy').click();await page.getByTestId('normal-next').waitFor();
+  for(let i=0;i<3;i++)await page.getByTestId('normal-next').click();
+  await page.getByTestId('normal-action').waitFor();await checkViewport(page);
+  await page.screenshot({path:'.test/browser/normal-candy-en.png',fullPage:true});
+  const normalAction=await page.getByTestId('normal-action').textContent();await page.reload();await page.getByTestId('normal-action').waitFor();assert.equal(await page.getByTestId('normal-action').textContent(),normalAction);
   await page.goto(url + '/dist/#/learn/materials');
   await page.getByTestId('lesson-next').waitFor();
   await page.getByTestId('lesson-next').click();
