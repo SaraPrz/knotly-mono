@@ -1,6 +1,7 @@
 // In-browser test matrix for the image pipeline + engine + renderer consistency.
 import * as ip from '../src/core/imageproc';
 import { generateCandidates } from '../src/core/candidates';
+import {exteriorMask} from '../src/core/subject-background';
 import {profileSource,focusSubject} from '../src/core/source-profile';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION } from '../src/core/compose';
 import { buildPlan, validatePlan } from '../src/core/engine';
@@ -34,6 +35,11 @@ async function run() {
   const transparent=document.createElement('canvas');transparent.width=120;transparent.height=120;const tc=transparent.getContext('2d')!;tc.fillStyle='#ffffff';tc.fillRect(40,40,40,40);
   const tp=profileSource(transparent);if(!tp.twoTone||tp.bgColor!=='#111111')out.failures.push('transparent light icon needs contrasting background');
   out.cases += 7;
+  const a=document.createElement('canvas');a.width=a.height=80;const ax=a.getContext('2d')!;ax.fillStyle='#ffffff';ax.fillRect(0,0,80,80);ax.fillStyle='#171717';ax.fillRect(16,16,48,48);ax.fillStyle='#ffffff';ax.fillRect(28,28,8,8);ax.fillRect(44,28,8,8);
+  const ex=exteriorMask(ax.getImageData(0,0,80,80),{mode:'replace',tolerance:10});if(!ex.mask[0]||ex.mask[32*80+32])out.failures.push('exterior mask erased enclosed white detail');
+  const cs=generateCandidates(a,{...ip.defaultParams(20,20,1),colors:3,bgColor:'#315c4d',explicitBackground:true},'vertical');
+  for(const candidate of cs.all){const m=candidate.motif;if(m.palette[m.bg]!=='#315c4d'||m.cells[0]!==m.bg||m.cells[8*20+8]===m.bg||m.palette[m.cells[8*20+8]].toLowerCase()!=='#ffffff'||m.palette.length>3)out.failures.push('selected background or enclosed white detail lost: '+candidate.id);}
+  out.cases+=2;
   out.comparisons=[];
   out.sources={};
   const shape=document.createElement('canvas');shape.width=48;shape.height=48;

@@ -29,6 +29,7 @@ export interface ConvertParams {
   bgMode: 'auto' | 'none'; // auto: flood-remove background similar to the border
   bgTolerance: number; // 0..100
   bgColor: string; // colour for background/transparent areas
+  explicitBackground?: boolean; // separate source exterior and selected bracelet background
   threshold: number | null; // two-colour mode: luminance threshold 0..255
   invert: boolean;
   sampling: 'sharp' | 'smooth' | 'structure';

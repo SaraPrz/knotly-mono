@@ -58,6 +58,12 @@ try {
   await page.getByTestId('mask-undo').click();
   await page.getByTestId('apply-mask').click();
   await page.getByTestId('candidate-recommended').waitFor();
+  await page.getByTestId('background-111111').click();
+  await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false'&&document.querySelector('[data-testid=background-111111]')?.getAttribute('aria-pressed')==='true');
+  await page.getByTestId('size-summary').waitFor();await checkViewport(page);
+  await page.screenshot({path:'.test/browser/background-size-en.png',fullPage:true});
+  await page.getByRole('radio',{name:'Keep photo',exact:true}).click();
+  await page.getByTestId('candidate-recommended').waitFor();
   await page.getByTestId('adjust-pattern').click();
   await page.getByTestId('candidate-baseline').click();
   await page.getByTestId('candidate-recommended').click();

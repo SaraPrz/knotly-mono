@@ -259,7 +259,7 @@ function ProjectInner({ proj }: { proj: Project }) {
 export function CalibrationSheet({ open, onClose, thread }: { open: boolean; onClose: () => void; thread: 'fine' | 'standard' | 'thick' }) {
   const { t, n, settings, setSettings, toast } = useStore();
   const cal = settings.calibration[thread];
-  const [s, setS] = useState({ rows: 20, lengthCm: +(20 * cal.rowH).toFixed(1), knotsWide: 8, widthCm: +(8 * cal.knotW).toFixed(1), knotsTied: 0, threadUsedCm: 0 });
+  const [s, setS] = useState({ rows: 10, lengthCm: +(10 * cal.rowH).toFixed(1), knotsWide: 10, widthCm: +(10 * cal.knotW).toFixed(1), knotsTied: 0, threadUsedCm: 0 });
   return (
     <Sheet open={open} onClose={onClose} title={t('calibrateTitle')}>
       <p className="muted small">{t('calibrateIntro')}</p>

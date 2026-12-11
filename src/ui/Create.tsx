@@ -7,6 +7,7 @@ import * as db from '../core/storage';
 import { SubjectEditor } from './SubjectEditor';
 import {profileSource,focusSubject} from '../core/source-profile';
 import { measure, fmtMinutes } from '../core/calc';
+import {CalibrationSheet} from './Project';
 import { generateCandidates, type CandidateSet } from '../core/candidates';
 import { analyzeDetail } from '../core/gridops';
 import { DEFAULT_CALIBRATION, composeBracelet, defaultBracelet, effectiveCal } from '../core/compose';
@@ -40,6 +41,8 @@ export function Create() {
   const [profile,setProfile]=useState<ReturnType<typeof profileSource>|null>(null);
   const [creating,setCreating]=useState(false);
   const [showAll,setShowAll]=useState(false);
+  const [calOpen,setCalOpen]=useState(false);
+  const [baseThread,setBaseThread]=useState<number|null>(draft.current.baseThread??null);
   const [focusApplied,setFocusApplied]=useState(false);
   const focusPreview=useMemo(()=>src?focusSubject(src):null,[src]);
   const [sourceOriginal,setSourceOriginal]=useState<HTMLCanvasElement|null>(draft.current.sourceOriginal??null);
@@ -58,7 +61,7 @@ export function Create() {
 
   // Keep draft between navigations.
   useEffect(() => {
-    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, params: p };
+    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, baseThread, params: p };
   });
 
   const rotatedRatio = (image: HTMLCanvasElement, degrees: number) => {
@@ -104,7 +107,7 @@ export function Create() {
   }, [src,p,dims.w,dims.h,cellAspect,orientation]);
 
   const prepareSource=(c:HTMLCanvasElement)=>{
-    const profile=profileSource(c);setProfile(profile);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
+    const profile=profileSource(c);setProfile(profile);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
     setStrings(profile.twoTone?16:18);
     setP({...ip.defaultParams(24,16,cellAspect),colors:profile.twoTone?2:4,bgColor:profile.bgColor??'#f3ead8'});
   };
@@ -140,18 +143,15 @@ export function Create() {
   };
 
   // composed preview from the same pipeline used by Generate
-  const bracelet = useMemo(() => ({ ...defaultBracelet(), orientation, wristCm: wrist, layout, repeatGap:layout==='repeat'?2:0, baseColor: result?.motif.bg??0 }), [orientation, wrist, layout,result?.motif.bg]);
-  const estimate=useMemo(()=>{if(!result)return null;try{const comp=composeBracelet(result.motif,bracelet,cal);const plan=buildPlan(comp.grid,{straightEdges:true,carry:'inside',introduceWhenNeeded:true,baseColor:0});return measure(plan,bracelet,cal);}catch{return null;}},[result,bracelet,cal]);
+  const bracelet = useMemo(() => ({ ...defaultBracelet(), orientation, wristCm: wrist, layout, repeatGap:layout==='repeat'?2:0, baseColor:baseThread!==null&&baseThread<(result?.motif.palette.length??0)?baseThread:result?.motif.bg??0 }), [orientation,wrist,layout,result?.motif.bg,result?.motif.palette.length,baseThread]);
+  const estimate=useMemo(()=>{if(!result)return null;try{const comp=composeBracelet(result.motif,bracelet,cal);const plan=buildPlan(comp.grid,{straightEdges:true,carry:'inside',introduceWhenNeeded:true,baseColor:bracelet.baseColor});return {...measure(plan,bracelet,cal),motifLength:comp.motifRows*cal.rowH,extended:comp.extended,repeats:comp.repeats};}catch{return null;}},[result,bracelet,cal]);
   const woven = useMemo(() => {
     if (!result) return null;
     try {
-      const comp = composeBracelet(result.motif, { ...bracelet, layout: 'single' }, cal);
-      // show only the motif region (plus a little margin)
-      const off = comp.motifOffsets[0];
-      const r0 = Math.max(0, off - 2), r1 = Math.min(comp.grid.rows, off + comp.motifRows + 2);
-      const grid = { ...comp.grid, rows: r1 - r0, cells: comp.grid.cells.slice(r0 * comp.grid.cols, r1 * comp.grid.cols) };
-      const plan = buildPlan(grid, { straightEdges: true, carry: 'inside', introduceWhenNeeded: true, baseColor: 0 });
-      return renderBracelet(grid, plan, { px: 10, aspect: cal.rowH / cal.knotW, view: 'front', shape: 'flat', closure: 'braids', ends: false, baseColor: grid.palette[0] });
+      const comp = composeBracelet(result.motif, bracelet, cal);
+      const grid = comp.grid;
+      const plan = buildPlan(grid, { straightEdges: true, carry: 'inside', introduceWhenNeeded: true, baseColor: bracelet.baseColor });
+      return renderBracelet(grid, plan, { px: 10, aspect: cal.rowH / cal.knotW, view: 'front', shape: 'flat', closure: 'braids', ends: false, baseColor: grid.palette[bracelet.baseColor] });
     } catch {
       return null;
     }
@@ -205,7 +205,7 @@ export function Create() {
     setCreating(true);
     try {
     const name = imgName || t('untitled');
-    const proj = newProject(name, result.motif, { imageId }, { orientation, wristCm: wrist, layout, repeatGap: layout === 'repeat' ? 2 : 0, baseColor: result.motif.bg });
+    const proj = newProject(name, result.motif, { imageId }, { orientation, wristCm: wrist, layout, repeatGap: layout === 'repeat' ? 2 : 0, baseColor: bracelet.baseColor });
     const savedP = await saveProject(proj);
     toast(t('generated'));
     go(toEditor ? `edit/${savedP.id}` : `project/${savedP.id}`);
@@ -268,14 +268,29 @@ export function Create() {
         <div className="studio-size"><div><b>{lang==='fa'?'عرض دستبند':'Bracelet width'}</b><small>{lang==='fa'?'عرض بیشتر، جزئیات بیشتر؛ بافت طولانی‌تر':'Wider patterns hold more detail, but take longer.'}</small></div><div className="studio-size-options">{[{n:10,l:lang==='fa'?'باریک':'Slim'},{n:16,l:lang==='fa'?'معمولی':'Classic'},{n:24,l:lang==='fa'?'پر جزئیات':'Detailed'}].map(v=><button key={v.n} aria-pressed={strings===v.n} data-testid={'width-'+v.n} onClick={()=>setStrings(v.n)}><b>{v.l}</b><small>{n(v.n)} · {n(v.n*cal.knotW,1)} {t('cm')}</small></button>)}</div><div className="studio-inline-controls"><Stepper label={t('baseStrings')} value={strings} min={4} max={40} onChange={setStrings}/><Stepper label={t('colorsCount')} value={p.colors} min={2} max={8} onChange={v=>set({colors:v,threshold:v===2?p.threshold:null})}/></div></div>
         {busy && <div className="studio-working" role="status"><div className="studio-weaving">{Array.from({length:12},(_,i)=><i key={i} style={{animationDelay:i*65+'ms'}}/>)}</div><b>{lang==='fa'?'در حال طراحی گره‌ها…':'Finding a pattern worth weaving…'}</b><small>{lang==='fa'?'پردازش تصویر روی دستگاه شما انجام می‌شود.':'Your picture stays on this device.'}</small></div>}
         {conversionError && <p role="alert">{lang==='fa'?'تبدیل تصویر ناموفق بود. تصویر یا تنظیمات را تغییر دهید.':'Could not convert this image. Try another image or adjust the settings.'}</p>}
+        <section className="studio-background" data-testid="background-controls"><h3>{lang==='fa'?'رنگ زمینه دستبند':'Bracelet background'}</h3>
+            <Seg value={p.explicitBackground?'replace':'keep'} onChange={(v:'keep'|'replace')=>{setBaseThread(null);set({explicitBackground:v==='replace',bgMode:'none',threshold:null});}} options={[{v:'keep',l:lang==='fa'?'حفظ عکس':'Keep photo'},{v:'replace',l:lang==='fa'?'رنگ دلخواه':'Choose thread color'}]}/>
+            <div className="studio-bg-swatches">{['#111111','#ffffff','#f3ead8','#1f3f7a','#2e604c','#a32f48'].map(h=><button type="button" key={h} title={h} aria-label={h} aria-pressed={p.explicitBackground===true&&p.bgColor===h} data-testid={'background-'+h.slice(1)} style={{background:h}} onClick={()=>{setBaseThread(null);set({bgColor:h,explicitBackground:true,bgMode:'none',threshold:null});}}/>)}<label className="studio-custom-color">{lang==='fa'?'دلخواه':'Custom'}<input type="color" aria-label={lang==='fa'?'رنگ دلخواه زمینه':'Custom background'} value={p.bgColor} onChange={e=>{setBaseThread(null);set({bgColor:e.target.value,explicitBackground:true,bgMode:'none',threshold:null});}}/></label></div>
+            <p className="muted small">{lang==='fa'?'فقط زمینه متصل به حاشیه و قسمت‌های شفاف جایگزین می‌شوند؛ برای عکس پیچیده از قلم اصلاح سوژه کمک بگیر.':'Only the connected outside background and transparent areas are replaced. For complex photos, use the subject brush.'}</p>
+            {choices?.backgroundWarning&&<p role="status" className="studio-tip">{lang==='fa'?'زمینه یکدست تشخیص داده نشد؛ تصویر پاک نشده است. می‌توانی سوژه را دستی اصلاح کنی.':'No reliable uniform background was found. The photo has not been erased; clean up the subject manually.'}</p>}
+          </section>
         {result && <>
           <div className="studio-preview-switch" role="group" aria-label={lang==='fa'?'نوع پیش‌نمایش':'Preview type'}>{(['woven','grid','source'] as const).map(v=><button key={v} data-testid={'preview-'+v} aria-pressed={previewMode===v} onClick={()=>setPreviewMode(v)}>{v==='woven'?lang==='fa'?'بافت':'Woven':v==='grid'?lang==='fa'?'الگو':'Grid':lang==='fa'?'عکس':'Photo'}</button>)}</div>
           <div className={'studio-preview pix-stage '+previewMode} dir="ltr"><CanvasView canvas={previewMode==='woven'?woven:previewMode==='grid'?pixelCanvas:src} alt={previewMode==='woven'?t('wovenPreview'):previewMode==='grid'?t('pixelPattern'):(lang==='fa'?'تصویر آماده‌شده':'Prepared image')}/></div>
           <div className="studio-preview-caption"><span>{previewMode==='woven'?(lang==='fa'?'شبیه‌سازی بافت، نه عکس واقعی':'Woven simulation, not a photograph'):previewMode==='grid'?n(dims.w)+' × '+n(dims.h):imgName}</span><span>{profile?.twoTone?(lang==='fa'?'طرح دورنگ':'Two-tone artwork'):''}</span></div>
-          {estimate&&<div className="mono-estimate"><span><b>{n(estimate.baseStrings)}</b> {t('baseStrings')}</span><span><b>{n(estimate.widthCm,1)}</b> {t('cm')}</span><span><b>{fmtMinutes(estimate.minutesLow,lang)}–{fmtMinutes(estimate.minutesHigh,lang)}</b></span></div>}
+          {estimate&&<section className="studio-size-summary" data-testid="size-summary">
+            <h3>{lang==='fa'?'اندازه تقریبی نتیجه':'Estimated finished size'}</h3>
+            <div className="studio-dimensions" dir="ltr"><div className="studio-ruler-length">← {n(estimate.lengthCm,1)} {t('cm')} →</div><div className="studio-ruler-strip" style={{background:result.motif.palette[result.motif.bg]}}>{result.motif.palette.slice(1,5).map((hex,i)=><i key={i} style={{background:hex}}/>)}</div><div>{n(estimate.widthCm,1)} {t('cm')} ↕</div></div>
+            <div className="studio-measures"><span>{lang==='fa'?'عرض':'Width'}<b>{n(estimate.widthCm,1)} {t('cm')}</b></span><span>{lang==='fa'?'طول بافته‌شده':'Woven length'}<b>{n(estimate.lengthCm,1)} {t('cm')}</b></span><span>{lang==='fa'?'طول نقش':'Motif length'}<b>{n(estimate.motifLength,1)} {t('cm')}</b></span><span>{lang==='fa'?'رج / گره':'Rows / knots'}<b>{n(estimate.rows)} / {n(estimate.knots)}</b></span></div>
+            <Stepper label={t('wrist')} value={wrist} min={10} max={26} step={.5} unit={t('cm')} onChange={setWrist}/>
+            <Seg value={layout} onChange={setLayout} options={[{v:'single',l:lang==='fa'?'یک نقش':'Single motif'},{v:'repeat',l:lang==='fa'?'تکرار نقش':'Repeat motif'}]}/>
+            {estimate.extended&&<p className="studio-tip" role="status">{lang==='fa'?'طرح از طول مناسب مچ بلندتر است؛ عرض یا طول نقش را کم کن.':'The motif is longer than your target wrist size. Reduce the width or motif length.'}</p>}
+            <p className="muted small">{lang==='fa'?'اندازه‌ها فقط بخش بافته‌شده‌اند، بدون بندها. برای دقت بیشتر با نخ خودت نمونه بباف.':'Dimensions exclude ties and depend on actual thread thickness and tension.'}</p><Btn small kind="ghost" data-testid="create-calibrate" onClick={()=>setCalOpen(true)}>{lang==='fa'?'تنظیم اندازه با نمونه واقعی':'Calibrate with real sample'}</Btn>
+            <h4>{lang==='fa'?'رنگ نخ پایه (جدا از زمینه)':'Base string color (not the background)'}</h4><div className="studio-bg-swatches">{result.motif.palette.map((hex,i)=><button type="button" key={i} title={hex} aria-label={(lang==='fa'?'نخ پایه ':'Base thread ')+i} aria-pressed={bracelet.baseColor===i} style={{background:hex}} onClick={()=>setBaseThread(i)}/>)}</div>
+          </section>}
           <div className="studio-subheading"><h3>{lang==='fa'?'یک سبک انتخاب کن':'Choose your pattern'}</h3><span>{lang==='fa'?'هر طرح واقعاً قابل تولید است':'Each is a real generated grid'}</span></div>
           <div className="mono-candidates" role="group" aria-label={lang==='fa'?'انتخاب الگو':'Choose a pattern'}>
-            {(['recommended','easy','detail','protected','baseline','manual'] as const).filter(k=>choices?.[k]&&(showAdjust||showAll||k==='recommended'||k==='easy'||k==='detail'||k==='protected'||k===picked)).map(k=>{
+            {(['recommended','easy','detail','protected','baseline','manual'] as const).filter(k=>choices?.[k]&&((p.explicitBackground?k!=='baseline'&&k!=='manual':true)&&(showAdjust||showAll||k==='recommended'||k==='easy'||k==='detail'||k==='protected'||k===picked))).map(k=>{
               const c=choices![k]!;
               const labels={recommended:lang==='fa'?'پیشنهادی':'Recommended',easy:lang==='fa'?'بافت آسان‌تر':'Easier',detail:lang==='fa'?'شباهت بیشتر':'More faithful',baseline:lang==='fa'?'موتور اولیه':'Original engine',manual:lang==='fa'?'تنظیمات دستی':'Manual settings',protected:lang==='fa'?'حفظ جزئیات ریز':'Preserve tiny details'};
               return <button key={k} type="button" className={'mono-option '+(picked===k?'on':'')} aria-pressed={picked===k} onClick={()=>setPicked(k)} data-testid={'candidate-'+k}>
@@ -285,7 +300,7 @@ export function Create() {
             })}
           </div>
           <div className="studio-palette">{m?.palette.map((hex,i)=><span key={i} title={hex} style={{background:hex}}/>)}</div>
-          <button className="link" onClick={()=>setShowAll(v=>!v)}>{showAll?(lang==='fa'?'نمایش کمتر':'Fewer comparisons'):(lang==='fa'?'مقایسه با موتور قبلی':'Compare with original engine')}</button>
+          <button hidden={p.explicitBackground} className="link" onClick={()=>setShowAll(v=>!v)}>{showAll?(lang==='fa'?'نمایش کمتر':'Fewer comparisons'):(lang==='fa'?'مقایسه با موتور قبلی':'Compare with original engine')}</button>
           {detail?.level!=='ok'&&<div className="studio-tip">{lang==='fa'?'اگر تصویر خوانا نیست، ابتدا سوژه را برش بده یا عرض را بیشتر کن. هیچ الگویی نمی‌تواند تمام جزئیات یک عکس را در چند نخ حفظ کند.':'If the design is hard to recognize, crop closer to the subject or increase the width. A narrow bracelet cannot preserve every photo detail.'}</div>}
         </>}
         {focusPreview&&<Btn block data-testid="focus-subject" onClick={()=>{setSrc(focusPreview);setFrame(ip.defaultFrame());setFocusApplied(true);}}>{lang==='fa'?'تمرکز روی سوژه و حذف حاشیه':'Focus on subject'}</Btn>}
@@ -357,12 +372,12 @@ export function Create() {
       </section>
 
       <section className="card">
-        <h3>{t('imageAdjust')}</h3>
+        <h3>{t('imageAdjust')}</h3>{p.explicitBackground&&<p className="studio-tip">{lang==='fa'?'در حالت زمینه دلخواه، تنظیم آستانه و دورخط اعمال نمی‌شوند. برای آن‌ها حالت حفظ عکس را انتخاب کن.':'Threshold and outline apply in Keep photo mode, not selected background mode.'}</p>}
         <Slider label={t('brightness')} value={p.brightness} min={-100} max={100} onChange={(v) => set({ brightness: v })} />
         <Slider label={t('contrast')} value={p.contrast} min={-100} max={100} onChange={(v) => set({ contrast: v })} />
         <Slider label={t('saturation')} value={p.saturation} min={-100} max={100} onChange={(v) => set({ saturation: v })} />
         <Slider label={t('detail')} value={p.detail} min={0} max={100} onChange={(v) => set({ detail: v })} />
-        <Seg value={p.bgMode} onChange={(v) => set({ bgMode: v })} options={[{ v: 'auto', l: t('bgRemove') }, { v: 'none', l: t('bgKeep') }]} label={t('background')} />
+        <div hidden={p.explicitBackground}><Seg value={p.bgMode} onChange={(v) => set({ bgMode: v })} options={[{ v: 'auto', l: t('bgRemove') }, { v: 'none', l: t('bgKeep') }]} label={t('background')} />
         {p.bgMode === 'auto' && <Slider label={t('bgTolerance')} value={p.bgTolerance} min={0} max={100} onChange={(v) => set({ bgTolerance: v })} />}
         {result && p.bgMode === 'auto' && result.bgRemovedPx === 0 && <p className="muted small">{t('bgNotFound')}</p>}
         <div className="color-row">
@@ -374,10 +389,10 @@ export function Create() {
             <label className="pal-btn custom" aria-label={t('custom')}><input type="color" value={p.bgColor} onChange={(e) => set({ bgColor: e.target.value })} /></label>
           </div>
         </div>
-        <button className="disclosure" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>
+        </div><button hidden={p.explicitBackground} className="disclosure" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>
           <Icon name={advanced ? 'up' : 'down'} size={18} /> {t('advanced')}
         </button>
-        {advanced && (
+        {advanced && !p.explicitBackground && (
           <div className="adv">
             <Seg value={p.sampling} onChange={(v) => set({ sampling: v })} options={[{ v: 'sharp', l: t('samplingSharp') }, { v: 'smooth', l: t('samplingSmooth') }, { v: 'structure', l: lang==='fa'?'حفظ فرم':'Shape-aware' }]} label={t('sampling')} />
             <Toggle label={t('thresholdMode')} hint={t('thresholdHint')} value={p.threshold !== null} onChange={(v) => set({ threshold: v ? 128 : null, colors: v ? 2 : Math.max(3, p.colors) })} />
@@ -404,6 +419,7 @@ export function Create() {
       )}
 
       </div>
+      <CalibrationSheet open={calOpen} onClose={()=>setCalOpen(false)} thread="standard" />
       <div className="sticky-actions">
         <Btn kind="ghost" icon="pencil" onClick={() => generate(true)} disabled={!result || busy || creating}>{t('editFirst')}</Btn>
         <Btn kind="primary" icon="sparkle" onClick={() => generate(false)} disabled={!result || busy || creating} data-testid="generate">{lang==='fa'?'آماده‌سازی و شروع بافت':'Prepare & weave'}</Btn>

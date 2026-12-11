@@ -12,16 +12,29 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      - run: npm install --prefix .browser-tools --no-save --package-lock=false playwright@1.51.1
+      - run: node .browser-tools/node_modules/playwright/cli.js install --with-deps chromium
+      - run: node scripts/test-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mono-comparison
+          path: |
+            .test/browser/comparison.json
+            .test/browser/comparison.html
+            .test/browser/*.png
+          if-no-files-found: warn
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

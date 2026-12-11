@@ -4,10 +4,11 @@ import { hexToLab, rgbToOklab, labDist, type Lab } from './color';
 import { analyzeDetail } from './gridops';
 import { binaryShapes, type ShapeReference } from './binary-shape';
 import {optimizeRows} from './row-optimize';
+import {maskedPatterns} from './masked-pattern';
 import type { Motif, Orientation } from './types';
 
 export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number };
-export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; previous: Candidate; all: Candidate[] };
+export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; previous: Candidate; all: Candidate[]; backgroundWarning?: string };
 type Reference = ShapeReference & {bgRemovedPx:number};
 function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
   const c=drawFramed(src,p.frame,p.w*4,p.h*4,p.cellAspect);
@@ -44,6 +45,14 @@ function evaluate(m:Motif,r:Reference,orientation:Orientation):Pick<Candidate,'e
 const visual=(c:Candidate)=>c.error+0.65*c.edgeError;
 const signature=(m:Motif)=>m.cells.map(i=>m.palette[i]).join(',');
 export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orientation:Orientation):CandidateSet {
+  if(p.explicitBackground){
+    const masked=maskedPatterns(src,p),r=reference(masked.prepared,{...p,bgMode:'none'});
+    const all=masked.patterns.map(c=>({...c,...evaluate(c.motif,r,orientation)}));
+    const ranked=all.slice().sort((a,b)=>visual(a)+.12*a.complexity-visual(b)-.12*b.complexity);
+    const recommended=ranked[0],distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
+    const easy=distinct.find(c=>c.complexity<recommended.complexity),detail=distinct.find(c=>c!==easy&&visual(c)<visual(recommended));
+    return {recommended,easy,detail,baseline:all[0],manual:all[0],previous:all[0],all,backgroundWarning:masked.warning};
+  }
   const r=reference(src,p);
   const variants:[string,ConvertParams][]=[
     ['manual',{...p}],
