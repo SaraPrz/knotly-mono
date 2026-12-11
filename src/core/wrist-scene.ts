@@ -16,8 +16,8 @@ export function drawWristScene(c:HTMLCanvasElement,texture:HTMLCanvasElement,o:{
  // Orthographic camera with elevation, followed by a slight diagonal
  // composition. Dimensions of band and model share the same world units.
  const elev=.20,ce=Math.cos(elev),se=Math.sin(elev),roll=-.31,cr=Math.cos(roll),sr=Math.sin(roll);
- const scale=Math.min((H-55)/(Math.max(17*k,o.widthCm+5)),(W-68)/(Math.max(9*k,o.widthCm*.4+band.a*2.7)));
- const cx=W*.5,cy=H*.55;
+ const scale=Math.min((H-82)/(Math.max(19.2*k,o.widthCm+5)),(W-68)/(Math.max(10*k,o.widthCm*.4+band.a*2.7)));
+ const cx=W*.5,cy=H*.51;
  const rotate=(v:V):V=>({x:v.x*cs+v.z*sn,y:v.y,z:v.z*cs-v.x*sn});
  const camera=(v:V):V=>{const r=rotate(v);return {x:r.x,y:r.y*ce-r.z*se,z:r.z*ce+r.y*se};};
  const project=(v:V):P=>{const r=camera(v);return{x:cx+scale*(r.x*cr-r.y*sr),y:cy+scale*(r.x*sr+r.y*cr),z:r.z};};
@@ -56,7 +56,7 @@ export function drawWristScene(c:HTMLCanvasElement,texture:HTMLCanvasElement,o:{
    const u=i/segments,v=(i+1)/segments,p=band.point(start+u*cover),q=band.point(start+v*cover);
    // split across width to model mild forearm taper; use the actual width.
    const across=12;
-   const point=(p:{x:number;z:number},j:number)=>{const y=(j/across-.5)*o.widthCm;const taper=1+Math.max(0,y)*.025/k;return {x:p.x*taper,y,z:p.z*taper};};
+   const point=(p:{x:number;z:number},j:number)=>{const y=(j/across-.5)*o.widthCm;const yk=y/k;let ra=1,rb=1;for(let i=0;i<prof.length-1;i++){if(y>=prof[i].y&&y<=prof[i+1].y){const t=(y-prof[i].y)/(prof[i+1].y-prof[i].y);ra=(prof[i].a+(prof[i+1].a-prof[i].a)*t)/a;rb=(prof[i].b+(prof[i+1].b-prof[i].b)*t)/b;break;}}const clearance=body.a/band.a;const xScale=Math.max(1+Math.max(0,yk)*.025,ra*clearance+.025),zScale=Math.max(1,rb*clearance+.025);return {x:p.x*xScale,y,z:p.z*zScale};};
    for(let j=0;j<across;j++)face([point(p,j),point(q,j),point(q,j+1),point(p,j+1)],[u*portion*texture.width,j/across*texture.height,(v-u)*portion*texture.width,texture.height/across]);
  }
  // Show approximate closure cords only if nominal gap is bridgeable.

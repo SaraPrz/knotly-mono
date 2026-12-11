@@ -56,12 +56,16 @@ try {
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-24]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   await page.getByTestId('size-summary').waitFor();await checkViewport(page);
   const targetBefore=Number(await page.getByTestId('target-length').getAttribute('data-cm'));await page.getByTestId('size-wrist').fill('22');await page.waitForFunction(v=>Number(document.querySelector('[data-testid=target-length]')?.getAttribute('data-cm'))>v,targetBefore);await page.getByTestId('size-wrist').fill('16');
+  const minimum=Number(await page.getByTestId('minimum-length').getAttribute('data-cm'));
+  await page.getByTestId('size-wrist').fill('10');await page.waitForFunction(()=>Number(document.querySelector('[data-testid=target-length]')?.getAttribute('data-cm'))===8.5);
+  assert.ok(Math.abs(Number(await page.getByTestId('actual-length').getAttribute('data-cm'))-Math.max(8.5,minimum))<.26);
+  await page.getByRole('radio',{name:'Custom length',exact:true}).click();const customActual=await page.getByTestId('actual-length').getAttribute('data-cm');await page.getByTestId('size-wrist').fill('26');assert.equal(await page.getByTestId('actual-length').getAttribute('data-cm'),customActual);await page.getByRole('radio',{name:'Fit my wrist',exact:true}).click();await page.getByTestId('size-wrist').fill('16');
   await page.getByTestId('width-cm').fill('2.1');await page.getByTestId('width-cm').press('Enter');
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='7'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   await page.getByTestId('size-tryon').click();await page.getByTestId('wrist-canvas').waitFor();
   const wristBefore=await page.getByTestId('wrist-canvas').evaluate(c=>c.toDataURL());
   await page.getByTestId('wrist-rotation').fill('90');await page.waitForFunction(before=>document.querySelector('[data-testid=wrist-canvas]')?.toDataURL()!==before,wristBefore);
-  await page.getByTestId('wrist-rotation').fill('0');await page.waitForTimeout(100);await checkViewport(page);await page.screenshot({path:'.test/browser/wrist-tryon-en.png',fullPage:true});
+  await page.getByTestId('wrist-rotation').fill('0');await page.waitForTimeout(100);await checkViewport(page);await page.screenshot({path:'.test/browser/wrist-tryon-en.png',fullPage:true});await page.getByTestId('wrist-canvas').screenshot({path:'.test/browser/wrist-model-detail.png'});
   await page.getByTestId('size-tryon').click();
   await page.getByTestId('size-edit-pattern').click();await page.getByTestId('draft-grid').waitFor();
   const oldPixel=await page.getByTestId('draft-grid').evaluate(c=>Array.from(c.getContext('2d').getImageData(12,12,1,1).data));
@@ -78,6 +82,8 @@ try {
   await page.getByTestId('generate').click();
   await page.waitForURL(/#\/project\//);
   const projectId=page.url().split('/').pop();
+  const savedPixel=await page.evaluate(async id=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>resolve(r.result);});db.close();return p?.motif.palette[p?.motif.cells[0]];},projectId);
+  assert.equal(savedPixel?.toLowerCase(),'#'+editedPixel.slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join(''));
   await page.getByTestId('project-tryon').click();await page.getByTestId('wrist-canvas').waitFor();
   await page.getByTestId('wrist-circumference').fill('20');await checkViewport(page);await page.getByTestId('project-tryon').click();
   await page.getByTestId('material-0').check();
