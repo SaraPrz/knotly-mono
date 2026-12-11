@@ -8,7 +8,6 @@ import { SubjectEditor } from './SubjectEditor';
 import {profileSource,focusSubject} from '../core/source-profile';
 import { measure, fmtMinutes } from '../core/calc';
 import {CalibrationSheet} from './Project';
-import {WristTryOn} from './WristTryOn';
 import {stringsForWidth} from '../core/wrist-fit';
 import {DraftPatternEditor} from './DraftPatternEditor';
 import {resampleEdited} from '../core/gridops';
@@ -44,7 +43,6 @@ export function Create() {
   const [showAdjust, setShowAdjust] = useState(false);
   const [stage,setStage]=useState<0|1|2>(0);
   const [widthText,setWidthText]=useState<string|null>(null);
-  const [tryOn,setTryOn]=useState(false);
   const [manualLength,setManualLength]=useState<number|null>(draft.current.manualLength??null);
   const changeStage=(s:0|1|2)=>{setStage(s);setShowAdjust(false);setShowAll(false);if(s===2)setPreviewMode('woven');window.scrollTo(0,0);};
   const [previewMode,setPreviewMode]=useState<'woven'|'grid'|'source'>('woven');
@@ -334,7 +332,6 @@ export function Create() {
         <Seg value={layout} onChange={setLayout} options={[{v:'single',l:lang==='fa'?'یک نقش':'Single motif'},{v:'repeat',l:lang==='fa'?'تکرار نقش':'Repeated motif'}]}/>
         {estimate&&<div className="journey-measure" data-testid="size-summary"><b>{n(estimate.widthCm,1)} × {n(estimate.lengthCm,1)} {t('cm')}</b><span>{lang==='fa'?'عرض × طول بافته‌شده (بدون بند)':'Estimated woven width × length, without ties'}</span><small>{lang==='fa'?'طول نقش':'Motif length'}: {n(estimate.motifLength,1)} {t('cm')} · {n(estimate.rows)} {lang==='fa'?'رج':'rows'}</small></div>}
         {estimate?.extended&&<p className="studio-tip">{lang==='fa'?'نقش از طول هدف بلندتر است؛ افزایش یا کاهش دور مچ تا رسیدن به حداقل طول نقش، طول واقعی را تغییر نمی‌دهد. عرض کمتر یا جهت دیگر را امتحان کن.':'The motif is longer than your target. Wrist changes below that minimum cannot shorten the actual bracelet. Try a narrower width or the other orientation.'}</p>}
-        {estimate&&!busy&&<><Btn block data-testid="size-tryon" onClick={()=>setTryOn(v=>!v)} aria-expanded={tryOn}>{lang==='fa'?'دیدن روی مچ':'Try on wrist'}</Btn>{tryOn&&<WristTryOn grid={estimate.grid} plan={estimate.plan} aspect={cal.rowH/cal.knotW} widthCm={estimate.widthCm} lengthCm={estimate.lengthCm} wristCm={wrist} closure={bracelet.closure} onWristChange={setWrist}/>}</>}
         <Btn small kind="ghost" data-testid="create-calibrate" onClick={()=>setCalOpen(true)}>{lang==='fa'?'اندازه دقیق‌تر با نمونه واقعی':'Calibrate using a real sample'}</Btn></div>
       </>}
       {stage===2&&<>
@@ -347,7 +344,6 @@ export function Create() {
           <div className="studio-preview-caption"><span>{previewMode==='woven'?(lang==='fa'?'شبیه‌سازی بافت، نه عکس واقعی':'Woven simulation, not a photograph'):previewMode==='grid'?n(dims.w)+' × '+n(dims.h):imgName}</span><span>{profile?.twoTone?(lang==='fa'?'طرح دورنگ':'Two-tone artwork'):''}</span></div>
 
         {estimate&&<section className="journey-group"><h3>{lang==='fa'?'مشخصات خروجی':'Finished specifications'}</h3><div className="studio-measures" data-testid="review-summary">{[{l:lang==='fa'?'عرض':'Width',v:n(estimate.widthCm,1)+' '+t('cm')},{l:lang==='fa'?'طول بافته‌شده':'Woven length',v:n(estimate.lengthCm,1)+' '+t('cm')},{l:lang==='fa'?'طول نقش':'Motif length',v:n(estimate.motifLength,1)+' '+t('cm')},{l:t('baseStrings'),v:n(estimate.baseStrings)},{l:lang==='fa'?'رج و گره':'Rows & knots',v:n(estimate.rows)+' / '+n(estimate.knots)},{l:t('timeLabel'),v:fmtMinutes(estimate.minutesLow,lang)+'–'+fmtMinutes(estimate.minutesHigh,lang)},{l:t('difficulty'),v:t(estimate.difficulty)},{l:t('colorsCount'),v:n(estimate.colors)}].map(v=><span key={v.l}>{v.l}<b>{v.v}</b></span>)}</div><p className="muted small">{lang==='fa'?'تخمینی؛ ضخامت نخ و سفتی گره روی اندازه اثر دارند.':'Estimated; thread thickness and tension affect size.'}</p>{estimate.extended&&<p className="studio-tip">{lang==='fa'?'طول واقعی از اندازه درخواستی بیشتر است.':'Actual length exceeds the requested length.'}</p>}<Btn small onClick={()=>changeStage(1)}>{lang==='fa'?'تغییر اندازه':'Edit size'}</Btn></section>}
-        {estimate&&<section className="journey-group"><Btn block data-testid="review-tryon" onClick={()=>setTryOn(v=>!v)} aria-expanded={tryOn}>{lang==='fa'?'دیدن دستبند روی مچ':'See bracelet on wrist'}</Btn>{tryOn&&<WristTryOn grid={estimate.grid} plan={estimate.plan} aspect={cal.rowH/cal.knotW} widthCm={estimate.widthCm} lengthCm={estimate.lengthCm} wristCm={wrist} closure={bracelet.closure} onWristChange={setWrist}/>}</section>}
         <section className="journey-group"><h3>{lang==='fa'?'روش بافت':'Weaving technique'}</h3><b>Alpha · {lang==='fa'?'بافت تصویری':'Image bracelet'}</b><p>{lang==='fa'?'نخ‌های پایه ثابت می‌مانند. هر خانه الگو یک گره کامل با دو نیم‌گره است. مربی رنگ نخ، شماره نخ پایه و حرکت بعدی را نشان می‌دهد.':'Base strings stay in place. Each cell is one full knot with two half-hitches. The coach shows the thread, base string and next action.'}</p><small className="muted">{lang==='fa'?'روش پیش‌فرض: حمل نخ داخل گره و لبه صاف. تنظیمات تخصصی در پروژه در دسترس‌اند.':'Default: inside carry and straight edges. Advanced techniques are available in the project.'}</small><details><summary>{lang==='fa'?'رنگ نخ پایه (اختیاری)':'Base string colour (optional)'}</summary><div className="studio-bg-swatches">{m?.palette.map((hex,i)=><button key={i} type="button" aria-label={'Base '+i} aria-pressed={bracelet.baseColor===i} style={{background:hex}} onClick={()=>setBaseThread(hex)}/>)}</div></details></section></>}
       </>}
       </section>

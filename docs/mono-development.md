@@ -58,3 +58,6 @@ Draft editor: manual cell painting, erase, fill, picker, palette addition, undo/
 Wrist model replaced with projected, depth-sorted parametric hand/forearm surfaces and actual woven texture mapped around the elliptical arc. Rotation changes the entire model, not just texture phase; adjustable tone and shape. A scale bar shares the same world scale. This is a stylized mesh, not a hand scan; wide-cuff deformation and real-world fit are not simulated. No main merge.
 
 Follow-up: wider cuff display follows the stylized forearm profile to reduce visual intersections (not a fabric physics simulation). Added actual-vs-target minimum length and manual-length independence assertions, saved edited pixel persistence check, and a dedicated wrist canvas screenshot.
+
+## Withdraw wrist visualization
+User rejected the geometric hand model as misleading. Remove try-on from size, review and saved project routes, remove unused rendering modules, and retain actual sizing calculations, width controls, editable motif and flat woven preview. Browser regression asserts removed UI is absent and existing sizing and project workflow still work. No main merge.
