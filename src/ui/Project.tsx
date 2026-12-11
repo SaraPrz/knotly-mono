@@ -10,6 +10,7 @@ import { rowSummary, letter } from '../core/instructions';
 import { downloadBlob, canvasToBlob } from '../core/render';
 import { colorName } from '../core/color';
 import { wovenLength } from '../core/compose';
+import {WristTryOn} from './WristTryOn';
 
 export function ProjectPage({ id }: { id: string }) {
   const { projects, t } = useStore();
@@ -27,6 +28,7 @@ function ProjectInner({ proj }: { proj: Project }) {
   const [rowsOpen, setRowsOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [showDetails,setShowDetails]=useState(false);
+  const [tryOn,setTryOn]=useState(false);
   const [prepared,setPrepared]=useState<string[]>([]);
   const materialKey='prepare:'+proj.id+':'+JSON.stringify(meas.threads.map(th=>[plan.palette[th.color],th.role,th.count,th.lengthCm]));
   useEffect(()=>{let active=true;setPrepared([]);getKV<string[]>(materialKey).then(v=>{if(active)setPrepared(v??[]);});return()=>{active=false;};},[materialKey]);
@@ -110,6 +112,7 @@ function ProjectInner({ proj }: { proj: Project }) {
       />
 
       <BraceletPreview grid={comp.grid} plan={plan} aspect={d.aspect} closure={b.closure} baseColor={plan.palette[plan.baseColor]} name={proj.name} />
+      <Btn block onClick={()=>setTryOn(v=>!v)} aria-expanded={tryOn} data-testid="project-tryon">{lang==='fa'?'امتحان روی مچ':'Try on wrist'}</Btn>{tryOn&&<WristTryOn grid={comp.grid} plan={plan} aspect={d.aspect} widthCm={meas.widthCm} lengthCm={meas.lengthCm} wristCm={b.wristCm} closure={b.closure}/>}
 
       <div className="studio-progress"><span className="complete"><i>✓</i>{lang==='fa'?'تصویر':'Image'}</span><span className="complete"><i>✓</i>{lang==='fa'?'طراحی':'Design'}</span><span className="current-step"><i>3</i>{lang==='fa'?'آماده‌سازی':'Prepare'}</span></div>
       <section className="card studio-prepare">

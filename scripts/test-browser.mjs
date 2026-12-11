@@ -55,6 +55,13 @@ try {
   await page.getByTestId('width-24').click();
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-24]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   await page.getByTestId('size-summary').waitFor();await checkViewport(page);
+  await page.getByTestId('width-cm').fill('2.1');await page.getByTestId('width-cm').press('Enter');
+  await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='7'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  await page.getByTestId('size-tryon').click();await page.getByTestId('wrist-canvas').waitFor();
+  const wristBefore=await page.getByTestId('wrist-canvas').evaluate(c=>c.toDataURL());
+  await page.getByTestId('wrist-rotation').fill('90');await page.waitForFunction(before=>document.querySelector('[data-testid=wrist-canvas]')?.toDataURL()!==before,wristBefore);
+  await checkViewport(page);await page.screenshot({path:'.test/browser/wrist-tryon-en.png',fullPage:true});
+  await page.getByTestId('size-tryon').click();
   await page.screenshot({path:'.test/browser/journey-size-en.png',fullPage:true});await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.setViewportSize({width:390,height:844});
   await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();
   await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');await page.getByTestId('preview-source').click();await page.getByTestId('preview-woven').click();await checkViewport(page);
@@ -62,6 +69,8 @@ try {
   await page.getByTestId('generate').click();
   await page.waitForURL(/#\/project\//);
   const projectId=page.url().split('/').pop();
+  await page.getByTestId('project-tryon').click();await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-circumference').fill('20');await checkViewport(page);await page.getByTestId('project-tryon').click();
   await page.getByTestId('material-0').check();
   await page.getByTestId('project-details').click();
   await page.getByTestId('project-details').click();

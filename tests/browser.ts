@@ -3,6 +3,7 @@ import * as ip from '../src/core/imageproc';
 import { generateCandidates } from '../src/core/candidates';
 import {exteriorMask} from '../src/core/subject-background';
 import {normalPractice} from '../src/core/normal-practice';
+import {stringsForWidth,wristFit,wristEllipse} from '../src/core/wrist-fit';
 import {profileSource,focusSubject} from '../src/core/source-profile';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION } from '../src/core/compose';
 import { buildPlan, validatePlan } from '../src/core/engine';
@@ -36,6 +37,9 @@ async function run() {
   const transparent=document.createElement('canvas');transparent.width=120;transparent.height=120;const tc=transparent.getContext('2d')!;tc.fillStyle='#ffffff';tc.fillRect(40,40,40,40);
   const tp=profileSource(transparent);if(!tp.twoTone||tp.bgColor!=='#111111')out.failures.push('transparent light icon needs contrasting background');
   out.cases += 7;
+  if(stringsForWidth(2,.3)!==7||stringsForWidth(.1,.3)!==4||stringsForWidth(100,.3)!==40)out.failures.push('width rounding');
+  const fit=wristFit(16,14.5,'braids');if(fit.gap!==2.5||fit.difference!==0||wristFit(16,20,'braids').gap>=0)out.failures.push('wrist fit geometry');
+  const ell=wristEllipse(16,.72);let circumference=0;for(let i=0;i<720;i++){const a=ell.point(i/720),b=ell.point((i+1)/720);circumference+=Math.hypot(a.x-b.x,a.z-b.z);}if(Math.abs(circumference-16)>.01)out.failures.push('ellipse arc length');out.cases+=3;
   const a=document.createElement('canvas');a.width=a.height=80;const ax=a.getContext('2d')!;ax.fillStyle='#ffffff';ax.fillRect(0,0,80,80);ax.fillStyle='#171717';ax.fillRect(16,16,48,48);ax.fillStyle='#ffffff';ax.fillRect(28,28,8,8);ax.fillRect(44,28,8,8);
   const ex=exteriorMask(ax.getImageData(0,0,80,80),{mode:'replace',tolerance:10});if(!ex.mask[0]||ex.mask[32*80+32])out.failures.push('exterior mask erased enclosed white detail');
   const cs=generateCandidates(a,{...ip.defaultParams(20,20,1),colors:3,bgColor:'#315c4d',explicitBackground:true},'vertical');

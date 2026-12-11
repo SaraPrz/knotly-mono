@@ -8,6 +8,8 @@ import { SubjectEditor } from './SubjectEditor';
 import {profileSource,focusSubject} from '../core/source-profile';
 import { measure, fmtMinutes } from '../core/calc';
 import {CalibrationSheet} from './Project';
+import {WristTryOn} from './WristTryOn';
+import {stringsForWidth} from '../core/wrist-fit';
 import { generateCandidates, type CandidateSet } from '../core/candidates';
 import { analyzeDetail } from '../core/gridops';
 import { DEFAULT_CALIBRATION, composeBracelet, defaultBracelet, effectiveCal } from '../core/compose';
@@ -38,7 +40,8 @@ export function Create() {
   const result = choices?.[picked] ?? choices?.recommended ?? null;
   const [showAdjust, setShowAdjust] = useState(false);
   const [stage,setStage]=useState<0|1|2>(0);
-  const [customWidth,setCustomWidth]=useState(false);
+  const [widthText,setWidthText]=useState<string|null>(null);
+  const [tryOn,setTryOn]=useState(false);
   const [manualLength,setManualLength]=useState<number|null>(draft.current.manualLength??null);
   const changeStage=(s:0|1|2)=>{setStage(s);setShowAdjust(false);setShowAll(false);if(s===2)setPreviewMode('woven');window.scrollTo(0,0);};
   const [previewMode,setPreviewMode]=useState<'woven'|'grid'|'source'>('woven');
@@ -111,7 +114,7 @@ export function Create() {
   }, [src,p,dims.w,dims.h,cellAspect,orientation]);
 
   const prepareSource=(c:HTMLCanvasElement)=>{
-    const profile=profileSource(c);setProfile(profile);setStage(0);setCustomWidth(false);setManualLength(null);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
+    const profile=profileSource(c);setProfile(profile);setStage(0);setWidthText(null);setManualLength(null);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
     setStrings(profile.twoTone?16:18);
     // Reversible crop for confidently detected simple artwork; never alter the source.
     const focused=focusSubject(c);if(focused){setSrc(focused);setFocusApplied(true);}
@@ -150,7 +153,7 @@ export function Create() {
 
   // composed preview from the same pipeline used by Generate
   const bracelet = useMemo(() => ({ ...defaultBracelet(), orientation, wristCm: wrist, lengthMode:manualLength===null?'auto' as const:'manual' as const,wovenLengthCm:manualLength??15, layout, repeatGap:layout==='repeat'?2:0, baseColor:baseThread!==null&&result?.motif.palette.includes(baseThread)?result.motif.palette.indexOf(baseThread):result?.motif.bg??0 }), [orientation,wrist,layout,result?.motif,baseThread,manualLength]);
-  const estimate=useMemo(()=>{if(!result)return null;try{const comp=composeBracelet(result.motif,bracelet,cal);const plan=buildPlan(comp.grid,{straightEdges:true,carry:'inside',introduceWhenNeeded:true,baseColor:bracelet.baseColor});return {...measure(plan,bracelet,cal),motifLength:comp.motifRows*cal.rowH,extended:comp.extended,repeats:comp.repeats};}catch{return null;}},[result,bracelet,cal]);
+  const estimate=useMemo(()=>{if(!result)return null;try{const comp=composeBracelet(result.motif,bracelet,cal);const plan=buildPlan(comp.grid,{straightEdges:true,carry:'inside',introduceWhenNeeded:true,baseColor:bracelet.baseColor});return {...measure(plan,bracelet,cal),motifLength:comp.motifRows*cal.rowH,extended:comp.extended,repeats:comp.repeats,grid:comp.grid,plan};}catch{return null;}},[result,bracelet,cal]);
   const woven = useMemo(() => {
     if (!result) return null;
     try {
@@ -306,8 +309,8 @@ export function Create() {
       </>}
       {stage===1&&<>
         <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۲ از ۳ · اندازه':'02 / 03 · SIZE'}</span><h2>{lang==='fa'?'چه اندازه‌ای می‌خواهی؟':'Choose the actual size'}</h2><p>{lang==='fa'?'عرض را برحسب سانتی‌متر انتخاب کن. تعداد نخ پایه خودکار محاسبه می‌شود.':'Choose an approximate width in centimetres. The base string count follows automatically.'}</p></div>
-        <div className="journey-group"><h3>{lang==='fa'?'عرض دستبند':'Bracelet width'}</h3><div className="journey-widths">{[{n:8,l:lang==='fa'?'باریک':'Slim'},{n:12,l:lang==='fa'?'متوسط':'Medium'},{n:16,l:lang==='fa'?'پهن':'Wide'},{n:24,l:lang==='fa'?'خیلی پهن':'Cuff width'}].map(v=><button type="button" key={v.n} aria-pressed={strings===v.n} data-testid={'width-'+v.n} onClick={()=>{setStrings(v.n);setCustomWidth(false);}}><b>{n(v.n*cal.knotW,1)} {t('cm')}</b><span>{v.l}</span><small>{n(v.n)} {t('baseStrings')}</small><i style={{width:v.n/24*100+'%'}}/></button>)}</div>
-        <button className="link" onClick={()=>setCustomWidth(v=>!v)} aria-expanded={customWidth}>{lang==='fa'?'عرض دلخواه':'Custom width'}</button>{customWidth&&<Stepper label={t('baseStrings')} value={strings} min={4} max={40} onChange={setStrings}/>}
+        <div className="journey-group"><h3>{lang==='fa'?'عرض دستبند':'Bracelet width'}</h3><div className="journey-widths">{[{n:8,l:lang==='fa'?'باریک':'Slim'},{n:12,l:lang==='fa'?'متوسط':'Medium'},{n:16,l:lang==='fa'?'پهن':'Wide'},{n:24,l:lang==='fa'?'خیلی پهن':'Cuff width'}].map(v=><button type="button" key={v.n} aria-pressed={strings===v.n} data-testid={'width-'+v.n} onClick={()=>{setStrings(v.n);setWidthText(null);}}><b>{n(v.n*cal.knotW,1)} {t('cm')}</b><span>{v.l}</span><small>{n(v.n)} {t('baseStrings')}</small><i style={{width:v.n/24*100+'%'}}/></button>)}</div>
+        <div className="width-direct"><label htmlFor="bracelet-width-cm">{lang==='fa'?'عرض دلخواه دستبند (سانتی‌متر)':'Custom bracelet width (cm)'}</label><div className="width-number"><button type="button" aria-label={lang==='fa'?'عرض کمتر':'Decrease width'} disabled={strings<=4} onClick={()=>{setWidthText(null);setStrings(v=>Math.max(4,v-1));}}>−</button><input id="bracelet-width-cm" data-testid="width-cm" type="number" inputMode="decimal" min={4*cal.knotW} max={40*cal.knotW} step="any" value={widthText??Number((strings*cal.knotW).toFixed(2))} onChange={e=>setWidthText(e.target.value)} onBlur={()=>{const v=Number(widthText);if(widthText!==null&&widthText.trim()&&Number.isFinite(v)&&v>0)setStrings(stringsForWidth(v,cal.knotW));setWidthText(null);}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/><button type="button" aria-label={lang==='fa'?'عرض بیشتر':'Increase width'} disabled={strings>=40} onClick={()=>{setWidthText(null);setStrings(v=>Math.min(40,v+1));}}>+</button><span>cm</span></div><input type="range" aria-label={lang==='fa'?'عرض دستبند':'Bracelet width'} data-testid="width-slider" min={4} max={40} value={strings} onChange={e=>{setWidthText(null);setStrings(Number(e.target.value));}}/><small>{lang==='fa'?'عرض به نزدیک‌ترین تعداد گره کامل گرد می‌شود.':'Width is rounded to the nearest whole knot.'}</small></div>
         <div className="journey-width-current"><b>{lang==='fa'?'عرض انتخاب‌شده':'Selected width'}: {n(strings*cal.knotW,1)} {t('cm')}</b><span>{n(strings)} {t('baseStrings')}</span></div><p className="muted small">{lang==='fa'?'بازه قابل انتخاب':'Available range'}: {n(4*cal.knotW,1)}–{n(40*cal.knotW,1)} {t('cm')} · {lang==='fa'?'تخمینی':'Estimated'}</p>
         <div className="journey-image pixel" dir="ltr">{busy?<div className="spinner" role="status"/>:<CanvasView canvas={pixelCanvas} alt={t('pixelPattern')}/>}</div></div>
         <div className="journey-group"><h3>{lang==='fa'?'طول دستبند':'Bracelet length'}</h3>
@@ -317,6 +320,7 @@ export function Create() {
         <Seg value={layout} onChange={setLayout} options={[{v:'single',l:lang==='fa'?'یک نقش':'Single motif'},{v:'repeat',l:lang==='fa'?'تکرار نقش':'Repeated motif'}]}/>
         {estimate&&<div className="journey-measure" data-testid="size-summary"><b>{n(estimate.widthCm,1)} × {n(estimate.lengthCm,1)} {t('cm')}</b><span>{lang==='fa'?'عرض × طول بافته‌شده (بدون بند)':'Estimated woven width × length, without ties'}</span><small>{lang==='fa'?'طول نقش':'Motif length'}: {n(estimate.motifLength,1)} {t('cm')} · {n(estimate.rows)} {lang==='fa'?'رج':'rows'}</small></div>}
         {estimate?.extended&&<p className="studio-tip">{lang==='fa'?'نقش از طول انتخابی بلندتر است؛ عرض کمتر یا جهت دیگر را امتحان کن.':'The motif exceeds the requested length. Try a narrower width or the other orientation.'}</p>}
+        {estimate&&!busy&&<><Btn block data-testid="size-tryon" onClick={()=>setTryOn(v=>!v)} aria-expanded={tryOn}>{lang==='fa'?'دیدن روی مچ':'Try on wrist'}</Btn>{tryOn&&<WristTryOn grid={estimate.grid} plan={estimate.plan} aspect={cal.rowH/cal.knotW} widthCm={estimate.widthCm} lengthCm={estimate.lengthCm} wristCm={wrist} closure={bracelet.closure} onWristChange={setWrist}/>}</>}
         <Btn small kind="ghost" data-testid="create-calibrate" onClick={()=>setCalOpen(true)}>{lang==='fa'?'اندازه دقیق‌تر با نمونه واقعی':'Calibrate using a real sample'}</Btn></div>
       </>}
       {stage===2&&<>
@@ -329,6 +333,7 @@ export function Create() {
           <div className="studio-preview-caption"><span>{previewMode==='woven'?(lang==='fa'?'شبیه‌سازی بافت، نه عکس واقعی':'Woven simulation, not a photograph'):previewMode==='grid'?n(dims.w)+' × '+n(dims.h):imgName}</span><span>{profile?.twoTone?(lang==='fa'?'طرح دورنگ':'Two-tone artwork'):''}</span></div>
 
         {estimate&&<section className="journey-group"><h3>{lang==='fa'?'مشخصات خروجی':'Finished specifications'}</h3><div className="studio-measures" data-testid="review-summary">{[{l:lang==='fa'?'عرض':'Width',v:n(estimate.widthCm,1)+' '+t('cm')},{l:lang==='fa'?'طول بافته‌شده':'Woven length',v:n(estimate.lengthCm,1)+' '+t('cm')},{l:lang==='fa'?'طول نقش':'Motif length',v:n(estimate.motifLength,1)+' '+t('cm')},{l:t('baseStrings'),v:n(estimate.baseStrings)},{l:lang==='fa'?'رج و گره':'Rows & knots',v:n(estimate.rows)+' / '+n(estimate.knots)},{l:t('timeLabel'),v:fmtMinutes(estimate.minutesLow,lang)+'–'+fmtMinutes(estimate.minutesHigh,lang)},{l:t('difficulty'),v:t(estimate.difficulty)},{l:t('colorsCount'),v:n(estimate.colors)}].map(v=><span key={v.l}>{v.l}<b>{v.v}</b></span>)}</div><p className="muted small">{lang==='fa'?'تخمینی؛ ضخامت نخ و سفتی گره روی اندازه اثر دارند.':'Estimated; thread thickness and tension affect size.'}</p>{estimate.extended&&<p className="studio-tip">{lang==='fa'?'طول واقعی از اندازه درخواستی بیشتر است.':'Actual length exceeds the requested length.'}</p>}<Btn small onClick={()=>changeStage(1)}>{lang==='fa'?'تغییر اندازه':'Edit size'}</Btn></section>}
+        {estimate&&<section className="journey-group"><Btn block data-testid="review-tryon" onClick={()=>setTryOn(v=>!v)} aria-expanded={tryOn}>{lang==='fa'?'دیدن دستبند روی مچ':'See bracelet on wrist'}</Btn>{tryOn&&<WristTryOn grid={estimate.grid} plan={estimate.plan} aspect={cal.rowH/cal.knotW} widthCm={estimate.widthCm} lengthCm={estimate.lengthCm} wristCm={wrist} closure={bracelet.closure} onWristChange={setWrist}/>}</section>}
         <section className="journey-group"><h3>{lang==='fa'?'روش بافت':'Weaving technique'}</h3><b>Alpha · {lang==='fa'?'بافت تصویری':'Image bracelet'}</b><p>{lang==='fa'?'نخ‌های پایه ثابت می‌مانند. هر خانه الگو یک گره کامل با دو نیم‌گره است. مربی رنگ نخ، شماره نخ پایه و حرکت بعدی را نشان می‌دهد.':'Base strings stay in place. Each cell is one full knot with two half-hitches. The coach shows the thread, base string and next action.'}</p><small className="muted">{lang==='fa'?'روش پیش‌فرض: حمل نخ داخل گره و لبه صاف. تنظیمات تخصصی در پروژه در دسترس‌اند.':'Default: inside carry and straight edges. Advanced techniques are available in the project.'}</small><details><summary>{lang==='fa'?'رنگ نخ پایه (اختیاری)':'Base string colour (optional)'}</summary><div className="studio-bg-swatches">{m?.palette.map((hex,i)=><button key={i} type="button" aria-label={'Base '+i} aria-pressed={bracelet.baseColor===i} style={{background:hex}} onClick={()=>setBaseThread(hex)}/>)}</div></details></section></>}
       </>}
       </section>
