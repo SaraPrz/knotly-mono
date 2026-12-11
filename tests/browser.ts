@@ -3,6 +3,7 @@ import * as ip from '../src/core/imageproc';
 import { generateCandidates } from '../src/core/candidates';
 import {exteriorMask} from '../src/core/subject-background';
 import {normalPractice} from '../src/core/normal-practice';
+import {resampleEdited} from '../src/core/gridops';
 import {stringsForWidth,wristFit,wristEllipse} from '../src/core/wrist-fit';
 import {profileSource,focusSubject} from '../src/core/source-profile';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION } from '../src/core/compose';
@@ -37,6 +38,7 @@ async function run() {
   const transparent=document.createElement('canvas');transparent.width=120;transparent.height=120;const tc=transparent.getContext('2d')!;tc.fillStyle='#ffffff';tc.fillRect(40,40,40,40);
   const tp=profileSource(transparent);if(!tp.twoTone||tp.bgColor!=='#111111')out.failures.push('transparent light icon needs contrasting background');
   out.cases += 7;
+  const edited={w:4,h:4,palette:['#000000','#ffffff'],bg:0,cells:[0,0,0,0,0,1,1,0,0,1,1,0,0,0,0,0]};const large=resampleEdited(edited,8,8);if(large.cells.filter(v=>v===1).length!==16||resampleEdited(edited,4,4)!==edited||edited.cells.filter(v=>v===1).length!==4)out.failures.push('edited grid resample');out.cases++;
   if(stringsForWidth(2,.3)!==7||stringsForWidth(.1,.3)!==4||stringsForWidth(100,.3)!==40)out.failures.push('width rounding');
   const fit=wristFit(16,14.5,'braids');if(fit.gap!==2.5||fit.difference!==0||wristFit(16,20,'braids').gap>=0)out.failures.push('wrist fit geometry');
   const ell=wristEllipse(16,.72);let circumference=0;for(let i=0;i<720;i++){const a=ell.point(i/720),b=ell.point((i+1)/720);circumference+=Math.hypot(a.x-b.x,a.z-b.z);}if(Math.abs(circumference-16)>.01)out.failures.push('ellipse arc length');out.cases+=3;

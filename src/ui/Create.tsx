@@ -10,9 +10,11 @@ import { measure, fmtMinutes } from '../core/calc';
 import {CalibrationSheet} from './Project';
 import {WristTryOn} from './WristTryOn';
 import {stringsForWidth} from '../core/wrist-fit';
+import {DraftPatternEditor} from './DraftPatternEditor';
+import {resampleEdited} from '../core/gridops';
 import { generateCandidates, type CandidateSet } from '../core/candidates';
 import { analyzeDetail } from '../core/gridops';
-import { DEFAULT_CALIBRATION, composeBracelet, defaultBracelet, effectiveCal } from '../core/compose';
+import { DEFAULT_CALIBRATION, composeBracelet, defaultBracelet, effectiveCal, wovenLength } from '../core/compose';
 import { buildPlan } from '../core/engine';
 import { renderBracelet } from '../core/render';
 import type { Motif, Orientation, SavedImage } from '../core/types';
@@ -37,7 +39,8 @@ export function Create() {
   const [p, setP] = useState<ip.ConvertParams>(draft.current.params ?? ip.defaultParams(24, 14, cellAspect));
   const [choices, setChoices] = useState<CandidateSet | null>(null);
   const [picked, setPicked] = useState<'recommended'|'easy'|'detail'|'baseline'|'manual'|'protected'>('recommended');
-  const result = choices?.[picked] ?? choices?.recommended ?? null;
+  const [editedMaster,setEditedMaster]=useState<Motif|null>(draft.current.editedMaster??null);
+  const [editingPattern,setEditingPattern]=useState(false);
   const [showAdjust, setShowAdjust] = useState(false);
   const [stage,setStage]=useState<0|1|2>(0);
   const [widthText,setWidthText]=useState<string|null>(null);
@@ -68,7 +71,7 @@ export function Create() {
 
   // Keep draft between navigations.
   useEffect(() => {
-    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, manualLength, baseThreadColor:baseThread, params: p };
+    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, lenAuto, len, wrist, layout, manualLength, baseThreadColor:baseThread, editedMaster, params: p };
   });
 
   const rotatedRatio = (image: HTMLCanvasElement, degrees: number) => {
@@ -91,9 +94,12 @@ export function Create() {
     return { w: artW, h: Math.max(4, Math.min(160, lenAuto ? auto : len)) };
   }, [src, orientation, strings, lenAuto, len, cellAspect, p.frame.rotate, artH, artW]);
 
+  const editedMotif=useMemo(()=>editedMaster?resampleEdited(editedMaster,dims.w,dims.h):null,[editedMaster,dims.w,dims.h]);
+  const result=useMemo(()=>editedMotif?{id:'edited',motif:editedMotif,error:0,edgeError:0,complexity:0,bgRemovedPx:0}:choices?.[picked]??choices?.recommended??null,[editedMotif,choices,picked]);
   // Debounced worker, terminated on every parameter change (no stale results).
   useEffect(() => {
     if (!src) return;
+    if(editedMaster){setBusy(false);setConversionError(false);return;}
     let cancelled=false, worker:Worker|undefined;
     setBusy(true);setChoices(null);setConversionError(false);setProcessingMode(null);setPicked('recommended');
     const params={...p,w:dims.w,h:dims.h,cellAspect};
@@ -111,10 +117,10 @@ export function Create() {
       }catch{worker?.terminate();fallback();}
     },120);
     return ()=>{cancelled=true;clearTimeout(tm);worker?.terminate();};
-  }, [src,p,dims.w,dims.h,cellAspect,orientation]);
+  }, [src,p,dims.w,dims.h,cellAspect,orientation,editedMaster]);
 
   const prepareSource=(c:HTMLCanvasElement)=>{
-    const profile=profileSource(c);setProfile(profile);setStage(0);setWidthText(null);setManualLength(null);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
+    const profile=profileSource(c);setEditedMaster(null);setEditingPattern(false);setProfile(profile);setStage(0);setWidthText(null);setManualLength(null);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
     setStrings(profile.twoTone?16:18);
     // Reversible crop for confidently detected simple artwork; never alter the source.
     const focused=focusSubject(c);if(focused){setSrc(focused);setFocusApplied(true);}
@@ -122,6 +128,7 @@ export function Create() {
   };
   const onFile = async (f: File | undefined) => {
     if (!f) return;
+    if(editedMaster&&!window.confirm(lang==='fa'?'تصویر جدید جای طرح دستی فعلی را می‌گیرد. ادامه می‌دهی؟':'A new image replaces your edited pattern. Continue?'))return;
     try {
       const c = await ip.loadImage(f);
       setSrc(c);setSourceOriginal(c);setSubjectMask(null);setEditSubject(false);
@@ -266,7 +273,7 @@ export function Create() {
     <div className="page create">
       <Header
         title={t('createTitle')}
-        back={() => { if(stage>0){changeStage((stage-1) as 0|1|2);return;} setSrc(null); setSourceOriginal(null); setSubjectMask(null); setEditSubject(false); setChoices(null); }}
+        back={() => { if(stage>0){changeStage((stage-1) as 0|1|2);return;} if(editedMaster&&!window.confirm(lang==='fa'?'طرح دستی فعلی کنار گذاشته شود؟':'Discard the edited pattern?'))return;setEditedMaster(null);setSrc(null); setSourceOriginal(null); setSubjectMask(null); setEditSubject(false); setChoices(null); }}
         right={<IconBtn icon="image" label={t('changeImage')} onClick={() => fileRef.current?.click()} />}
       />
       <input ref={fileRef} type="file" accept={ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} data-testid="file-input" />
@@ -277,6 +284,8 @@ export function Create() {
         <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۱ از ۳ · طرح':'01 / 03 · DESIGN'}</span><h2>{lang==='fa'?'اول طرح را درست کنیم':'Choose a design you recognize'}</h2><p>{lang==='fa'?'شکل و رنگ را بررسی کن. اندازه را در مرحله بعد انتخاب می‌کنیم.':'Check the shape and colours. Choose the size in the next step.'}</p></div>
         <div className="journey-compare"><figure><figcaption>{lang==='fa'?'عکس اصلی':'Original photo'}</figcaption><div className="journey-image"><CanvasView canvas={sourceOriginal??src} alt={t('original')}/></div></figure><figure><figcaption>{lang==='fa'?'الگوی قابل بافت':'Knot pattern'}</figcaption><div className="journey-image pixel" dir="ltr">{busy?<div className="spinner" role="status"/>:<CanvasView canvas={pixelCanvas} alt={t('pixelPattern')}/>}</div></figure></div>
         {conversionError&&<p role="alert">{lang==='fa'?'تبدیل تصویر ناموفق بود. تصویر یا تنظیمات را عوض کن.':'Conversion failed. Try another image or adjust settings.'}</p>}
+        {result&&!busy&&<div className="draft-edit-cta"><Btn block kind="primary" data-testid="edit-draft-pattern" onClick={()=>setEditingPattern(true)}>{lang==='fa'?'اصلاح دستی خانه‌های الگو':'Edit pattern squares'}</Btn><small>{lang==='fa'?'چشم‌ها، خطوط و هر گره را با رنگ دلخواه اصلاح کن.':'Fix eyes, lines and individual knots with your chosen colours.'}</small></div>}
+        {editedMaster?<div className="studio-tip" data-testid="manual-pattern-active"><b>{lang==='fa'?'طرح دستی تو فعال است':'Your edited pattern is active'}</b><p>{lang==='fa'?'تبدیل خودکار دیگر اصلاحاتت را بازنویسی نمی‌کند.':'Automatic conversion will not overwrite your edits.'}</p><Btn small kind="ghost" data-testid="reset-edited-pattern" onClick={()=>{if(window.confirm(lang==='fa'?'اصلاحات دستی حذف و تصویر دوباره تبدیل شود؟':'Discard edits and regenerate from the photo?')){setEditedMaster(null);setBusy(true);setChoices(null);}}}>{lang==='fa'?'بازگشت به تبدیل خودکار':'Regenerate from photo'}</Btn></div>:<>
         <section className="studio-background" data-testid="background-controls"><h3>{lang==='fa'?'رنگ زمینه دستبند':'Bracelet background'}</h3>
             <Seg value={p.explicitBackground?'replace':'keep'} onChange={(v:'keep'|'replace')=>{setBaseThread(null);set({explicitBackground:v==='replace',bgMode:'none',threshold:null});}} options={[{v:'keep',l:lang==='fa'?'حفظ عکس':'Keep photo'},{v:'replace',l:lang==='fa'?'رنگ دلخواه':'Choose thread color'}]}/>
             <div className="studio-bg-swatches">{['#111111','#ffffff','#f3ead8','#1f3f7a','#2e604c','#a32f48'].map(h=><button type="button" key={h} title={h} aria-label={h} aria-pressed={p.explicitBackground===true&&p.bgColor===h} data-testid={'background-'+h.slice(1)} style={{background:h}} onClick={()=>{setBaseThread(null);set({bgColor:h,explicitBackground:true,bgMode:'none',threshold:null,colors:!p.explicitBackground&&profile?.twoTone&&!profile.transparent?Math.max(3,p.colors):p.colors});}}/>)}<label className="studio-custom-color">{lang==='fa'?'دلخواه':'Custom'}<input type="color" aria-label={lang==='fa'?'رنگ دلخواه زمینه':'Custom background'} value={p.bgColor} onChange={e=>{setBaseThread(null);set({bgColor:e.target.value,explicitBackground:true,bgMode:'none',threshold:null});}}/></label></div>
@@ -305,21 +314,26 @@ export function Create() {
             })}
           </div>
 </div></>}
-        <p className="muted small">{lang==='fa'?'در مرحله بعد با تغییر عرض، جزئیات طرح را دوباره ببین.':'Compare the pattern at different widths in the next step.'}</p></div>
+        <p className="muted small">{lang==='fa'?'در مرحله بعد با تغییر عرض، جزئیات طرح را دوباره ببین.':'Compare the pattern at different widths in the next step.'}</p></div></>}
       </>}
       {stage===1&&<>
         <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۲ از ۳ · اندازه':'02 / 03 · SIZE'}</span><h2>{lang==='fa'?'چه اندازه‌ای می‌خواهی؟':'Choose the actual size'}</h2><p>{lang==='fa'?'عرض را برحسب سانتی‌متر انتخاب کن. تعداد نخ پایه خودکار محاسبه می‌شود.':'Choose an approximate width in centimetres. The base string count follows automatically.'}</p></div>
         <div className="journey-group"><h3>{lang==='fa'?'عرض دستبند':'Bracelet width'}</h3><div className="journey-widths">{[{n:8,l:lang==='fa'?'باریک':'Slim'},{n:12,l:lang==='fa'?'متوسط':'Medium'},{n:16,l:lang==='fa'?'پهن':'Wide'},{n:24,l:lang==='fa'?'خیلی پهن':'Cuff width'}].map(v=><button type="button" key={v.n} aria-pressed={strings===v.n} data-testid={'width-'+v.n} onClick={()=>{setStrings(v.n);setWidthText(null);}}><b>{n(v.n*cal.knotW,1)} {t('cm')}</b><span>{v.l}</span><small>{n(v.n)} {t('baseStrings')}</small><i style={{width:v.n/24*100+'%'}}/></button>)}</div>
         <div className="width-direct"><label htmlFor="bracelet-width-cm">{lang==='fa'?'عرض دلخواه دستبند (سانتی‌متر)':'Custom bracelet width (cm)'}</label><div className="width-number"><button type="button" aria-label={lang==='fa'?'عرض کمتر':'Decrease width'} disabled={strings<=4} onClick={()=>{setWidthText(null);setStrings(v=>Math.max(4,v-1));}}>−</button><input id="bracelet-width-cm" data-testid="width-cm" type="number" inputMode="decimal" min={4*cal.knotW} max={40*cal.knotW} step="any" value={widthText??Number((strings*cal.knotW).toFixed(2))} onChange={e=>setWidthText(e.target.value)} onBlur={()=>{const v=Number(widthText);if(widthText!==null&&widthText.trim()&&Number.isFinite(v)&&v>0)setStrings(stringsForWidth(v,cal.knotW));setWidthText(null);}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/><button type="button" aria-label={lang==='fa'?'عرض بیشتر':'Increase width'} disabled={strings>=40} onClick={()=>{setWidthText(null);setStrings(v=>Math.min(40,v+1));}}>+</button><span>cm</span></div><input type="range" aria-label={lang==='fa'?'عرض دستبند':'Bracelet width'} data-testid="width-slider" min={4} max={40} value={strings} onChange={e=>{setWidthText(null);setStrings(Number(e.target.value));}}/><small>{lang==='fa'?'عرض به نزدیک‌ترین تعداد گره کامل گرد می‌شود.':'Width is rounded to the nearest whole knot.'}</small></div>
         <div className="journey-width-current"><b>{lang==='fa'?'عرض انتخاب‌شده':'Selected width'}: {n(strings*cal.knotW,1)} {t('cm')}</b><span>{n(strings)} {t('baseStrings')}</span></div><p className="muted small">{lang==='fa'?'بازه قابل انتخاب':'Available range'}: {n(4*cal.knotW,1)}–{n(40*cal.knotW,1)} {t('cm')} · {lang==='fa'?'تخمینی':'Estimated'}</p>
-        <div className="journey-image pixel" dir="ltr">{busy?<div className="spinner" role="status"/>:<CanvasView canvas={pixelCanvas} alt={t('pixelPattern')}/>}</div></div>
+        <div className="journey-image pixel" dir="ltr">{busy?<div className="spinner" role="status"/>:<CanvasView canvas={pixelCanvas} alt={t('pixelPattern')}/>}</div>
+        {editedMaster&&<p className="studio-tip">{lang==='fa'?'با تغییر عرض، نسخه اصلاح‌شده از روی شبکه اصلی دستی تغییر اندازه می‌دهد؛ در عرض کمتر ممکن است بعضی جزئیات حذف شوند.':'Changing width resamples your original edited grid. Narrower widths can lose fine details.'}</p>}
+        {result&&!busy&&<Btn block data-testid="size-edit-pattern" onClick={()=>setEditingPattern(true)}>{lang==='fa'?'اصلاح الگو در این عرض':'Edit pattern at this width'}</Btn>}</div>
         <div className="journey-group"><h3>{lang==='fa'?'طول دستبند':'Bracelet length'}</h3>
         <Seg value={manualLength===null?'wrist':'custom'} onChange={(v:'wrist'|'custom')=>setManualLength(v==='wrist'?null:Math.min(40,estimate?.lengthCm??15))} options={[{v:'wrist',l:lang==='fa'?'اندازه مچ':'Fit my wrist'},{v:'custom',l:lang==='fa'?'طول دلخواه':'Custom length'}]}/>
-        {manualLength===null?<Stepper label={t('wrist')} value={wrist} min={10} max={26} step={.5} unit={t('cm')} onChange={setWrist}/>:<Stepper label={lang==='fa'?'طول بافته‌شده':'Woven length'} value={manualLength} min={3} max={40} step={.5} unit={t('cm')} onChange={setManualLength}/>}
+        <label className="wrist-range"><span>{lang==='fa'?'دور مچ، نه طول بافت':'Wrist circumference, not woven length'} <b>{n(wrist,1)} cm</b></span><input type="range" min={10} max={26} step={.5} value={wrist} data-testid="size-wrist" onChange={e=>setWrist(Number(e.target.value))}/></label>
+        <label className="length-number">{lang==='fa'?'دور مچ (سانتی‌متر)':'Wrist (cm)'}<input type="number" min={10} max={26} step={.5} value={wrist} onChange={e=>{const v=Number(e.target.value);if(v>=10&&v<=26)setWrist(v);}}/></label>
+        {manualLength!==null&&<Stepper label={lang==='fa'?'طول بافته‌شده':'Woven length'} value={manualLength} min={3} max={40} step={.5} unit={t('cm')} onChange={setManualLength}/>}
+        <div className="length-explainer"><p>{manualLength===null?(lang==='fa'?'طول پیشنهادی = دور مچ + ۱ سانتی‌متر لقی − ۲٫۵ سانتی‌متر محل اتصال بندها.':'Suggested length = wrist + 1 cm ease − 2.5 cm closure gap.'):(lang==='fa'?'در حالت طول دلخواه، دور مچ فقط برای بررسی تناسب است و طول بافت را تغییر نمی‌دهد.':'In custom length mode, wrist size changes fit only, not the woven length.')}</p><div><span>{lang==='fa'?'طول هدف':'Target length'}</span><b data-testid="target-length" data-cm={wovenLength(bracelet)}>{n(wovenLength(bracelet),1)} cm</b></div>{estimate&&<><div><span>{lang==='fa'?'حداقل طول برای نقش':'Minimum motif length'}</span><b>{n(estimate.motifLength,1)} cm</b></div><div><span>{lang==='fa'?'طول واقعی بافت':'Actual woven length'}</span><b data-testid="actual-length" data-cm={estimate.lengthCm}>{n(estimate.lengthCm,1)} cm</b></div></>}</div>
         <Seg value={orientation} onChange={setOrientation} options={[{v:'horizontal',l:lang==='fa'?'نقش در امتداد دستبند':'Along bracelet'},{v:'vertical',l:lang==='fa'?'نقش عمودی':'Upright motif'}]} label={t('orientation')}/>
         <Seg value={layout} onChange={setLayout} options={[{v:'single',l:lang==='fa'?'یک نقش':'Single motif'},{v:'repeat',l:lang==='fa'?'تکرار نقش':'Repeated motif'}]}/>
         {estimate&&<div className="journey-measure" data-testid="size-summary"><b>{n(estimate.widthCm,1)} × {n(estimate.lengthCm,1)} {t('cm')}</b><span>{lang==='fa'?'عرض × طول بافته‌شده (بدون بند)':'Estimated woven width × length, without ties'}</span><small>{lang==='fa'?'طول نقش':'Motif length'}: {n(estimate.motifLength,1)} {t('cm')} · {n(estimate.rows)} {lang==='fa'?'رج':'rows'}</small></div>}
-        {estimate?.extended&&<p className="studio-tip">{lang==='fa'?'نقش از طول انتخابی بلندتر است؛ عرض کمتر یا جهت دیگر را امتحان کن.':'The motif exceeds the requested length. Try a narrower width or the other orientation.'}</p>}
+        {estimate?.extended&&<p className="studio-tip">{lang==='fa'?'نقش از طول هدف بلندتر است؛ افزایش یا کاهش دور مچ تا رسیدن به حداقل طول نقش، طول واقعی را تغییر نمی‌دهد. عرض کمتر یا جهت دیگر را امتحان کن.':'The motif is longer than your target. Wrist changes below that minimum cannot shorten the actual bracelet. Try a narrower width or the other orientation.'}</p>}
         {estimate&&!busy&&<><Btn block data-testid="size-tryon" onClick={()=>setTryOn(v=>!v)} aria-expanded={tryOn}>{lang==='fa'?'دیدن روی مچ':'Try on wrist'}</Btn>{tryOn&&<WristTryOn grid={estimate.grid} plan={estimate.plan} aspect={cal.rowH/cal.knotW} widthCm={estimate.widthCm} lengthCm={estimate.lengthCm} wristCm={wrist} closure={bracelet.closure} onWristChange={setWrist}/>}</>}
         <Btn small kind="ghost" data-testid="create-calibrate" onClick={()=>setCalOpen(true)}>{lang==='fa'?'اندازه دقیق‌تر با نمونه واقعی':'Calibrate using a real sample'}</Btn></div>
       </>}
@@ -337,8 +351,9 @@ export function Create() {
         <section className="journey-group"><h3>{lang==='fa'?'روش بافت':'Weaving technique'}</h3><b>Alpha · {lang==='fa'?'بافت تصویری':'Image bracelet'}</b><p>{lang==='fa'?'نخ‌های پایه ثابت می‌مانند. هر خانه الگو یک گره کامل با دو نیم‌گره است. مربی رنگ نخ، شماره نخ پایه و حرکت بعدی را نشان می‌دهد.':'Base strings stay in place. Each cell is one full knot with two half-hitches. The coach shows the thread, base string and next action.'}</p><small className="muted">{lang==='fa'?'روش پیش‌فرض: حمل نخ داخل گره و لبه صاف. تنظیمات تخصصی در پروژه در دسترس‌اند.':'Default: inside carry and straight edges. Advanced techniques are available in the project.'}</small><details><summary>{lang==='fa'?'رنگ نخ پایه (اختیاری)':'Base string colour (optional)'}</summary><div className="studio-bg-swatches">{m?.palette.map((hex,i)=><button key={i} type="button" aria-label={'Base '+i} aria-pressed={bracelet.baseColor===i} style={{background:hex}} onClick={()=>setBaseThread(hex)}/>)}</div></details></section></>}
       </>}
       </section>
+      {editingPattern&&result&&<DraftPatternEditor motif={result.motif} source={sourceOriginal??src} onClose={()=>setEditingPattern(false)} onApply={m=>{setEditedMaster(m);setShowAdjust(false);setEditingPattern(false);}}/>}
       {editSubject&&<SubjectEditor source={sourceOriginal??src} edited={subjectMask} onClose={()=>setEditSubject(false)} onApply={(c,mask)=>{setSubjectMask(mask);setSrc(c);setP(q=>({...q,bgMode:'none',frame:ip.defaultFrame()}));setEditSubject(false);}}/>}
-      <div hidden={stage!==0||!showAdjust}>
+      <div hidden={stage!==0||!showAdjust||!!editedMaster}>
       <section className="compare" aria-busy={busy}>
         <figure>
           <figcaption>{t('original')}</figcaption>

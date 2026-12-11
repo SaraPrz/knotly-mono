@@ -337,3 +337,10 @@ export function refineSupportedCells(
   }
   return cells;
 }
+
+/** Resample an edited motif from its original edit grid (never chained previews). */
+export function resampleEdited(m:Motif,w:number,h:number):Motif{
+ if(w===m.w&&h===m.h)return m;
+ const cells=Array.from({length:w*h},(_,i)=>m.cells[Math.min(m.h-1,Math.floor((Math.floor(i/w)+.5)*m.h/h))*m.w+Math.min(m.w-1,Math.floor((i%w+.5)*m.w/w))]);
+ return {...m,w,h,cells,palette:m.palette.slice()};
+}
