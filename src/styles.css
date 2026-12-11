@@ -406,3 +406,21 @@ body{background-image:none}.card::after{display:none}.page{padding-inline:18px}.
 @media(prefers-reduced-motion:reduce){.studio-weaving i{animation:none}}
 
 .studio-prepare{display:grid;gap:12px;padding:20px}.studio-prepare h2,.studio-prepare p{margin:0}.studio-check-progress{display:grid;gap:5px;color:var(--ink2)}.studio-checklist{display:grid;gap:6px}.studio-checklist label{display:flex;align-items:center;gap:10px;padding:12px 8px;border-block-end:1px solid var(--line);cursor:pointer;min-height:54px}.studio-checklist input{width:20px;height:20px;accent-color:var(--accent);flex:none}.studio-checklist label>span{min-width:0}.studio-checklist b{display:block;font-size:.84rem;font-weight:600}.studio-checklist small{display:block;font-size:.8rem;color:var(--ink2);text-align:start}.studio-prepare .cta-row{margin:0}.studio-checklist label:has(input:checked){opacity:.7}.studio-checklist label:has(input:checked) b{text-decoration:line-through}
+
+/* Intrinsic canvas sizes must never expand the workbench on a phone. */
+.studio-workbench,.studio-size,.studio-prepare,.studio-working{grid-template-columns:minmax(0,1fr);min-width:0}
+.studio-workbench>*,.studio-size>*,.studio-prepare>*,.studio-preview>*,.studio-hero-copy,.studio-hero-art,.studio-hero-art .preview,.mono-option>*{min-width:0;max-width:100%}
+.studio-preview{grid-template-columns:minmax(0,1fr);width:100%}
+.studio-preview img{width:100%;height:auto;max-height:260px;object-fit:contain}
+.studio-inline-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.studio-inline-controls>*{min-width:0}
+.studio-inline-controls .stepper-label{overflow-wrap:anywhere;min-width:0}
+.studio-inline-controls .stepper-ctl{flex:none}
+.studio-hero{grid-template-columns:minmax(0,1fr)}
+.studio-hero-art .preview-stage{grid-template-columns:minmax(0,1fr)}
+.sticky-actions .btn,.studio-prepare .cta-row .btn{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.studio-preview-caption span{min-width:0;overflow-wrap:anywhere}
+.studio-size-options button{min-width:0;overflow-wrap:anywhere}
+.compare,.compare figure{min-width:0}
+@media(min-width:650px){.studio-hero{grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr)}.studio-inline-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
+@media(max-width:350px){.studio-workbench{padding:12px}.studio-size-options{gap:4px}.studio-size-options button{padding-inline:3px}.studio-size-options b{font-size:.74rem}.sticky-actions .btn{padding-inline:8px;font-size:.8rem}}

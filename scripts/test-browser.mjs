@@ -10,6 +10,10 @@ await fs.cp('tests/images', '.test/browser/images', { recursive: true });
 await fs.writeFile('.test/browser/index.html', '<!doctype html><meta charset="utf-8"><script type="module" src="./test.js"></script>');
 const server = spawn(process.execPath, ['scripts/serve.mjs', '.', '5173'], { stdio: 'inherit' });
 let browser;
+async function checkViewport(page){
+  const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll('main *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.right>innerWidth+2||r.left< -2)&&!e.closest('.hscroll,.pattern-scroll,.seg,.thumbs');}).slice(0,12).map(e=>({tag:e.tagName,cls:typeof e.className==='string'?e.className:'svg',width:Math.round(e.getBoundingClientRect().width)}))}));
+  assert.ok(layout.scroll<=layout.width+1,JSON.stringify(layout));
+}
 try {
   const url = 'http://127.0.0.1:5173';
   for (let i = 0; i < 50; i++) {
@@ -36,7 +40,7 @@ try {
   await page.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
   await page.getByTestId('generate').waitFor();
   await page.waitForFunction(() => !document.querySelector('[data-testid=generate]')?.disabled);
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await checkViewport(page);
   await page.getByTestId('candidate-recommended').waitFor();
   assert.equal(await page.locator('.mono-result').getAttribute('data-processing'),'worker');
   await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');
@@ -44,7 +48,9 @@ try {
   await page.getByTestId('width-24').click();
   await page.getByTestId('candidate-recommended').waitFor();
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-24]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  await checkViewport(page);
   await page.screenshot({path:'.test/browser/studio-en.png',fullPage:true});
+  await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.setViewportSize({width:390,height:844});
   await page.getByTestId('edit-subject').click();
   const mask=page.getByTestId('mask-canvas');
   await mask.waitFor();
@@ -103,7 +109,7 @@ try {
   await page.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
   await page.getByTestId('candidate-recommended').waitFor();
   assert.equal(await page.locator('.mono-result').getAttribute('data-processing'),'worker');
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await checkViewport(page);
   await page.screenshot({path:'.test/browser/studio-fa-dark.png',fullPage:true});
   await page.context().setOffline(false);
   await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons.map(({woven,...c})=>c),null,2));

@@ -41,7 +41,10 @@ export function profileSource(src:HTMLCanvasElement){
 export function focusSubject(src:HTMLCanvasElement):HTMLCanvasElement|null{
  const p=profileSource(src);
  if(!p.transparent&&(!p.twoTone||!p.bgColor))return null;
- const {width:w,height:h}=src,d=src.getContext('2d')!.getImageData(0,0,w,h).data;
+ const scale=Math.min(1,256/Math.max(src.width,src.height));
+ const thumb=document.createElement('canvas');thumb.width=Math.max(1,Math.round(src.width*scale));thumb.height=Math.max(1,Math.round(src.height*scale));
+ const ctx=thumb.getContext('2d',{willReadFrequently:true})!;ctx.drawImage(src,0,0,thumb.width,thumb.height);
+ const {width:w,height:h}=thumb,d=ctx.getImageData(0,0,w,h).data;
  const bg=p.bgColor?rgbToOklab([parseInt(p.bgColor.slice(1,3),16),parseInt(p.bgColor.slice(3,5),16),parseInt(p.bgColor.slice(5,7),16)]):null;
  let x0=w,y0=h,x1=-1,y1=-1;
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -54,6 +57,7 @@ export function focusSubject(src:HTMLCanvasElement):HTMLCanvasElement|null{
  x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w-1,x1+pad);y1=Math.min(h-1,y1+pad);
  const cw=x1-x0+1,ch=y1-y0+1;
  if(cw*ch>w*h*.95)return null;
- const c=document.createElement('canvas');c.width=cw;c.height=ch;c.getContext('2d')!.drawImage(src,x0,y0,cw,ch,0,0,cw,ch);
+ const sx=Math.max(0,Math.floor(x0*src.width/w)),sy=Math.max(0,Math.floor(y0*src.height/h)),ex=Math.min(src.width,Math.ceil((x1+1)*src.width/w)),ey=Math.min(src.height,Math.ceil((y1+1)*src.height/h));
+ const c=document.createElement('canvas');c.width=ex-sx;c.height=ey-sy;c.getContext('2d')!.drawImage(src,sx,sy,c.width,c.height,0,0,c.width,c.height);
  return c;
 }
