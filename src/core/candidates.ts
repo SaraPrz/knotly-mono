@@ -51,7 +51,9 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     const ranked=all.slice().sort((a,b)=>visual(a)+.12*a.complexity-visual(b)-.12*b.complexity);
     const recommended=ranked[0],distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
     const easy=distinct.find(c=>c.complexity<recommended.complexity),detail=distinct.find(c=>c!==easy&&visual(c)<visual(recommended));
-    return {recommended,easy,detail,baseline:all[0],manual:all[0],previous:all[0],all,backgroundWarning:masked.warning};
+    const protectedShape=all.find(c=>c.id==='masked-detail');
+    const protectedCandidate=protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
+    return {recommended,easy,detail,protected:protectedCandidate,baseline:all[0],manual:all[0],previous:all[0],all,backgroundWarning:masked.warning};
   }
   const r=reference(src,p);
   const variants:[string,ConvertParams][]=[

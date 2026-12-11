@@ -41,6 +41,11 @@ async function run() {
   const cs=generateCandidates(a,{...ip.defaultParams(20,20,1),colors:3,bgColor:'#315c4d',explicitBackground:true},'vertical');
   for(const candidate of cs.all){const m=candidate.motif;if(m.palette[m.bg]!=='#315c4d'||m.cells[0]!==m.bg||m.cells[8*20+8]===m.bg||m.palette[m.cells[8*20+8]].toLowerCase()!=='#ffffff'||m.palette.length>3)out.failures.push('selected background or enclosed white detail lost: '+candidate.id+' '+JSON.stringify({palette:m.palette,background:m.bg,corner:m.cells[0],eye:m.cells[8*20+8]}));}
   out.cases+=2;
+  // Holdout: connected thin transparent artwork and separate enclosed marks.
+  const thin=document.createElement('canvas');thin.width=80;thin.height=80;const th=thin.getContext('2d')!;th.fillStyle='#ffffff';th.fillRect(20,32,40,32);th.fillRect(30,8,2,24);th.fillRect(48,8,2,24);
+  const thinSet=generateCandidates(thin,{...ip.defaultParams(20,20,1),colors:2,bgColor:'#111111',explicitBackground:true},'vertical');
+  const fine=thinSet.all.find(c=>c.id==='masked-detail');if(!fine||fine.motif.cells[4*20+7]===fine.motif.bg||fine.motif.cells[4*20+12]===fine.motif.bg)out.failures.push('fine transparent strokes lost');
+  out.cases++;
   for(const kind of ['candy-stripe','chevron'] as const){const plan=normalPractice(kind,['#e8673c','#2f7fc1','#f6d13a'],2);const count=kind==='candy-stripe'?12:30;if(plan.steps.length!==count||plan.final.map(s=>s.id).join('')!==plan.strands.map(s=>s.id).join(''))out.failures.push('normal practice sequence '+kind);for(const k of plan.steps)if(k.before[k.leftPosition-1].id!==k.after[k.rightPosition-1].id||k.before[k.rightPosition-1].id!==k.after[k.leftPosition-1].id)out.failures.push('normal practice swap '+kind);}
   out.cases+=2;
   out.comparisons=[];

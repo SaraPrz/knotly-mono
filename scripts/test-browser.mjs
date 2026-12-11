@@ -69,7 +69,7 @@ try {
   await page.reload();await page.getByTestId('material-0').waitFor();
   await page.waitForFunction(()=>document.querySelector('[data-testid=material-0]')?.checked===true);
   await page.goto(url+'/dist/#/weave/'+projectId);
-  await page.getByTestId('coach-action').waitFor();
+  await page.getByTestId('coach-action').waitFor();await page.getByTestId('coach-location').waitFor();await checkViewport(page);await page.screenshot({path:'.test/browser/coach-en.png',fullPage:true});
   const firstAction=await page.getByTestId('coach-action').textContent();
   await page.getByTestId('next-knot').click();
   assert.notEqual(await page.getByTestId('coach-action').textContent(),firstAction);
@@ -78,6 +78,8 @@ try {
   await page.waitForFunction(async id=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>resolve(r.result);});db.close();return p?.progress.action===1;},projectId);
   await page.reload();await page.getByTestId('coach-action').waitFor();
   await page.waitForFunction(expected=>document.querySelector('[data-testid=coach-action]')?.textContent===expected,action);
+  for(let i=0;i<8;i++){if(await page.getByTestId('coach-phase-0').count())break;await page.getByTestId('next-knot').click();await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('aria-busy')==='false');}
+  await page.getByTestId('coach-phase-0').waitFor();await page.getByTestId('coach-phase-1').click();assert.equal(await page.getByTestId('coach-phase-1').getAttribute('aria-pressed'),'true');await page.getByTestId('coach-phase-2').click();await checkViewport(page);await page.screenshot({path:'.test/browser/coach-hitch-en.png',fullPage:true});
   await page.goto(url+'/dist/#/learn/first-knot');
   await page.getByTestId('first-knot-next').waitFor();
   await page.screenshot({path:'.test/browser/lesson-en.png',fullPage:true});

@@ -35,18 +35,27 @@ export function maskedPatterns(src:HTMLCanvasElement,p:ConvertParams){
  const foreground=centers.map((a,k)=>{let h=rgbToHex(oklabToRgb(a));const best=[...votes[k]].sort((a,b)=>b[1]-a[1])[0];if(best&&best[1]/Math.max(1,sizes[k])>.55)h=best[0];return p.snapThreads?nearestThread(h).hex:h;});
  const palette=[p.bgColor,...foreground],labs=foreground.map(hexToLab);
  const nearest=(a:Lab)=>{let b=0;for(let k=1;k<labs.length;k++)if(labDist(a,labs[k])<labDist(a,labs[b]))b=k;return b;};
+ const coverage=new Float32Array(p.w*p.h),countsByCell:Float64Array[]=[];
+ for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){
+  const counts=new Float64Array(labs.length);let opaque=0;
+  for(let yy=0;yy<S;yy++)for(let xx=0;xx<S;xx++){const i=(y*S+yy)*c.width+x*S+xx;if(alpha[i]<128)continue;opaque++;counts[nearest(rgb[i])]++;}
+  coverage[y*p.w+x]=opaque/(S*S);countsByCell.push(counts);
+ }
  const patterns=variants.map(v=>{
   const arr:number[]=[];
   for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){
-   const counts=new Float64Array(labs.length);let opaque=0;
-   for(let yy=0;yy<S;yy++)for(let xx=0;xx<S;xx++){
-    const i=(y*S+yy)*c.width+x*S+xx;if(alpha[i]<128)continue;opaque++;counts[nearest(rgb[i])]++;
-   }
-   if(!opaque||1-opaque/(S*S)>=v.cut){arr.push(0);continue;}
+   const idx=y*p.w+x,counts=countsByCell[idx],opaque=counts.reduce((a,b)=>a+b,0),cov=coverage[idx];
+   const neighbor=(dx:number,dy:number)=>x+dx>=0&&x+dx<p.w&&y+dy>=0&&y+dy<p.h?coverage[(y+dy)*p.w+x+dx]:0;
+   const supported=[[1,0],[0,1],[1,1],[1,-1]].some(([dx,dy])=>neighbor(dx,dy)>=.24&&neighbor(-dx,-dy)>=.24);
+   const preserve=v.id==='masked-detail'&&cov>=.16&&supported;
+   if(!opaque||(!preserve&&1-cov>=v.cut)){arr.push(0);continue;}
    let best=0,score=-1;
    for(let k=0;k<labs.length;k++){
     const share=counts[k]/opaque;const contrast=labDist(labs[k],bg);
-    const value=share+((share>=.22&&contrast>.3)?v.detail*contrast:0);
+    const neighbors=[[-1,0],[1,0],[0,-1],[0,1]].filter(([dx,dy])=>x+dx>=0&&x+dx<p.w&&y+dy>=0&&y+dy<p.h).map(([dx,dy])=>countsByCell[(y+dy)*p.w+x+dx]);
+    const enclosed=neighbors.length>=3&&neighbors.every(n=>n[k]/Math.max(1,n.reduce((a,b)=>a+b,0))<.2);
+    const mark=v.id==='masked-detail'&&share>=.24&&enclosed&&contrast>.25;
+    const value=share+((share>=.22&&contrast>.3)?v.detail*contrast:0)+(mark?.42:0);
     if(value>score){best=k;score=value;}
    }
    arr.push(best+1);
