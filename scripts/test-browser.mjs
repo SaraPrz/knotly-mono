@@ -61,7 +61,7 @@ try {
   await page.getByTestId('size-tryon').click();await page.getByTestId('wrist-canvas').waitFor();
   const wristBefore=await page.getByTestId('wrist-canvas').evaluate(c=>c.toDataURL());
   await page.getByTestId('wrist-rotation').fill('90');await page.waitForFunction(before=>document.querySelector('[data-testid=wrist-canvas]')?.toDataURL()!==before,wristBefore);
-  await checkViewport(page);await page.screenshot({path:'.test/browser/wrist-tryon-en.png',fullPage:true});
+  await page.getByTestId('wrist-rotation').fill('0');await page.waitForTimeout(100);await checkViewport(page);await page.screenshot({path:'.test/browser/wrist-tryon-en.png',fullPage:true});
   await page.getByTestId('size-tryon').click();
   await page.getByTestId('size-edit-pattern').click();await page.getByTestId('draft-grid').waitFor();
   const oldPixel=await page.getByTestId('draft-grid').evaluate(c=>Array.from(c.getContext('2d').getImageData(12,12,1,1).data));

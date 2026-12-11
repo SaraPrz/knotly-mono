@@ -34,7 +34,7 @@ export function Create() {
   const [len, setLen] = useState<number>(draft.current.len ?? 24);
   const [wrist, setWrist] = useState<number>(draft.current.wrist ?? 16);
   const [layout, setLayout] = useState<'single' | 'repeat'>(draft.current.layout ?? 'single');
-  const cal = effectiveCal(settings.calibration.standard ?? DEFAULT_CALIBRATION.standard, 'normal');
+  const cal = useMemo(()=>effectiveCal(settings.calibration.standard ?? DEFAULT_CALIBRATION.standard, 'normal'),[settings.calibration.standard]);
   const cellAspect = orientation === 'horizontal' ? cal.rowH / cal.knotW : cal.knotW / cal.rowH;
   const [p, setP] = useState<ip.ConvertParams>(draft.current.params ?? ip.defaultParams(24, 14, cellAspect));
   const [choices, setChoices] = useState<CandidateSet | null>(null);
