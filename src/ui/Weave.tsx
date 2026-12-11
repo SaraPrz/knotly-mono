@@ -27,7 +27,8 @@ function WeaveInner({ proj }: { proj: Project }) {
   const inFlight=useRef(0);
   const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [phase,setPhase]=useState<number|undefined>(.35);
+  const [hitchPhase,setHitchPhase]=useState(Math.max(0,Math.min(2,proj.progress.hitchPhase??0)));
+  const [phase,setPhase]=useState<number|undefined>([.35,.719,1][Math.max(0,Math.min(2,proj.progress.hitchPhase??0))]);
   const [help,setHelp]=useState(false);
   const [fast, setFast] = useState(false);
   const [view, setView] = useState<'front' | 'back'>('front');
@@ -46,10 +47,10 @@ function WeaveInner({ proj }: { proj: Project }) {
 
   // Capture an explicit progress snapshot. A single write queue prevents older
   // saves (including visibility changes) from overtaking a newer confirmation.
-  const cursor=useRef({knot:ki,action:si,done});
-  const persist=(knot:number=cursor.current.knot,isDone=cursor.current.done,action=cursor.current.action)=>{
-    const progress={knot:isDone?total:knot,action:isDone?0:action,done:isDone,seconds:Math.round(elapsed.current),updatedAt:Date.now()};
-    cursor.current={knot:progress.knot,action:progress.action,done:isDone};
+  const cursor=useRef({knot:ki,action:si,done,hitchPhase});
+  const persist=(knot:number=cursor.current.knot,isDone=cursor.current.done,action=cursor.current.action,subphase=cursor.current.hitchPhase)=>{
+    const progress={knot:isDone?total:knot,action:isDone?0:action,hitchPhase:isDone?0:subphase,done:isDone,seconds:Math.round(elapsed.current),updatedAt:Date.now()};
+    cursor.current={knot:progress.knot,action:progress.action,done:isDone,hitchPhase:progress.hitchPhase};
     inFlight.current++;setSaving(true);
     const task=writeQueue.current.catch(()=>{}).then(()=>saveProject({...projRef.current,status:isDone?'done':'weaving',progress},{thumb:false}));
     writeQueue.current=task;
@@ -89,27 +90,27 @@ function WeaveInner({ proj }: { proj: Project }) {
   useEffect(() => () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); }, []);
 
   // Physical actions never advance automatically. Only the animation plays.
-  useEffect(() => {setPlaying(false);setPhase(.35);setHelp(false);}, [ki,si,step.kind]);
+  useEffect(() => {setPlaying(false);setPhase([.35,.719,1][hitchPhase]);setHelp(false);}, [ki,si,step.kind,hitchPhase]);
 
   const goKnot = (i: number) => {
     const c = Math.max(0, Math.min(total - 1, i));
     setKi(c);
-    setSi(0);
-    void persist(c,false,0);
+    setSi(0);setHitchPhase(0);
+    void persist(c,false,0,0);
     setReplay((r) => r + 1);
   };
   const nextKnot = () => {
     if (ki >= total - 1) {
       setDone(true);
-      void persist(total, true,0);
+      void persist(total, true,0,0);
       return;
     }
     goKnot(ki + 1);
   };
   const prevKnot = () => goKnot(ki - 1);
-  const goAction=(a:number)=>{const v=Math.max(0,Math.min(steps.length-1,a));setSi(v);void persist(ki,false,v);};
-  const nextAction=()=>{if(inFlight.current)return;if(fast||si>=steps.length-1)nextKnot();else goAction(si+1);};
-  const prevAction=()=>{if(inFlight.current)return;if(fast||si===0)prevKnot();else goAction(si-1);};
+  const goAction=(a:number,subphase=0)=>{const v=Math.max(0,Math.min(steps.length-1,a));setSi(v);setHitchPhase(subphase);void persist(ki,false,v,subphase);};
+  const nextAction=()=>{if(inFlight.current)return;if(!fast&&step.kind==='hitch'&&hitchPhase<2){goAction(si,hitchPhase+1);return;}if(fast||si>=steps.length-1)nextKnot();else goAction(si+1);};
+  const prevAction=()=>{if(inFlight.current)return;if(!fast&&step.kind==='hitch'&&hitchPhase>0){goAction(si,hitchPhase-1);return;}if(fast||si===0)prevKnot();else goAction(si-1,steps[si-1]?.kind==='hitch'?2:0);};
   const nextRow = () => goKnot(plan.rowStart[Math.min(plan.rows - 1, k.row)] ?? total - 1);
   const prevRow = () => goKnot(plan.rowStart[Math.max(0, k.row - 2)]);
   const pct = Math.round(((done ? total : ki) / total) * 100);
@@ -190,7 +191,16 @@ function WeaveInner({ proj }: { proj: Project }) {
 
       <section className="card mono-coach-step coach-instruction" aria-live="polite"><div className="coach-step-head"><span className="studio-eyebrow">{lang==='fa'?'الان انجام بده':'DO THIS NOW'}</span><small>{n(si+1)} / {n(steps.length)} {lang==='fa'?'حرکت':'actions'}</small></div>
         <h2>{({row:lang==='fa'?'شروع رج':'Start the row',edge:lang==='fa'?'گره لبه':'Edge knot',float:lang==='fa'?'نخ را از پشت بیاور':'Bring the thread across the back',introduce:lang==='fa'?'نخ جدید بردار':'Pick up a new thread',switch:lang==='fa'?'رنگ را عوض کن':'Change colour',hold:lang==='fa'?'نخ پایه را نگه دار':'Hold the base thread',hitch:lang==='fa'?'نیم‌گره '+n(step.hitch?.n??1):'Half-hitch '+(step.hitch?.n??1),tuck:lang==='fa'?'نخ قبلی را جا بده':'Tuck the previous thread',retire:lang==='fa'?'نخ تمام‌شده را کنار بگذار':'Secure the finished thread'})[step.kind]}</h2>
-        <p data-testid="coach-action" data-saved-action={savedAction} aria-busy={saving}>{step.text}</p>
+        <p data-testid="coach-action" data-saved-action={savedAction} data-hitch-phase={hitchPhase} aria-busy={saving}>{step.kind==='hitch'&&!fast?(lang==='fa'?[
+          'نخ گره‌زن را از روی نخ پایه به سمت '+(step.hitch?.dir==='f'?'راست':'چپ')+' رد کن تا شکل '+(step.hitch?.dir==='f'?'۴':'۴ معکوس')+' بسازد.',
+          'سر نخ گره‌زن را از زیر نخ پایه و از داخل حلقه بالا بیاور. هنوز محکم نکش.',
+          'نخ پایه را ثابت نگه دار و نخ گره‌زن را آرام به بالا و '+(step.hitch?.dir==='f'?'راست':'چپ')+' بکش تا نیم‌گره بسته شود.'
+        ]:[
+          'Cross the working thread OVER the base toward the '+(step.hitch?.dir==='f'?'right':'left')+', making a '+(step.hitch?.dir==='f'?'4':'mirrored 4')+'.',
+          'Pass the working end UNDER the base and up through the loop. Do not tighten yet.',
+          'Keep the base taut. Gently pull the working end up and '+(step.hitch?.dir==='f'?'right':'left')+' to tighten this half-hitch.'
+        ])[hitchPhase]:step.text}</p>
+        {step.kind==='hitch'&&!fast&&<small className="muted">{lang==='fa'?'حرکت '+n(hitchPhase+1)+' از ۳ در این نیم‌گره':'Motion '+(hitchPhase+1)+' of 3 in this half-hitch'}</small>}
         <div className="coach-hitches" aria-label={lang==='fa'?'دو نیم‌گره':'Two half-hitches'}>{(k.type==='F'?['f','f']:k.type==='B'?['b','b']:k.type==='FB'?['f','b']:['b','f']).map((h,i)=><div key={i} className={completedHitches>i?'done':step.kind==='hitch'&&activeHitch===i?'active':''}><b>{completedHitches>i?'✓':n(i+1)}</b><span>{h==='f'?(lang==='fa'?'۴ معمولی':'Forward 4'):(lang==='fa'?'۴ برعکس':'Mirrored 4')}</span></div>)}</div>
         <div className="coach-result"><span className="coach-knot-bead" style={{background:color}}/><div><b>{lang==='fa'?'بعد از گره کامل':'After the full knot'}</b><span>{lang==='fa'?'یک گره به رنگ '+cl(k.color)+' روی نخ پایه '+n(k.col)+'؛ نخ گره‌زن در سمت '+(k.gapAfter===k.col?'راست':'چپ')+' آن می‌ماند.':'One '+cl(k.color)+' knot on base '+k.col+'; working thread ends on its '+(k.gapAfter===k.col?'right':'left')+'.'}</span></div></div>
       </section>
@@ -251,7 +261,7 @@ function WeaveInner({ proj }: { proj: Project }) {
       <div className="weave-bottom" dir="ltr">
         {fast && <button className="wbtn" onClick={prevRow} aria-label={t('prevRow')}><Icon name="up" /><small>{t('row')}</small></button>}
         <button className="wbtn" onClick={prevAction} aria-label={t('back')} disabled={ki===0&&(fast||si===0)}><Icon name="back" /><small>{t('back')}</small></button>
-        <button className="wbtn primary" onClick={nextAction} disabled={saving} data-testid="next-knot"><Icon name="check" /><span>{fast||si>=steps.length-1?t('nextKnot'):lang==='fa'?'انجام دادم، بعدی':'Done, next step'}</span></button>
+        <button className="wbtn primary" onClick={nextAction} disabled={saving} data-testid="next-knot"><Icon name="check" /><span>{!fast&&step.kind==='hitch'&&hitchPhase<2?(lang==='fa'?'انجام دادم، حرکت بعد':'Done, next motion'):fast||si>=steps.length-1?t('nextKnot'):lang==='fa'?'انجام دادم، بعدی':'Done, next step'}</span></button>
         {fast && <button className="wbtn" onClick={nextRow} aria-label={t('nextRow')}><Icon name="down" /><small>{t('row')}</small></button>}
       </div>
     </div>

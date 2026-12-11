@@ -80,6 +80,11 @@ try {
   await page.waitForFunction(expected=>document.querySelector('[data-testid=coach-action]')?.textContent===expected,action);
   for(let i=0;i<8;i++){if(await page.getByTestId('coach-phase-0').count())break;await page.getByTestId('next-knot').click();await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('aria-busy')==='false');}
   await page.getByTestId('coach-phase-0').waitFor();await page.getByTestId('coach-phase-1').click();assert.equal(await page.getByTestId('coach-phase-1').getAttribute('aria-pressed'),'true');await page.getByTestId('coach-phase-2').click();await checkViewport(page);await page.screenshot({path:'.test/browser/coach-hitch-en.png',fullPage:true});
+  const subAction=await page.getByTestId('coach-action').getAttribute('data-saved-action');
+  await page.getByTestId('next-knot').click();await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('data-hitch-phase')==='1'&&document.querySelector('[data-testid=coach-action]')?.getAttribute('aria-busy')==='false');
+  assert.equal(await page.getByTestId('coach-action').getAttribute('data-saved-action'),subAction);
+  await page.reload();await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('data-hitch-phase')==='1');
+  await page.getByTestId('next-knot').click();await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('data-hitch-phase')==='2'&&document.querySelector('[data-testid=coach-action]')?.getAttribute('aria-busy')==='false');
   await page.goto(url+'/dist/#/learn/first-knot');
   await page.getByTestId('first-knot-next').waitFor();
   await page.screenshot({path:'.test/browser/lesson-en.png',fullPage:true});

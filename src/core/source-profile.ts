@@ -33,7 +33,24 @@ export function profileSource(src:HTMLCanvasElement){
    }
  }
  if(flatTransparent&&subjectMean)bgColor=subjectMean[0]>.64?'#111111':'#f3ead8';
- return {twoTone,bgColor,transparent:transparent>100};
+ // A small but coherent contrasting mark (an eye, highlight, lettering) is
+ // not noise just because a single foreground colour covers >96% of the art.
+ // Require neighbouring support so single-pixel compression specks don't
+ // increase the palette budget. Use a separate allowance for the background.
+ let supportedMarks=0;
+ if(flatTransparent&&subjectMean){
+   const minor=new Uint8Array(64*64);
+   for(let i=0;i<minor.length;i++){
+     if(d[i*4+3]<230)continue;
+     const a=rgbToOklab([d[i*4],d[i*4+1],d[i*4+2]]);
+     if(labDist(a,subjectMean)>.25)minor[i]=1;
+   }
+   for(let y=1;y<63;y++)for(let x=1;x<63;x++){
+     const i=y*64+x;if(minor[i]&&[i-1,i+1,i-64,i+64].filter(j=>minor[j]).length>=2)supportedMarks++;
+   }
+ }
+ const suggestedColors=flatTransparent&&supportedMarks>=Math.max(3,points.length*.002)?3:twoTone?2:4;
+ return {twoTone,bgColor,transparent:transparent>100,suggestedColors};
 }
 
 // Explicit, reversible crop of uniform background margins. Do not recolour

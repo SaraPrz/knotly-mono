@@ -76,6 +76,14 @@ async function run() {
   for (const name of imgs) {
     const blob = await (await fetch('./images/' + name)).blob();
     const src = await ip.loadImage(blob);
+    if(name==='heart_transparent.png'){
+      const prof=profileSource(src),focused=focusSubject(src)??src;
+      const h=16,w=Math.max(4,Math.round((focused.width/focused.height)*h/(cal.rowH/cal.knotW)));
+      const set=generateCandidates(focused,{...ip.defaultParams(w,h,cal.rowH/cal.knotW),colors:prof.suggestedColors,bgColor:prof.bgColor??'#f3ead8',explicitBackground:true},'horizontal');
+      const m=set.recommended.motif,white=m.palette.findIndex((hex,i)=>i!==m.bg&&hexToRgb(hex).every(v=>v>240));
+      if(prof.suggestedColors<3||white<0||!m.cells.includes(white))out.failures.push('default transparent heart lost coherent white highlight '+JSON.stringify({profile:prof,palette:m.palette,selected:set.recommended.id}));
+      out.cases++;
+    }
     const thumbnail=document.createElement('canvas');const scale=Math.min(1,400/Math.max(src.width,src.height));thumbnail.width=Math.max(1,Math.round(src.width*scale));thumbnail.height=Math.max(1,Math.round(src.height*scale));thumbnail.getContext('2d')!.drawImage(src,0,0,thumbnail.width,thumbnail.height);out.sources[name]=thumbnail.toDataURL();
     for (const orientation of ['horizontal', 'vertical'] as const)
       for (const strings of [8, 12, 16, 24])

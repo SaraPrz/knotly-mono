@@ -41,6 +41,29 @@ export function maskedPatterns(src:HTMLCanvasElement,p:ConvertParams){
   for(let yy=0;yy<S;yy++)for(let xx=0;xx<S;xx++){const i=(y*S+yy)*c.width+x*S+xx;if(alpha[i]<128)continue;opaque++;counts[nearest(rgb[i])]++;}
   coverage[y*p.w+x]=opaque/(S*S);countsByCell.push(counts);
  }
+ // Identify small coherent foreground marks in the supersampled image and
+ // assign at least one source-supported cell to each visible feature. Limit
+ // the area and require surrounding colour contrast; never invent marks.
+ const labels=new Int16Array(alpha.length).fill(-1);
+ for(let i=0;i<alpha.length;i++)if(alpha[i]>=128)labels[i]=nearest(rgb[i]);
+ const visited=new Uint8Array(alpha.length),q=new Int32Array(alpha.length),locks=new Map<number,{color:number,area:number}>();
+ const cw=c.width,ch=c.height,cellOf=(i:number)=>Math.floor(Math.floor(i/cw)/S)*p.w+Math.floor((i%cw)/S);
+ for(let i=0;i<labels.length;i++){
+   if(visited[i]||labels[i]<0)continue;
+   const k=labels[i];let head=0,tail=1,boundary=0,contrastBoundary=0,touchesOutside=false;
+   q[0]=i;visited[i]=1;
+   while(head<tail){const j=q[head++],x=j%cw,y=Math.floor(j/cw);
+     for(const z of [x>0?j-1:-1,x+1<cw?j+1:-1,y>0?j-cw:-1,y+1<ch?j+cw:-1]){
+       if(z<0||labels[z]<0){touchesOutside=true;continue;}
+       if(labels[z]!==k){boundary++;if(labDist(labs[k],labs[labels[z]])>.24)contrastBoundary++;continue;}
+       if(!visited[z]){visited[z]=1;q[tail++]=z;}
+     }
+   }
+   if(touchesOutside||tail<Math.ceil(S*S*.18)||tail>S*S*5||!boundary||contrastBoundary/boundary<.7)continue;
+   const counts=new Map<number,number>();for(let j=0;j<tail;j++){const v=cellOf(q[j]);counts.set(v,(counts.get(v)??0)+1);}
+   const best=[...counts].sort((a,b)=>b[1]-a[1]||a[0]-b[0])[0];
+   if(best&&best[1]>=Math.ceil(S*S*.10)&&best[1]>(locks.get(best[0])?.area??0))locks.set(best[0],{color:k,area:best[1]});
+ }
  const patterns=variants.map(v=>{
   const arr:number[]=[];
   for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){
@@ -54,11 +77,15 @@ export function maskedPatterns(src:HTMLCanvasElement,p:ConvertParams){
     const share=counts[k]/opaque;const contrast=labDist(labs[k],bg);
     const neighbors=[[-1,0],[1,0],[0,-1],[0,1]].filter(([dx,dy])=>x+dx>=0&&x+dx<p.w&&y+dy>=0&&y+dy<p.h).map(([dx,dy])=>countsByCell[(y+dy)*p.w+x+dx]);
     const enclosed=neighbors.length>=3&&neighbors.every(n=>n[k]/Math.max(1,n.reduce((a,b)=>a+b,0))<.2);
-    const mark=v.id==='masked-detail'&&share>=.24&&enclosed&&contrast>.25;
+    const foregroundContrast=labs.some((other,i)=>i!==k&&labDist(labs[k],other)>.25);
+    const mark=v.id==='masked-detail'&&share>=.24&&enclosed&&foregroundContrast;
     const value=share+((share>=.22&&contrast>.3)?v.detail*contrast:0)+(mark?.42:0);
     if(value>score){best=k;score=value;}
    }
-   arr.push(best+1);
+   const lock=locks.get(idx);
+   // Balanced and detail retain observed enclosed colour marks. The clean
+   // alternative remains available when the user explicitly prefers simplicity.
+   arr.push(lock&&v.id!=='masked-clean'?lock.color+1:best+1);
   }
   const used=[0,...foreground.map((_,i)=>i+1).filter(i=>arr.includes(i))];
   const motif:Motif={w:p.w,h:p.h,bg:0,palette:used.map(i=>palette[i]),cells:arr.map(i=>used.indexOf(i))};

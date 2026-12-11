@@ -113,6 +113,7 @@ export interface Plan {
 export interface Progress {
   knot: number; // number of completed knots
   action?: number; // confirmed physical actions within the current knot
+  hitchPhase?: number; // confirmed subactions within a half-hitch (0, 1, 2)
   done: boolean;
   seconds: number;
   updatedAt: number;

@@ -48,7 +48,12 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
   if(p.explicitBackground){
     const masked=maskedPatterns(src,p),r=reference(masked.prepared,{...p,bgMode:'none'});
     const all=masked.patterns.map(c=>({...c,...evaluate(c.motif,r,orientation)}));
-    const ranked=all.slice().sort((a,b)=>visual(a)+.12*a.complexity-visual(b)-.12*b.complexity);
+    // In a small illustration, a preserved foreground colour can be a tiny
+    // but essential feature. Prefer a faithful candidate when the clean
+    // version eliminates a visible foreground colour entirely.
+    const visible=(c:Candidate)=>new Set(c.motif.cells.filter(i=>i!==c.motif.bg)).size;
+    const maxVisible=Math.max(...all.map(visible));
+    const ranked=all.slice().sort((a,b)=>visual(a)+.12*a.complexity+.035*(maxVisible-visible(a))-visual(b)-.12*b.complexity-.035*(maxVisible-visible(b)));
     const recommended=ranked[0],distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
     const easy=distinct.find(c=>c.complexity<recommended.complexity),detail=distinct.find(c=>c!==easy&&visual(c)<visual(recommended));
     const protectedShape=all.find(c=>c.id==='masked-detail');
