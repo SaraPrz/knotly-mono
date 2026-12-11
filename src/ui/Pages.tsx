@@ -33,18 +33,21 @@ export function Home() {
         <IconBtn icon="settings" label={t('settings')} onClick={() => go('settings')} />
       </header>
 
-      <section className="hero card">
-        <div className="hero-preview" dir="ltr">
-          <BraceletPreview grid={hero.comp.grid} plan={hero.plan} aspect={hero.aspect} closure="braids" baseColor={hero.plan.palette[0]} name="hero" compact />
+      <section className="studio-hero">
+        <div className="studio-hero-copy"><span className="studio-eyebrow">{lang==='fa'?'استودیوی کوچک بافت تو':'YOUR LITTLE WEAVING STUDIO'}</span>
+          <h2>{lang==='fa'?'از یک تصویر،\nتا یک دستبند.':'A picture.\nA thousand tiny knots.'}</h2>
+          <p>{lang==='fa'?'طرح دلخواهت را انتخاب کن، به الگوی واقعی تبدیلش کن و گره به گره بباف.':'Turn something you love into a bracelet you make yourself.'}</p>
+          <Btn kind="primary" icon="image" block onClick={()=>go('create')} data-testid="cta-create">{lang==='fa'?'ساخت از روی تصویر':'Design from a picture'}</Btn>
         </div>
-        <h2>{t('heroTitle')}</h2>
-        <p className="muted">{t('heroText')}</p>
-        <Btn kind="primary" icon="image" onClick={() => go('create')} data-testid="cta-create">{t('createFromImage')}</Btn>
-        <Btn icon="learn" onClick={() => go('learn/first-knot')} data-testid="cta-learn">{lang === 'fa' ? 'از صفر بافتن را یاد بگیر' : 'Learn to weave from scratch'}</Btn>
+        <div className="studio-hero-art" dir="ltr"><div className="studio-thread thread-a"/><div className="studio-thread thread-b"/><div className="studio-thread thread-c"/><BraceletPreview grid={hero.comp.grid} plan={hero.plan} aspect={hero.aspect} closure="braids" baseColor={hero.plan.palette[0]} name="hero" compact/><span>{lang==='fa'?'یک گره در هر پیکسل':'ONE KNOT PER PIXEL'}</span></div>
       </section>
+      <button className="studio-learn-card" data-testid="cta-learn" onClick={()=>go('learn/first-knot')}>
+        <svg viewBox="0 0 96 96" aria-hidden="true"><path d="M56 8v80" stroke="#688b9b" strokeWidth="9" strokeLinecap="round"/><path d="M16 12C16 50 80 20 80 48S24 79 25 48Q26 26 56 52L80 85" fill="none" stroke="#c47b58" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round"/><path d="M56 38v18" stroke="#688b9b" strokeWidth="9" strokeLinecap="round"/><path d="M27 48q10-12 29 4" fill="none" stroke="#c47b58" strokeWidth="9" strokeLinecap="round"/></svg>
+        <span><small>{lang==='fa'?'برای شروع از صفر':'NEW TO WEAVING?'}</small><b>{lang==='fa'?'اولین گره‌ات را بباف':'Make your first knot'}</b><span>{lang==='fa'?'دو نخ، چند دقیقه، آموزش عملی.':'Two threads. A few minutes. Real practice.'}</span></span><Icon name="fwd" className="flipx"/>
+      </button>
 
       {active && (
-        <section className="card continue" onClick={() => go(`weave/${active.id}`)} role="button" tabIndex={0}>
+        <section className="card continue" onClick={() => go(`weave/${active.id}`)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go(`weave/${active.id}`);}}} role="button" tabIndex={0}>
           {active.thumb && <img src={active.thumb} alt="" />}
           <div className="grow">
             <div className="muted small">{t('continueWhere')}</div>

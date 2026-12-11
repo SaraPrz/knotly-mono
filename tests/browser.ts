@@ -45,7 +45,10 @@ async function run() {
     const m=set.recommended.motif, comp=composeBracelet(m,{...defaultBracelet(),orientation,layout:'single',baseColor:m.bg},DEFAULT_CALIBRATION.standard);
     const plan=buildPlan(comp.grid,{straightEdges:true,carry:'inside',introduceWhenNeeded:true,baseColor:m.bg});
     const woven=renderStrip(comp.grid,plan,{px:6,aspect:1,view:'front',shape:'flat',closure:'braids',ends:false,baseColor:plan.palette[m.bg]}).toDataURL();
-    out.comparisons.push({tag,baseline:info(set.baseline),recommended:info(set.recommended),candidates:set.all.map(info),woven});
+    const prev=info(set.previous),next=info(set.recommended);
+    const score=(c:typeof prev)=>c.error+.65*c.edgeError+.12*c.complexity;
+    if(score(next)>score(prev)+1e-8)out.failures.push(tag+': row optimization regressed fixed objective');
+    out.comparisons.push({tag,baseline:info(set.baseline),previous:prev,recommended:next,candidates:set.all.map(info),woven});
   }
   record('mask-original.png vertical s12 c2',shapeSet,'vertical');
   const imgs = ['landscape.jpg', 'heart_transparent.png', 'cat.webp', 'text.png', 'busy.png'];

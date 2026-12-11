@@ -23,7 +23,7 @@ try {
   await page.goto(url + '/.test/browser/index.html');
   await page.waitForFunction(() => window.__results !== null && window.__results !== undefined, { }, { timeout: 180000 });
   const result = await page.evaluate(() => window.__results);
-  console.log(JSON.stringify({cases:result.cases,failures:result.failures,comparisons:result.comparisons?.map(({tag,baseline,recommended,candidates})=>({tag,baseline:{...baseline,motif:undefined},recommended:{...recommended,motif:undefined},candidates:candidates.map(c=>({...c,motif:undefined}))}))}, null, 2));
+  console.log(JSON.stringify({cases:result.cases,failures:result.failures,comparisons:result.comparisons?.map(({tag,baseline,previous,recommended,candidates})=>({tag,baseline:{...baseline,motif:undefined},previous:{...previous,motif:undefined},recommended:{...recommended,motif:undefined},candidates:candidates.map(c=>({...c,motif:undefined}))}))}, null, 2));
   assert.ok(!result.error, result.error);
   assert.deepEqual(result.failures, []);
   assert.ok(result.cases >= 165);
@@ -31,6 +31,7 @@ try {
   await page.evaluate(()=>caches.open('knotly-sentinel'));
   await page.goto(url + '/dist/');
   await page.getByTestId('cta-create').waitFor();
+  await page.screenshot({path:'.test/browser/home-en.png',fullPage:true});
   await page.getByTestId('cta-create').click();
   await page.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
   await page.getByTestId('generate').waitFor();
@@ -38,6 +39,12 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.getByTestId('candidate-recommended').waitFor();
   assert.equal(await page.locator('.mono-result').getAttribute('data-processing'),'worker');
+  await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');
+  await page.getByTestId('preview-source').click();await page.getByTestId('preview-woven').click();
+  await page.getByTestId('width-24').click();
+  await page.getByTestId('candidate-recommended').waitFor();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=width-24]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  await page.screenshot({path:'.test/browser/studio-en.png',fullPage:true});
   await page.getByTestId('edit-subject').click();
   const mask=page.getByTestId('mask-canvas');
   await mask.waitFor();
@@ -64,6 +71,7 @@ try {
   await page.waitForFunction(expected=>document.querySelector('[data-testid=coach-action]')?.textContent===expected,action);
   await page.goto(url+'/dist/#/learn/first-knot');
   await page.getByTestId('first-knot-next').waitFor();
+  await page.screenshot({path:'.test/browser/lesson-en.png',fullPage:true});
   for(let i=0;i<9;i++)await page.getByTestId('first-knot-next').click();
   await page.getByTestId('first-sampler').click();
   await page.waitForURL(/#\/project\//);
@@ -90,14 +98,15 @@ try {
   await page.getByTestId('candidate-recommended').waitFor();
   assert.equal(await page.locator('.mono-result').getAttribute('data-processing'),'worker');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.screenshot({path:'.test/browser/studio-fa-dark.png',fullPage:true});
   await page.context().setOffline(false);
   await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons.map(({woven,...c})=>c),null,2));
   const svg=m=>'<svg viewBox="0 0 '+m.w+' '+m.h+'" shape-rendering="crispEdges">'+m.cells.map((c,i)=>'<rect x="'+(i%m.w)+'" y="'+Math.floor(i/m.w)+'" width="1" height="1" fill="'+m.palette[c]+'"/>').join('')+'</svg>';
   const cases=result.comparisons.map(c=>{
     const name=c.tag.split(' ')[0];
-    return '<section><h2>'+c.tag+'</h2><div class="grid"><figure><img src="'+result.sources[name]+'"><figcaption>Source</figcaption></figure><figure>'+svg(c.baseline.motif)+'<figcaption>Original engine</figcaption></figure><figure>'+svg(c.recommended.motif)+'<figcaption>Recommended: '+c.recommended.id+'</figcaption></figure><figure><img src="'+c.woven+'"><figcaption>Woven simulation</figcaption></figure></div><details><summary>All candidate grids</summary><div class="grid">'+c.candidates.map(v=>'<figure>'+svg(v.motif)+'<figcaption>'+v.id+'</figcaption></figure>').join('')+'</div></details></section>';
+    return '<section><h2>'+c.tag+'</h2><div class="grid"><figure><img src="'+result.sources[name]+'"><figcaption>Source</figcaption></figure><figure>'+svg(c.baseline.motif)+'<figcaption>Original engine</figcaption></figure><figure>'+svg(c.previous.motif)+'<figcaption>Previous Mono</figcaption></figure><figure>'+svg(c.recommended.motif)+'<figcaption>Recommended: '+c.recommended.id+'</figcaption></figure><figure><img src="'+c.woven+'"><figcaption>Woven simulation</figcaption></figure></div><details><summary>All candidate grids</summary><div class="grid">'+c.candidates.map(v=>'<figure>'+svg(v.motif)+'<figcaption>'+v.id+'</figcaption></figure>').join('')+'</div></details></section>';
   });
-  await fs.writeFile('.test/browser/comparison.html','<!doctype html><meta charset="utf-8"><title>Mono pattern comparisons</title><style>body{font:16px system-ui;max-width:1100px;margin:auto;padding:20px;background:#f5f0e9;color:#29221b}section{border-bottom:1px solid #ccc;padding:16px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}figure{margin:0;display:grid;gap:8px}img,svg{width:100%;height:200px;object-fit:contain;background:#fff}figcaption{text-align:center}@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}img,svg{height:150px}}</style><h1>Same-image comparison</h1><p>Existing fixtures and a synthetic mask; not an independent holdout benchmark. Grid previews use square cells. Woven previews are simulations.</p>'+cases.join(''));
+  await fs.writeFile('.test/browser/comparison.html','<!doctype html><meta charset="utf-8"><title>Mono pattern comparisons</title><style>body{font:16px system-ui;max-width:1100px;margin:auto;padding:20px;background:#f5f0e9;color:#29221b}section{border-bottom:1px solid #ccc;padding:16px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}figure{margin:0;display:grid;gap:8px}img,svg{width:100%;height:200px;object-fit:contain;background:#fff}figcaption{text-align:center}@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}img,svg{height:150px}}</style><h1>Same-image comparison</h1><p>Existing fixtures and a synthetic mask; not an independent holdout benchmark. Previous Mono uses the same fixed objective before row optimization. Grid previews use square cells. Woven previews are simulations.</p>'+cases.join(''));
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
