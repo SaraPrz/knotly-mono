@@ -1,6 +1,7 @@
 // In-browser test matrix for the image pipeline + engine + renderer consistency.
 import * as ip from '../src/core/imageproc';
 import { generateCandidates } from '../src/core/candidates';
+import {profileSource,focusSubject} from '../src/core/source-profile';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION } from '../src/core/compose';
 import { buildPlan, validatePlan } from '../src/core/engine';
 import { measure } from '../src/core/calc';
@@ -27,7 +28,12 @@ async function run() {
   const dark = ip.convert(canvas, { ...base, bgColor: '#ffffff', threshold: 128, sampling: 'smooth', despeckle: 0 }).motif;
   const light = ip.convert(canvas, { ...base, bgColor: '#000000', threshold: 128, invert: true, sampling: 'smooth', despeckle: 0 }).motif;
   if (dark.cells[0] === dark.bg || light.cells[0] !== light.bg) out.failures.push('binary polarity ignored');
-  out.cases += 5;
+  const art=document.createElement('canvas');art.width=160;art.height=120;const ac=art.getContext('2d')!;ac.fillStyle='#000000';ac.fillRect(0,0,160,120);ac.fillStyle='#ffffff';ac.fillRect(62,40,36,40);ac.fillRect(56,31,5,10);ac.fillRect(99,31,5,10);
+  const profile=profileSource(art),focused=focusSubject(art);
+  if(!profile.twoTone||profile.bgColor!=='#000000'||!focused||focused.width>=art.width||focused.height>=art.height)out.failures.push('opaque two-tone profile or focus crop failed');
+  const transparent=document.createElement('canvas');transparent.width=120;transparent.height=120;const tc=transparent.getContext('2d')!;tc.fillStyle='#ffffff';tc.fillRect(40,40,40,40);
+  const tp=profileSource(transparent);if(!tp.twoTone||tp.bgColor!=='#111111')out.failures.push('transparent light icon needs contrasting background');
+  out.cases += 7;
   out.comparisons=[];
   out.sources={};
   const shape=document.createElement('canvas');shape.width=48;shape.height=48;

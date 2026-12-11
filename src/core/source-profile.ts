@@ -17,7 +17,9 @@ export function profileSource(src:HTMLCanvasElement){
  const uniform=bg&&border.filter(a=>labDist(a,bg)<.085).length/border.length>.9;
  const foreground=bg?points.filter(a=>labDist(a,bg)>.25):[];
  const fg=foreground.length?mean(foreground):null;
- const twoTone=!!(uniform&&fg&&foreground.length>points.length*.015&&points.filter(a=>Math.min(labDist(a,bg!),labDist(a,fg))<.12).length/points.length>.94);
+ const subjectMean=points.length?mean(points):null;
+ const flatTransparent=transparent>200&&points.length>30&&subjectMean!==null&&points.filter(a=>labDist(a,subjectMean)<.09).length/points.length>.96;
+ const twoTone=flatTransparent||!!(uniform&&fg&&foreground.length>points.length*.015&&points.filter(a=>Math.min(labDist(a,bg!),labDist(a,fg))<.12).length/points.length>.94);
  const hex=(v:number)=>v.toString(16).padStart(2,'0');
  // Use the nearest actual opaque border sample as padding, not the average of
  // foreground and background. This prevents a cream frame around black art.
@@ -30,5 +32,28 @@ export function profileSource(src:HTMLCanvasElement){
     if(e<best){best=e;bgColor='#'+hex(d[i])+hex(d[i+1])+hex(d[i+2]);}
    }
  }
+ if(flatTransparent&&subjectMean)bgColor=subjectMean[0]>.64?'#111111':'#f3ead8';
  return {twoTone,bgColor,transparent:transparent>100};
+}
+
+// Explicit, reversible crop of uniform background margins. Do not recolour
+// the image or delete small disconnected features; all foreground counts.
+export function focusSubject(src:HTMLCanvasElement):HTMLCanvasElement|null{
+ const p=profileSource(src);
+ if(!p.transparent&&(!p.twoTone||!p.bgColor))return null;
+ const {width:w,height:h}=src,d=src.getContext('2d')!.getImageData(0,0,w,h).data;
+ const bg=p.bgColor?rgbToOklab([parseInt(p.bgColor.slice(1,3),16),parseInt(p.bgColor.slice(3,5),16),parseInt(p.bgColor.slice(5,7),16)]):null;
+ let x0=w,y0=h,x1=-1,y1=-1;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=(y*w+x)*4;if(d[i+3]<128)continue;
+  if(!p.transparent&&bg&&labDist(rgbToOklab([d[i],d[i+1],d[i+2]]),bg)<.17)continue;
+  x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);
+ }
+ if(x1<x0||y1<y0)return null;
+ const pad=Math.max(2,Math.ceil(Math.max(x1-x0+1,y1-y0+1)*.07));
+ x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w-1,x1+pad);y1=Math.min(h-1,y1+pad);
+ const cw=x1-x0+1,ch=y1-y0+1;
+ if(cw*ch>w*h*.95)return null;
+ const c=document.createElement('canvas');c.width=cw;c.height=ch;c.getContext('2d')!.drawImage(src,x0,y0,cw,ch,0,0,cw,ch);
+ return c;
 }

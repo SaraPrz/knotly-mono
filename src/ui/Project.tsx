@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
+import {getKV,setKV} from '../core/storage';
 import { useStore, derive, go, newProject } from './store';
 import { Btn, Header, IconBtn, Seg, Slider, Stepper, Toggle, Sheet, Stat, Badge, BraceletPreview, CanvasView, ColorDot } from './components';
 import { Icon } from './icons';
@@ -25,6 +26,11 @@ function ProjectInner({ proj }: { proj: Project }) {
   const [calOpen, setCalOpen] = useState(false);
   const [rowsOpen, setRowsOpen] = useState(false);
   const [busy, setBusy] = useState('');
+  const [showDetails,setShowDetails]=useState(false);
+  const [prepared,setPrepared]=useState<string[]>([]);
+  const materialKey='prepare:'+proj.id+':'+JSON.stringify(meas.threads.map(th=>[plan.palette[th.color],th.role,th.count,th.lengthCm]));
+  useEffect(()=>{let active=true;setPrepared([]);getKV<string[]>(materialKey).then(v=>{if(active)setPrepared(v??[]);});return()=>{active=false;};},[materialKey]);
+  const tick=(id:string)=>{const next=prepared.includes(id)?prepared.filter(v=>v!==id):[...prepared,id];setPrepared(next);void setKV(materialKey,next);};
   const b = proj.bracelet;
   const setB = (patch: Partial<BraceletSettings>) => {
     if(proj.progress.knot>0||(proj.progress.action??0)>0||proj.progress.done){
@@ -105,12 +111,28 @@ function ProjectInner({ proj }: { proj: Project }) {
 
       <BraceletPreview grid={comp.grid} plan={plan} aspect={d.aspect} closure={b.closure} baseColor={plan.palette[plan.baseColor]} name={proj.name} />
 
-      <div className="cta-row">
-        <Btn kind="primary" icon="spool" block onClick={() => { if (proj.status === 'design') saveProject({ ...proj, status: 'weaving' }, { thumb: false }); go(`weave/${proj.id}`); }} data-testid="start-weaving">
+      <div className="studio-progress"><span className="complete"><i>✓</i>{lang==='fa'?'تصویر':'Image'}</span><span className="complete"><i>✓</i>{lang==='fa'?'طراحی':'Design'}</span><span className="current-step"><i>3</i>{lang==='fa'?'آماده‌سازی':'Prepare'}</span></div>
+      <section className="card studio-prepare">
+        <span className="studio-eyebrow">{lang==='fa'?'پیش از اولین گره':'BEFORE THE FIRST KNOT'}</span>
+        <h2>{lang==='fa'?'نخ‌هایت را آماده کن':'Gather your threads'}</h2>
+        <p className="muted small">{lang==='fa'?'طول‌ها تخمینی‌اند. نخ‌ها را با توجه به کشش و ضخامت واقعی کمی بلندتر ببرید.':'Lengths are estimates. Allow extra for your actual tension and thread thickness.'}</p>
+        <div className="mono-estimate"><span><b>{n(meas.widthCm,1)}</b> {t('cm')}</span><span><b>{n(meas.baseStrings)}</b> {t('baseStrings')}</span><span><b>{fmtMinutes(meas.minutesLow,lang)}–{fmtMinutes(meas.minutesHigh,lang)}</b></span></div>
+        <div className="studio-check-progress"><small>{n(prepared.length)} / {n(meas.threads.length+2)} {lang==='fa'?'آماده':'ready'}</small><div className="bar"><i style={{width:100*prepared.length/(meas.threads.length+2)+'%'}}/></div></div>
+        <div className="studio-checklist">{meas.threads.map((th,i)=><label key={i}><input type="checkbox" checked={prepared.includes('t'+i)} onChange={()=>tick('t'+i)} data-testid={'material-'+i}/><ColorDot hex={plan.palette[th.color]} letter={th.role==='base'?'|':letter(th.color)}/><span><b>{threadLabel(th)}</b><small dir="ltr">{n(th.count)} × {n(th.lengthCm)} {t('cm')}</small></span></label>)}
+          <label><input type="checkbox" checked={prepared.includes('tools')} onChange={()=>tick('tools')}/><Icon name="ruler"/><span>{lang==='fa'?'قیچی، متر و چسب یا تخته‌شاسی':'Scissors, ruler and tape or clipboard'}</span></label>
+          <label><input type="checkbox" checked={prepared.includes('setup')} onChange={()=>tick('setup')}/><Icon name="spool"/><span>{lang==='fa'?'نخ‌های پایه را به ترتیب ثابت کرده‌ام':'Base strings secured and arranged'}</span></label>
+        </div>
+        <Btn small kind="ghost" onClick={()=>go('learn/prep')}>{lang==='fa'?'چطور نخ‌ها را آماده کنم؟':'How to prepare the threads'}</Btn>
+              <div className="cta-row">
+        <Btn kind="primary" icon="spool" block onClick={async () => { if (proj.status === 'design') await saveProject({ ...proj, status: 'weaving' }, { thumb: false }); go(`weave/${proj.id}`); }} data-testid="start-weaving">
           {proj.progress.done ? t('reviewWeaving') : started ? t('continueWeaving', { p: pct }) : t('startWeaving')}
         </Btn>
         <Btn icon="pencil" onClick={() => go(`edit/${proj.id}`)}>{t('editPattern')}</Btn>
       </div>
+
+
+        <p className="muted small">{lang==='fa'?'چک‌لیست اختیاری است؛ اگر آماده‌ای، بافت را شروع کن.':'The checklist is optional; start when you are ready.'}</p>
+      </section>
 
       {d.issues.length === 0 ? (
         <div className="ok-line"><Icon name="check" size={18} /> {t('validated', { k: meas.knots, r: meas.rows })}</div>
@@ -122,6 +144,8 @@ function ProjectInner({ proj }: { proj: Project }) {
         <div className={`notice ${d.detail.level === 'too-detailed' ? 'warn' : ''}`}><Icon name="alert" /><div><b>{d.detail.level === 'too-detailed' ? t('tooDetailed') : t('busyDesign')}</b><p>{t('detailSuggest', { a: plan.cols + 4, b: plan.cols + 8 })}</p></div></div>
       )}
 
+      <Btn block data-testid="project-details" aria-expanded={showDetails} onClick={()=>setShowDetails(v=>!v)}>{lang==='fa'?'تنظیمات، نقشه و خروجی‌ها':'Settings, pattern & exports'}</Btn>
+      <div hidden={!showDetails}>
       <section className="stats">
         <Stat label={t('widthLabel')} value={`${n(meas.widthCm, 1)} ${t('cm')}`} hint={t('estimate')} />
         <Stat label={t('lengthLabel')} value={`${n(meas.lengthCm, 1)} ${t('cm')}`} hint={t('targetX', { x: n(target, 1) })} />
@@ -212,6 +236,7 @@ function ProjectInner({ proj }: { proj: Project }) {
         </div>
       </section>
 
+      </div>
       <Sheet open={menu} onClose={() => setMenu(false)} title={proj.name}>
         <div className="menu-list">
           <Btn block icon="copy" onClick={async () => { const c = newProject(proj.name + ' ' + t('copySuffix'), structuredClone(proj.motif), {}, proj.bracelet); const s = await saveProject(c); setMenu(false); go(`project/${s.id}`); }}>{t('duplicate')}</Btn>

@@ -5,7 +5,7 @@ import { Icon } from './icons';
 import * as ip from '../core/imageproc';
 import * as db from '../core/storage';
 import { SubjectEditor } from './SubjectEditor';
-import {profileSource} from '../core/source-profile';
+import {profileSource,focusSubject} from '../core/source-profile';
 import { measure, fmtMinutes } from '../core/calc';
 import { generateCandidates, type CandidateSet } from '../core/candidates';
 import { analyzeDetail } from '../core/gridops';
@@ -40,6 +40,8 @@ export function Create() {
   const [profile,setProfile]=useState<ReturnType<typeof profileSource>|null>(null);
   const [creating,setCreating]=useState(false);
   const [showAll,setShowAll]=useState(false);
+  const [focusApplied,setFocusApplied]=useState(false);
+  const focusPreview=useMemo(()=>src?focusSubject(src):null,[src]);
   const [sourceOriginal,setSourceOriginal]=useState<HTMLCanvasElement|null>(draft.current.sourceOriginal??null);
   const [editSubject,setEditSubject]=useState(false);
   const [subjectMask,setSubjectMask]=useState<HTMLCanvasElement|null>(draft.current.subjectMask??null);
@@ -102,7 +104,7 @@ export function Create() {
   }, [src,p,dims.w,dims.h,cellAspect,orientation]);
 
   const prepareSource=(c:HTMLCanvasElement)=>{
-    const profile=profileSource(c);setProfile(profile);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
+    const profile=profileSource(c);setProfile(profile);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
     setStrings(profile.twoTone?16:18);
     setP({...ip.defaultParams(24,16,cellAspect),colors:profile.twoTone?2:4,bgColor:profile.bgColor??'#f3ead8'});
   };
@@ -286,8 +288,10 @@ export function Create() {
           <button className="link" onClick={()=>setShowAll(v=>!v)}>{showAll?(lang==='fa'?'نمایش کمتر':'Fewer comparisons'):(lang==='fa'?'مقایسه با موتور قبلی':'Compare with original engine')}</button>
           {detail?.level!=='ok'&&<div className="studio-tip">{lang==='fa'?'اگر تصویر خوانا نیست، ابتدا سوژه را برش بده یا عرض را بیشتر کن. هیچ الگویی نمی‌تواند تمام جزئیات یک عکس را در چند نخ حفظ کند.':'If the design is hard to recognize, crop closer to the subject or increase the width. A narrow bracelet cannot preserve every photo detail.'}</div>}
         </>}
+        {focusPreview&&<Btn block data-testid="focus-subject" onClick={()=>{setSrc(focusPreview);setFrame(ip.defaultFrame());setFocusApplied(true);}}>{lang==='fa'?'تمرکز روی سوژه و حذف حاشیه':'Focus on subject'}</Btn>}
+        {focusApplied&&<p className="muted small">{lang==='fa'?'حاشیه تصویر کمتر شده است؛ عکس اصلی محفوظ است.':'Margins trimmed; original image is preserved.'}</p>}
         <Btn block data-testid="edit-subject" onClick={()=>setEditSubject(v=>!v)}>{lang==='fa'?'حذف پس‌زمینه یا اصلاح سوژه':'Clean up the subject'}</Btn>
-        {sourceOriginal&&src!==sourceOriginal&&<Btn small kind="ghost" onClick={()=>{setSrc(sourceOriginal);setSubjectMask(null);setFrame(ip.defaultFrame());}}>{lang==='fa'?'بازگشت به تصویر اصلی':'Restore original image'}</Btn>}
+        {sourceOriginal&&src!==sourceOriginal&&<Btn small kind="ghost" onClick={()=>{setSrc(sourceOriginal);setSubjectMask(null);setFocusApplied(false);setFrame(ip.defaultFrame());}}>{lang==='fa'?'بازگشت به تصویر اصلی':'Restore original image'}</Btn>}
         <Btn block data-testid="adjust-pattern" onClick={()=>setShowAdjust(v=>!v)} aria-expanded={showAdjust}>{lang==='fa'?'تنظیم تصویر و اندازه':'Adjust image & size'}</Btn>
       </section>
       {editSubject&&<SubjectEditor source={sourceOriginal??src} edited={subjectMask} onClose={()=>setEditSubject(false)} onApply={(c,mask)=>{setSubjectMask(mask);setSrc(c);setP(q=>({...q,bgMode:'none',frame:ip.defaultFrame()}));setEditSubject(false);}}/>}

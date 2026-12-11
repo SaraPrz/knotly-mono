@@ -59,6 +59,12 @@ try {
   await page.getByTestId('generate').click();
   await page.waitForURL(/#\/project\//);
   const projectId=page.url().split('/').pop();
+  await page.getByTestId('material-0').check();
+  await page.getByTestId('project-details').click();
+  await page.getByTestId('project-details').click();
+  await page.screenshot({path:'.test/browser/prepare-en.png',fullPage:true});
+  await page.reload();await page.getByTestId('material-0').waitFor();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=material-0]')?.checked===true);
   await page.goto(url+'/dist/#/weave/'+projectId);
   await page.getByTestId('coach-action').waitFor();
   const firstAction=await page.getByTestId('coach-action').textContent();
