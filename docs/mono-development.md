@@ -42,3 +42,6 @@ Preserve Atelier's existing routes, projects, editor, worker, offline namespace 
 
 ## Normal practice integration
 Separate moving-strand planner for Candy Stripe and Chevron. Each step shows physical left-to-right strand identity, working and target threads, the current half-hitch and resulting strand order. Existing Alpha project engine is unchanged. Normal practice progress is saved separately. The older informational lessons retain their IDs and link to the new practice, rather than suggesting an Alpha project as a Normal bracelet. Source guides: https://friendship-bracelets.net/tutorials/12 and https://www6.friendship-bracelets.net/tutorials/13. Physical weaving and diagram geometry still require independent confirmation.
+
+## Guided studio redesign
+Three actual stages: design, size, review. Advanced controls remain available and save happens from review. Size comes from the same composed plan as the saved project, including optional requested woven length. Confident margin cropping is reversible. No main merge.
