@@ -502,7 +502,8 @@ export function Create() {
                 <span className="width-option-art" dir="ltr"><MiniPattern motif={o.motif} aspect={cellAspect}/></span>
                 <b>{n(o.strings*cal.knotW,1)} {t('cm')}</b>
                 <span>{n(o.strings)} {t('baseStrings')}</span>
-                {o.recommended&&<em>{o.keepsHoles?(lang==='fa'?'جزئیات را نگه می‌دارد':'Keeps details'):(lang==='fa'?'بهترین در این اندازه':'Best at this size')}</em>}
+                {o.keepsHoles&&o.strings===widthCheck.allDetailsStrings&&<em>{lang==='fa'?'جزئیات را نگه می‌دارد':'Keeps details'}</em>}
+                {o.recommended&&!o.keepsHoles&&<em>{lang==='fa'?'بهترین در این اندازه':'Best at this size'}</em>}
                 {widthCheck.sourceHoles!==null&&widthCheck.sourceHoles>0&&<small data-testid={'width-holes-'+o.strings}>{n(Math.min(o.holes,widthCheck.sourceHoles??o.holes))} / {n(widthCheck.sourceHoles)} {lang==='fa'?'جزئیات':'details'}</small>}
               </button>)}
             </div>

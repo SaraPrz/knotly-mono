@@ -141,10 +141,10 @@ export function finishWidthCheck(options: WidthOption[], source: SourceHoles, ba
     allDetailsStrings = keeping[0]?.strings ?? null;
     const practical = options.filter((o) => o.strings <= practicalMax);
     const practicalKeep = practical.filter((o) => o.holes >= source.count).sort((a, b) => a.strings - b.strings);
-    // Prefer the narrowest width that keeps every feature. If that would be an
-    // excessively wide cuff, recommend the best practical width and state
-    // separately which wider width keeps everything.
-    recommendedStrings = (practicalKeep[0] ?? practical.slice().sort((a, b) => b.holes - a.holes || a.strings - b.strings)[0])?.strings ?? null;
+    // Only recommend a width that keeps every feature. If no practical width
+    // does, recommend nothing and let the note name the wider width that does;
+    // never crown a width that visibly loses a source detail.
+    recommendedStrings = practicalKeep[0]?.strings ?? null;
   }
   return {
     options: options.map((o) => ({ ...o, keepsHoles: source.detected ? o.holes >= source.count : false, recommended: o.strings === recommendedStrings })),
