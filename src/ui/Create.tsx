@@ -312,26 +312,36 @@ export function Create() {
       ? 'این تصویر جزئیات ریز (مثل چشم) ندارد که از دست برود؛ عرض را بر اساس شکل کلی انتخاب کن.'
       : 'This picture has no small details (such as eyes) to lose. Choose the width by the overall shape.';
     const rec = widthCheck.recommendedStrings;
+    const all = widthCheck.allDetailsStrings;
     const recCm = rec ? n(rec * cal.knotW, 1) : '';
+    const allCm = all ? n(all * cal.knotW, 1) : '';
+    const recOption = widthCheck.options.find((o) => o.strings === rec);
     if (current && current.keepsHoles) {
       const curCm = n(current.strings * cal.knotW, 1);
       const narrower = widthCheck.options.filter((o) => o.strings < current.strings).sort((a, b) => a.strings - b.strings)[0];
+      const narrowText = all && all !== current.strings
+        ? fa ? ` باریک‌ترین عرضی که همه را نگه می‌دارد ${allCm} سانتی‌متر است.` : ` The narrowest width that keeps all is ${allCm} cm.`
+        : '';
       const extra = narrower && narrower.holes < total
         ? fa ? ` در ${n(narrower.strings * cal.knotW, 1)} سانتی‌متر فقط ${n(narrower.holes)} از ${n(total)} باقی می‌ماند.` : ` At ${n(narrower.strings * cal.knotW, 1)} cm only ${n(narrower.holes)} of ${n(total)} remain.`
         : '';
-      if (rec && rec !== current.strings) return fa
-        ? `${curCm} سانتی‌متر هر ${n(total)} جزئیات ریز را نگه می‌دارد؛ باریک‌ترین عرضی که این کار را می‌کند ${recCm} سانتی‌متر است.${extra}`
-        : `Your ${curCm} cm width keeps all ${n(total)} ${total === 1 ? 'detail' : 'details'}. ${recCm} cm is the narrowest width that does.${extra}`;
       return fa
-        ? `${curCm} سانتی‌متر هر ${n(total)} جزئیات ریز را نگه می‌دارد.${extra}`
-        : `Your ${curCm} cm width keeps all ${n(total)} ${total === 1 ? 'detail' : 'details'}.${extra}`;
+        ? `${curCm} سانتی‌متر هر ${n(total)} جزئیات ریز را نگه می‌دارد.${narrowText}${extra}`
+        : `Your ${curCm} cm width keeps all ${n(total)} ${total === 1 ? 'detail' : 'details'}.${narrowText}${extra}`;
     }
     if (current) {
       const curCm = n(current.strings * cal.knotW, 1);
-      const recText = rec ? (fa ? ` ${recCm} سانتی‌متر آن را نگه می‌دارد.` : ` ${recCm} cm keeps ${total === 1 ? 'it' : 'them'}.`) : '';
+      const practical = rec && rec !== current.strings && recOption && rec !== all
+        ? fa ? ` بهترین عرض کاربردی ${recCm} سانتی‌متر است (${n(recOption.holes)} از ${n(total)}).` : ` The best practical width is ${recCm} cm (${n(recOption.holes)} of ${n(total)}).`
+        : '';
+      const allText = all
+        ? rec === all
+          ? fa ? ` ${allCm} سانتی‌متر همه را نگه می‌دارد.` : ` ${allCm} cm keeps ${total === 1 ? 'it' : 'them'}.`
+          : fa ? ` همه جزئیات ${allCm} سانتی‌متر لازم دارند.` : ` All details need ${allCm} cm.`
+        : fa ? ' هیچ عرض آزمایش‌شده‌ای همه را نگه نمی‌دارد.' : ' No tested width keeps every detail.';
       return fa
-        ? `در ${curCm} سانتی‌متر، ${n(current.holes)} از ${n(total)} جزئیات ریز باقی می‌ماند.${recText}`
-        : `At ${curCm} cm the pattern keeps ${n(current.holes)} of ${n(total)} small details.${recText}`;
+        ? `در ${curCm} سانتی‌متر، ${n(current.holes)} از ${n(total)} جزئیات ریز باقی می‌ماند.${practical}${allText}`
+        : `At ${curCm} cm the pattern keeps ${n(current.holes)} of ${n(total)} small details.${practical}${allText}`;
     }
     return fa ? `پیشنهاد: ${recCm} سانتی‌متر.` : `Recommended: ${recCm} cm.`;
   }, [widthCheck, strings, lang, n, cal.knotW]);
@@ -492,7 +502,7 @@ export function Create() {
                 <span className="width-option-art" dir="ltr"><MiniPattern motif={o.motif} aspect={cellAspect}/></span>
                 <b>{n(o.strings*cal.knotW,1)} {t('cm')}</b>
                 <span>{n(o.strings)} {t('baseStrings')}</span>
-                {o.recommended&&<em>{o.keepsHoles?(lang==='fa'?'جزئیات را نگه می‌دارد':'Keeps details'):(lang==='fa'?'بهترین گزینه':'Best available')}</em>}
+                {o.recommended&&<em>{o.keepsHoles?(lang==='fa'?'جزئیات را نگه می‌دارد':'Keeps details'):(lang==='fa'?'بهترین در این اندازه':'Best at this size')}</em>}
                 {widthCheck.sourceHoles!==null&&widthCheck.sourceHoles>0&&<small data-testid={'width-holes-'+o.strings}>{n(Math.min(o.holes,widthCheck.sourceHoles??o.holes))} / {n(widthCheck.sourceHoles)} {lang==='fa'?'جزئیات':'details'}</small>}
               </button>)}
             </div>

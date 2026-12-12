@@ -27,6 +27,7 @@ export interface WidthCheck {
   options: WidthOption[];
   sourceHoles: number | null;
   recommendedStrings: number | null;
+  allDetailsStrings: number | null;
   basedOn: 'photo' | 'edited';
 }
 
@@ -131,17 +132,25 @@ export function countFeatureMatches(m: Motif, features: FeatureProbe[]): number 
   return kept;
 }
 
-export function finishWidthCheck(options: WidthOption[], source: SourceHoles, basedOn: 'photo' | 'edited'): WidthCheck {  let recommendedStrings: number | null = null;
+export function finishWidthCheck(options: WidthOption[], source: SourceHoles, basedOn: 'photo' | 'edited'): WidthCheck {
+  const practicalMax = 16; // 4.8 cm at the standard knot width
+  let recommendedStrings: number | null = null;
+  let allDetailsStrings: number | null = null;
   if (source.detected && source.count > 0) {
     const keeping = options.filter((o) => o.holes >= source.count).sort((a, b) => a.strings - b.strings);
-    // If no allowed width keeps every enclosed detail, recommend the option
-    // that keeps the most, but the option itself must not claim "keeps details".
-    recommendedStrings = (keeping[0] ?? options.slice().sort((a, b) => b.holes - a.holes || a.strings - b.strings)[0])?.strings ?? null;
+    allDetailsStrings = keeping[0]?.strings ?? null;
+    const practical = options.filter((o) => o.strings <= practicalMax);
+    const practicalKeep = practical.filter((o) => o.holes >= source.count).sort((a, b) => a.strings - b.strings);
+    // Prefer the narrowest width that keeps every feature. If that would be an
+    // excessively wide cuff, recommend the best practical width and state
+    // separately which wider width keeps everything.
+    recommendedStrings = (practicalKeep[0] ?? practical.slice().sort((a, b) => b.holes - a.holes || a.strings - b.strings)[0])?.strings ?? null;
   }
   return {
     options: options.map((o) => ({ ...o, keepsHoles: source.detected ? o.holes >= source.count : false, recommended: o.strings === recommendedStrings })),
     sourceHoles: source.detected ? source.count : null,
     recommendedStrings,
+    allDetailsStrings,
     basedOn,
   };
 }
