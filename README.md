@@ -23,6 +23,7 @@ npm test          # engine tests (node:test), validates >10,000 knots across mod
 npm run typecheck # strict type check of src/core and the full app
 npm run build     # -> dist/ (bundle, index.html, versioned sw.js precache)
 npm run serve
+npm run benchmark # -> .test/bench/results.json + comparison.html (needs .browser-tools Playwright)
 ```
 
 Requires Node 18+. Bumping `version` in `package.json` changes the service-worker cache name; installed apps show an "update ready" bar.
@@ -35,6 +36,12 @@ src/core/        framework-free TypeScript (reusable in an Android/Capacitor she
   imageproc.ts   framing (crop/rotate/zoom/pan), brightness/contrast/saturation, border-flood
                  background removal, unsharp mask, k-means++ in OKLab, saliency-weighted
                  per-knot sampling, threshold mode, despeckle, outline, thread-colour snapping
+  source-profile.ts bounded source inspection: transparency, dominant contrast background,
+                 foreground colour-count estimate (ignores anti-aliased edge blends)
+  topology.ts    source-supported holes, interior marks and thin protrusions; feature-locked
+                 candidate grids with enclosure checks
+  detail-check.ts four-width detail comparison and recommendation; feature/silhouette metrics
+  candidates.ts  candidate generation, topology/feature ranking and fallbacks to the old engine
   compose.ts     motif (art space) -> full weaving grid (orientation, centred / repeating, length)
   engine.ts      deterministic Flat Alpha engine + independent validator
   calc.ts        dimensions, thread lengths, difficulty, time, sample calibration
@@ -62,7 +69,7 @@ src/learn/       learning centre lessons + SVG/animated diagrams
 
 ## What is verified vs. not
 
-Verified automatically: engine rules on 60 random grids × 8 modes and all built-in patterns; image pipeline on 5 images (JPEG, transparent PNG, WebP, text PNG, high-detail PNG) × 2 orientations × 4 widths × 4 colour counts (160 cases); renderer pixels match the pattern colour of every knot; back view mirrors; project save/restore of weaving progress; editor; PDF/PNG/JSON export and JSON import; Persian RTL layout with LTR grids/diagrams; offline reload + offline image conversion after service-worker install; dark theme.
+Verified automatically: engine rules on 60 random grids × 8 modes and all built-in patterns; image pipeline on 5 images (JPEG, transparent PNG, WebP, text PNG, high-detail PNG) × 2 orientations × 4 widths × 4 colour counts (160 cases); the same conversion benchmark in `docs/conversion-benchmark.md` with committed synthetic fixtures and before/after PNGs; renderer pixels match the pattern colour of every knot; project save/restore of weaving progress; editor; PDF/PNG/JSON export and JSON import; Persian RTL layout with LTR grids/diagrams; offline reload + offline image conversion after service-worker install; dark theme; draft reload; width detail comparisons; Knot school and First Alpha routes.
 
 **Not physically tested:** no bracelet has been woven from these instructions. Knot sizes (0.30 × 0.25 cm for 6-strand floss), thread consumption (≈0.9 cm per knot) and times are estimates — calibrate after a sample. Mechanics follow BraceletBook's alpha and straight-edges tutorials; the colour-switch method shown is the carry-inside ("clean back") variant, not the "Flat Alpha 2.0" sandwich switch. Voice instructions depend on the device having a Persian/English TTS voice. Installation was checked via manifest + service worker in desktop Chrome, not on a physical Android phone.
 

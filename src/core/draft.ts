@@ -114,14 +114,14 @@ let latestRevision = 0;
 export function nextSaveRevision(): number {
   return ++latestRevision;
 }
-let writeQueue: Promise<void> = Promise.resolve();
-function enqueueWrite(fn: () => Promise<void>): Promise<void> {
+let writeQueue: Promise<unknown> = Promise.resolve();
+function enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
   const task = writeQueue.catch(() => {}).then(fn);
   writeQueue = task;
   return task;
 }
-export function saveDraft(input: SaveDraftInput, revision: number): Promise<void> {
-  if (!input.src) return Promise.resolve();
+export function saveDraft(input: SaveDraftInput, revision: number): Promise<boolean> {
+  if (!input.src) return Promise.resolve(true);
   if (revision > latestRevision) latestRevision = revision;
   const encode = (c: HTMLCanvasElement | null) => {
     if (!c) return null;
@@ -140,17 +140,17 @@ export function saveDraft(input: SaveDraftInput, revision: number): Promise<void
     sourceOriginal: encode(input.sourceOriginal),
     subjectMask: encode(input.subjectMask),
   };
-  if (revision < latestRevision) return Promise.resolve();
+  if (revision < latestRevision) return Promise.resolve(true);
   return enqueueWrite(async () => {
     // Re-check after waiting for other writes and encoding.
-    if (revision < latestRevision) return;
-    await db.setKV(KEY, data);
+    if (revision < latestRevision) return true;
+    return db.setKV(KEY, data);
   });
 }
 
 export function clearDraft(): Promise<void> {
   latestRevision++;
-  return enqueueWrite(() => db.deleteKV(KEY));
+  return enqueueWrite(async () => { await db.deleteKV(KEY); });
 }
 
 function validMotif(m: Motif): boolean {

@@ -73,11 +73,36 @@ export async function loadImage(blob: Blob, maxDim = 1400): Promise<HTMLCanvasEl
 }
 
 /** Draw the source into a box of outW x outH using the frame transform ("cover" fit at zoom 1). */
+const opaquePadCache = new WeakMap<HTMLCanvasElement, string | null>();
+/** Padding colour for an opaque source. Transparent sources keep transparent
+ * padding; opaque sources must not gain fake transparency from letterboxing,
+ * otherwise the converter misreads them as transparent artwork and collapses
+ * their palette. */
+function opaquePad(src: HTMLCanvasElement): string | null {
+  if (opaquePadCache.has(src)) return opaquePadCache.get(src)!;
+  const c = makeCanvas(); c.width = 24; c.height = 24;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
+  x.drawImage(src, 0, 0, 24, 24);
+  const d = x.getImageData(0, 0, 24, 24).data;
+  const border: [number, number, number][] = [];
+  for (let y = 0; y < 24; y++) for (let X = 0; X < 24; X++) {
+    if (X && y && X !== 23 && y !== 23) continue;
+    const i = (y * 24 + X) * 4;
+    if (d[i + 3] < 128) { opaquePadCache.set(src, null); return null; }
+    border.push([d[i], d[i + 1], d[i + 2]]);
+  }
+  const med = [0, 1, 2].map((ch) => border.map((v) => v[ch]).sort((a, b) => a - b)[Math.floor(border.length / 2)]);
+  const hex = '#' + med.map((v) => v.toString(16).padStart(2, '0')).join('');
+  opaquePadCache.set(src, hex);
+  return hex;
+}
 export function drawFramed(src: HTMLCanvasElement, frame: Frame, outW: number, outH: number, aspectFix = 1): HTMLCanvasElement {
   const c = makeCanvas();
   c.width = outW;
   c.height = outH;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  const pad = opaquePad(src);
+  if (pad) { ctx.fillStyle = pad; ctx.fillRect(0, 0, outW, outH); }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   const rad = (frame.rotate * Math.PI) / 180;

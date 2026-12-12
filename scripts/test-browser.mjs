@@ -88,9 +88,7 @@ try {
   await page.screenshot({path:'.test/browser/journey-size-en.png',fullPage:true});await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.setViewportSize({width:390,height:844});
   await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();assert.equal(await page.getByTestId('review-tryon').count(),0);assert.equal(await page.getByTestId('wrist-canvas').count(),0);
   await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');await page.getByTestId('preview-source').click();await page.getByTestId('preview-woven').click();await checkViewport(page);
-  const backRadio=page.getByTestId('review-view').getByRole('radio',{name:'Back'});await backRadio.click();assert.equal(await backRadio.getAttribute('aria-checked'),'true');
-  await page.screenshot({path:'.test/browser/review-back-en.png',fullPage:true});
-  await page.getByTestId('review-view').getByRole('radio',{name:'Front'}).click();
+  assert.equal(await page.getByTestId('review-view').count(),0,'a mirrored front must not be offered as a back view');
   await page.screenshot({path:'.test/browser/journey-review-en.png',fullPage:true});
   await page.getByTestId('generate').click();
   await page.waitForURL(/#\/project\//);
@@ -147,11 +145,13 @@ try {
   await page.getByTestId('width-detail-check').waitFor();
   await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:120000});
   const holes8=await page.getByTestId('width-holes-8').textContent(),holes12=await page.getByTestId('width-holes-12').textContent();
-  assert.ok(holes8.includes('0 / 2'),'narrow width should lose both eyes: '+holes8);
-  assert.ok(holes12.includes('2 / 2'),'3.6 cm should keep both eyes: '+holes12);
-  assert.equal(await page.getByTestId('width-check-12').locator('em').count(),1);
+  const kept=s=>Number((s||'').match(/(\d+)\s*\/\s*(\d+)/)?.[1]??-1);
+  assert.ok(kept(holes8)>=0&&kept(holes12)>kept(holes8),'width detail should improve with more knots: '+holes8+' -> '+holes12);
+  const recommended=await page.locator('.width-option').filter({has:page.locator('em')}).getAttribute('data-testid');
+  assert.ok(/^width-check-\d+$/.test(recommended||''),'a width should be recommended: '+recommended);
+  assert.ok(Number((recommended||'').replace('width-check-',''))>=12,'recommendation should not be narrower than 12: '+recommended);
   await page.getByTestId('width-check-8').click();
-  await page.waitForFunction(()=>document.querySelector('[data-testid=width-detail-note]')?.textContent?.includes('0 of 2'));
+  await page.waitForFunction(()=>/\d+ of \d+/.test(document.querySelector('[data-testid=width-detail-note]')?.textContent??''));
   await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-en.png',fullPage:true});
   await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-320.png',fullPage:true});
   await page.setViewportSize({width:430,height:900});await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-430.png',fullPage:true});
@@ -175,6 +175,16 @@ try {
   assert.deepEqual(charRestoredPixel,charEditedPixel);
   await page.getByTestId('draft-apply').click();
   await page.screenshot({path:'.test/browser/draft-restored-en.png',fullPage:true});
+  // Draft persistence failure must be visible, then recover on the next save.
+  await page.getByTestId('stage-1').click();
+  await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:30000});
+  await page.evaluate(()=>{window.__origPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(){throw new DOMException('quota','QuotaExceededError');};});
+  await page.getByTestId('width-check-8').click();
+  await page.getByTestId('draft-save-error').waitFor({timeout:15000});
+  await page.evaluate(()=>{IDBObjectStore.prototype.put=window.__origPut;});
+  await page.getByTestId('width-check-12').click();
+  await page.waitForFunction(()=>!document.querySelector('[data-testid=draft-save-error]'),{}, {timeout:15000});
+  await page.getByTestId('stage-0').click();
   page.once('dialog',d=>d.accept());
   await page.locator('.topbar').getByRole('button',{name:'Back',exact:true}).click();
   await page.getByTestId('file-input').waitFor({state:'attached'});
@@ -182,6 +192,16 @@ try {
   await page.getByTestId('lesson-next').waitFor();
   await page.getByTestId('lesson-next').click();
   assert.ok(await page.getByTestId('lesson-next').isVisible());
+  await page.goto(url+'/dist/#/learn/knot-school');
+  await page.getByTestId('knot-school-next').waitFor();
+  for(let i=0;i<7;i++)await page.getByTestId('knot-school-next').click();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=knot-school-action]')?.textContent?.includes('full knot'));
+  assert.equal(await page.locator('.knot-school .check-line').count(),3);
+  await checkViewport(page);await page.screenshot({path:'.test/browser/knot-school-en.png',fullPage:true});
+  await page.goto(url+'/dist/#/learn/first-alpha-row');await page.getByTestId('alpha-first-row-next').waitFor();
+  for(let i=0;i<5;i++)await page.getByTestId('alpha-first-row-next').click();
+  await page.getByTestId('alpha-first-sampler').waitFor();
+  await checkViewport(page);await page.screenshot({path:'.test/browser/first-alpha-en.png',fullPage:true});
   await page.goto(url+'/dist/#/settings');
   await page.getByRole('radio',{name:'فارسی'}).click();
   await page.locator('.seg').nth(1).getByRole('radio').nth(1).click();
@@ -211,7 +231,7 @@ try {
     const name=c.tag.split(' ')[0];
     return '<section><h2>'+c.tag+'</h2><div class="grid"><figure><img src="'+result.sources[name]+'"><figcaption>Source</figcaption></figure><figure>'+svg(c.baseline.motif)+'<figcaption>Original engine</figcaption></figure><figure>'+svg(c.previous.motif)+'<figcaption>Previous Mono</figcaption></figure><figure>'+svg(c.recommended.motif)+'<figcaption>Recommended: '+c.recommended.id+'</figcaption></figure><figure><img src="'+c.woven+'"><figcaption>Woven simulation</figcaption></figure></div><details><summary>All candidate grids</summary><div class="grid">'+c.candidates.map(v=>'<figure>'+svg(v.motif)+'<figcaption>'+v.id+'</figcaption></figure>').join('')+'</div></details></section>';
   });
-  await fs.writeFile('.test/browser/comparison.html','<!doctype html><meta charset="utf-8"><title>Mono pattern comparisons</title><style>body{font:16px system-ui;max-width:1100px;margin:auto;padding:20px;background:#f5f0e9;color:#29221b}section{border-bottom:1px solid #ccc;padding:16px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}figure{margin:0;display:grid;gap:8px}img,svg{width:100%;height:200px;object-fit:contain;background:#fff}figcaption{text-align:center}@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}img,svg{height:150px}}</style><h1>Same-image comparison</h1><p>Existing fixtures and a synthetic mask; not an independent holdout benchmark. Previous Mono uses the same fixed objective before row optimization. Grid previews use square cells. Woven previews are simulations.</p>'+cases.join(''));
+  await fs.writeFile('.test/browser/comparison.html','<!doctype html><meta charset="utf-8"><title>Mono pattern comparisons</title><style>body{font:16px system-ui;max-width:1100px;margin:auto;padding:20px;background:#f5f0e9;color:#29221b}section{border-bottom:1px solid #ccc;padding:16px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}figure{margin:0;display:grid;gap:8px}img,svg{width:100%;height:200px;object-fit:contain;background:#fff}figcaption{text-align:center}@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}img,svg{height:150px}}</style><h1>Same-image comparison</h1><p>Existing fixtures and a synthetic mask; not an independent holdout benchmark. Previous Mono uses the same fixed objective before row optimization. The current recommendation may intentionally trade some of that objective for source-feature recall; the comparison JSON records the old-objective delta. Grid previews use square cells. Woven previews are simulations.</p>'+cases.join(''));
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

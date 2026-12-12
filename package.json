@@ -7,6 +7,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "esbuild tests/engine.test.ts --bundle --platform=node --format=esm --outfile=.test/engine.test.mjs --log-level=warning && node --test .test/engine.test.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.app.json",
     "serve": "node scripts/serve.mjs dist 5173"
   },

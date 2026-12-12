@@ -71,6 +71,38 @@ Size now converts the same picture at 8, 12, 16 and 24 base strings and shows th
 
 Downscaling an edited pattern now uses area-majority resampling and re-locks small enclosed source components into one representative target cell (bounded to 6% of target cells), so manually corrected eyes and highlights are not silently dropped when the bracelet is made narrower. Upscaling remains deliberately blocky. The physical limit remains: at very low widths two separate features can map to the same knot.
 
-Review adds a front/back toggle for the woven simulation. The back is the existing renderer's mirror view; it is not a new physical claim. Sizing calculations, the flat preview and the removal of the wrist model are unchanged.
+Review briefly added a front/back toggle in this milestone; it was removed in the next milestone because a mirrored front is not a physically accurate back representation. Sizing calculations, the flat preview and the removal of the wrist model are unchanged.
 
 Evidence for this milestone: 14 Node tests, 180 Chromium matrix cases with no failures, targeted drafts on the character fixture and IndexedDB round-trip, plus screenshots `width-detail-en/320/430`, `draft-restored-en`, `review-back-en` and `character-design-en`. Physical weaving validation and subjective visual approval remain outstanding; software tests do not establish either.
+
+## Conversion, education and UX milestone
+### Conversion engine
+Two root causes were fixed before adding a new candidate family:
+
+- `drawFramed` letterboxed opaque sources with transparent padding. The converter then treated any non-matching aspect as transparent art and learned one foreground cluster from all opaque pixels, collapsing pale masks and dark cloaks into grey. Opaque sources now receive padding in their own border colour; transparent sources keep transparent padding.
+- `profileSource` treated opaque border samples inside a transparent PNG as a background. A pale transparent character on an opaque dark cloak was classified as two-tone with a cream background, making the mask almost invisible. Transparency is now treated as the background, the number of foreground colours comes from bounded colour clusters (anti-aliased edges are ignored), and the default background contrasts with the dominant subject colour.
+
+A new `src/core/topology.ts` candidate family detects source-supported enclosed holes, small interior marks and thin protrusions at supersampled resolution, locks representative knots, and refuses hole locks that would not be enclosed in the finished grid. Ranking adds source-feature recall and silhouette overlap. The feature-first ranking is limited to two-colour flat art for opaque sources and explicit-background art up to four colours; complex multi-colour illustrations keep the conservative ranking with a silhouette guard. The topology candidate remains selectable rather than forced.
+
+`docs/conversion-benchmark.md` compares the previous commit (`fa5844a`) and the current branch on the same synthetic fixtures, widths and fixed colour budgets. It includes before/after PNGs and the losing cases. Summary: character eyes and horns at 3.6 cm improve from 0/2 source details to 2 with two eye holes; transparent characters no longer disappear against cream; silhouettes at 1.5 cm improve; but dark-character silhouette IoU, small-eye silhouette IoU and the 1.5 cm ring logo are worse in some measures. Complex mushroom illustrations remain limited. The fixtures are synthetic, not an independent holdout, and no perceptual or physical claim is made.
+
+The Size stage now compares detail-safe patterns and reports a stable source detail total: enclosed holes plus interior marks, excluding edge decorations. It states, for example, “At 2.4 cm the pattern keeps 0 of 2 small details. 3.6 cm keeps them.” It does not invent a narrower width when the source geometry cannot support it.
+
+### Weaving education
+- The Academy now separates **Normal**, **Alpha**, **Advanced Alpha** (Flat Alpha switches + straight edges separately) and **Finishing**. A new “Choose your technique” lesson explains that Normal strands move, Alpha base strings do not, Flat Alpha is only a switch method, and straight edges are edge knots.
+- Added a **Knot school** route that practises F, B, FB and BF with two real threads, one physical motion per step, first/second half-hitch state, explicit over/under/through/pull text, a self-check list, and saved progress.
+- Added a **First Alpha row** route: five base strings, two working colours, row direction, straight-edge turn, and a button that creates a real five-base-string practice project for the existing coach.
+- The coach now shows the next physical action, the two half-hitches of the current knot, the existing saved action/hitch phase, and a front/behind/pull legend. It still never advances progress because an animation finished.
+- Flat Alpha steps were cross-checked against BraceletBook's “How To Make Color Switches In An Alpha” tutorial (old thread across the first half, ordinary switch at the first/last base string, straight edges separate). Chevron centre join/double knots were cross-checked against Friendship-Bracelets.net tutorial 13. Knotly's diagrams and wording are original. No physical sample has been woven or validated.
+
+### UX and corrections
+- Transparent source previews use a checkerboard (light/dark aware) so pale artwork is visible.
+- Draft save failures are surfaced with a visible, recoverable message instead of silently falling back to memory.
+- The mirrored “Back” woven view was removed. A mirrored front is not a physically accurate back; the Review screen states that only the front woven view is shown.
+- Width presets, the four detail previews, the recommendation and the current-width explanation were checked at 320, 390 and 430 px, in English, Persian RTL and dark mode.
+- New browser assertions cover the Knot school, First Alpha route, detail width comparisons, draft failure/recovery and the absence of a back view.
+
+### Validation and remaining limits
+Node tests: 14. Chromium: 183 checks (the conversion matrix plus the new UI routes), all passing locally and in CI. `npm run benchmark` writes `.test/bench/results.json` and `comparison.html`; it is a manual/local step in this milestone because the available GitHub token cannot modify workflow files. CI still runs the browser matrix and uploads its existing comparison artifacts.
+
+Still outstanding: physical weaving of every knot and technique, real Android device testing, an independent real-art holdout, perceptual review of complex multi-colour illustrations, and a full security audit. No wrist simulator has been reintroduced.

@@ -108,11 +108,13 @@ export async function getKV<T>(key: string): Promise<T | undefined> {
     return mem.kv.get(key);
   }
 }
-export async function setKV<T>(key: string, v: T): Promise<void> {
+export async function setKV<T>(key: string, v: T): Promise<boolean> {
   try {
     await tx('kv', 'readwrite', (s) => s.put(v as any, key));
+    return true;
   } catch {
     mem.kv.set(key, v);
+    return false;
   }
 }
 export async function deleteKV(key: string): Promise<void> {

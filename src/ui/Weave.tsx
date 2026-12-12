@@ -3,7 +3,7 @@ import { useStore, derive, go } from './store';
 import { Btn, IconBtn, Seg, CanvasView, ColorDot } from './components';
 import { Icon } from './icons';
 import { KnotAnim } from './KnotAnim';
-import { stepsForKnot, colorLabel, letter, knotName } from '../core/instructions';
+import { stepsForKnot, colorLabel, letter, knotName, type Step } from '../core/instructions';
 import { renderBracelet } from '../core/render';
 import type { Project } from '../core/types';
 
@@ -114,6 +114,8 @@ function WeaveInner({ proj }: { proj: Project }) {
   const nextRow = () => goKnot(plan.rowStart[Math.min(plan.rows - 1, k.row)] ?? total - 1);
   const prevRow = () => goKnot(plan.rowStart[Math.max(0, k.row - 2)]);
   const pct = Math.round(((done ? total : ki) / total) * 100);
+  const nextStep = steps[si + 1];
+  const nextText = nextStep ? stepSummary(nextStep, lang, n) : ki < total - 1 ? (lang==='fa'?'گره بعدی':'the next knot') : (lang==='fa'?'پایان دستبند':'the end of the bracelet');
 
   // keyboard (for tablets with keyboards / pedals)
   useEffect(() => {
@@ -202,6 +204,7 @@ function WeaveInner({ proj }: { proj: Project }) {
         ])[hitchPhase]:step.text}</p>
         {step.kind==='hitch'&&!fast&&<small className="muted">{lang==='fa'?'حرکت '+n(hitchPhase+1)+' از ۳ در این نیم‌گره':'Motion '+(hitchPhase+1)+' of 3 in this half-hitch'}</small>}
         <div className="coach-hitches" aria-label={lang==='fa'?'دو نیم‌گره':'Two half-hitches'}>{(k.type==='F'?['f','f']:k.type==='B'?['b','b']:k.type==='FB'?['f','b']:['b','f']).map((h,i)=><div key={i} className={completedHitches>i?'done':step.kind==='hitch'&&activeHitch===i?'active':''}><b>{completedHitches>i?'✓':n(i+1)}</b><span>{h==='f'?(lang==='fa'?'۴ معمولی':'Forward 4'):(lang==='fa'?'۴ برعکس':'Mirrored 4')}</span></div>)}</div>
+        <small className="coach-next" data-testid="coach-next">{lang==='fa'?'بعدی: ':'Next: '}{nextText}</small>
         <div className="coach-result"><span className="coach-knot-bead" style={{background:color}}/><div><b>{lang==='fa'?'بعد از گره کامل':'After the full knot'}</b><span>{lang==='fa'?'یک گره به رنگ '+cl(k.color)+' روی نخ پایه '+n(k.col)+'؛ نخ گره‌زن در سمت '+(k.gapAfter===k.col?'راست':'چپ')+' آن می‌ماند.':'One '+cl(k.color)+' knot on base '+k.col+'; working thread ends on its '+(k.gapAfter===k.col?'right':'left')+'.'}</span></div></div>
       </section>
       {step.kind==='hitch'||step.kind==='tuck'?<div className="anim-wrap coach-animation">
@@ -223,6 +226,7 @@ function WeaveInner({ proj }: { proj: Project }) {
           contrastNote={lang==='fa'?'رنگ نخ پایه فقط در شکل تغییر کرده':'Base colour changed in diagram only'}
           onDone={() => {setPlaying(false);setPhase(1);}}
         />
+        <div className="anim-legend muted small"><span><i />{lang==='fa'?'روی نخ':'in front'}</span><span><i className="lg-back" />{lang==='fa'?'پشت نخ':'behind base'}</span><span>→ {t('pull')}</span></div>
         <div className="anim-ctl">
           {step.kind==='hitch'&&<div className="coach-phase-buttons" role="group" aria-label={lang==='fa'?'حرکت نیم‌گره':'Half-hitch phases'}>{[.35,.719,1].map((p,i)=><button key={p} className={'chip '+(phase===p&&!playing?'on':'')} aria-pressed={phase===p&&!playing} data-testid={'coach-phase-'+i} onClick={()=>{setPlaying(false);setPhase(p);}}>{[lang==='fa'?'۱. از رو':'1. Over',lang==='fa'?'۲. زیر و حلقه':'2. Through loop',lang==='fa'?'۳. بکش':'3. Tighten'][i]}</button>)}</div>}
           {expanded&&<Seg value={view} onChange={setView} options={[{ v: 'front', l: t('front') }, { v: 'back', l: t('back_') }]} label={t('view')} />}
@@ -266,6 +270,22 @@ function WeaveInner({ proj }: { proj: Project }) {
       </div>
     </div>
   );
+}
+
+function stepSummary(s: Step, lang: 'en'|'fa', n: (v:number)=>string): string {
+  const fa = lang==='fa';
+  switch(s.kind){
+    case 'row': return fa?'شروع ردیف':'start the row';
+    case 'edge': return fa?'گره دوم لبه':'second edge knot';
+    case 'float': return fa?'آوردن نخ از پشت':'bring the thread across the back';
+    case 'introduce': return fa?'برداشتن نخ جدید':'pick up the new thread';
+    case 'switch': return fa?'تعویض رنگ':'change colour';
+    case 'hold': return fa?'نگه داشتن نخ پایه':'hold the base thread';
+    case 'hitch': return fa?`نیم‌گره ${n(s.hitch?.n??1)} (${s.hitch?.dir==='f'?'جلو':'عقب'})`:`half-hitch ${s.hitch?.n??1} (${s.hitch?.dir==='f'?'forward':'backward'})`;
+    case 'tuck': return fa?'جا دادن نخ قبلی':'tuck the previous thread';
+    case 'retire': return fa?'کنار گذاشتن نخ تمام‌شده':'secure the finished thread';
+    default: return s.text;
+  }
 }
 
 function RowStrip({ plan, ki }: { plan: ReturnType<typeof derive>['plan']; ki: number }) {

@@ -4,10 +4,11 @@
 // semantic recogniser or a claim about every source image.
 import { drawFramed, type ConvertParams } from './imageproc';
 import { generateCandidates } from './candidates';
-import { analyzeDetail, countEnclosedBackground, resampleEdited } from './gridops';
-import { hexToLab, labDist, rgbToOklab } from './color';
+import { analyzeDetail, countEnclosedDetails, resampleEdited } from './gridops';
+import { hexToLab, labDist, rgbToOklab, hexDist } from './color';
 import type { Motif, Orientation } from './types';
 
+export interface FeatureProbe { kind: 'hole' | 'mark' | 'thin'; nx: number; ny: number; color: string }
 export interface WidthOption {
   strings: number;
   w: number;
@@ -18,6 +19,8 @@ export interface WidthOption {
   changesPerRow: number;
   isolated: number;
   recommended: boolean;
+  sourceDetailCount?: number;
+  sourceFeatures?: FeatureProbe[];
 }
 
 export interface WidthCheck {
@@ -82,23 +85,53 @@ export function dimsForStrings(src: HTMLCanvasElement, p: ConvertParams, orienta
  * paint between conversions instead of freezing on a single long task. */
 export function widthOption(src: HTMLCanvasElement, p: ConvertParams, orientation: Orientation, strings: number, cellAspect: number, edited: Motif | null): WidthOption {
   const { w, h } = dimsForStrings(src, p, orientation, strings, cellAspect);
+  const set = edited ? null : generateCandidates(src, { ...p, w, h, cellAspect }, orientation);
   const candidate = edited
     ? { motif: resampleEdited(edited, w, h) }
-    : generateCandidates(src, { ...p, w, h, cellAspect }, orientation).recommended;
+    : (set!.topology ?? set!.recommended);
   const motif = candidate.motif;
   const detail = analyzeDetail(motif, orientation);
   return {
     strings, w, h, motif,
-    holes: countEnclosedBackground(motif),
+    holes: countEnclosedDetails(motif),
     keepsHoles: false,
     changesPerRow: detail.changesPerRow,
     isolated: detail.isolated,
     recommended: false,
+    sourceDetailCount: set?.sourceDetailCount,
+    sourceFeatures: set?.sourceFeatures,
   };
 }
 
-export function finishWidthCheck(options: WidthOption[], source: SourceHoles, basedOn: 'photo' | 'edited'): WidthCheck {
-  let recommendedStrings: number | null = null;
+/** Count how many source-supported features a motif still represents. Features
+ * are normalized, so one fixed reference set can be compared across widths. */
+export function countFeatureMatches(m: Motif, features: FeatureProbe[]): number {
+  let kept = 0;
+  const used: { x: number; y: number }[] = [];
+  for (const f of features) {
+    const cx = Math.max(0, Math.min(m.w - 1, Math.floor(f.nx * m.w)));
+    const cy = Math.max(0, Math.min(m.h - 1, Math.floor(f.ny * m.h)));
+    const matchCell = (x: number, y: number): boolean => {
+      if (x < 0 || y < 0 || x >= m.w || y >= m.h) return false;
+      const ci = y * m.w + x;
+      return f.kind === 'hole' ? m.cells[ci] === m.bg : hexDist(m.palette[m.cells[ci]], f.color) < 0.16;
+    };
+    let hit = matchCell(cx, cy) ? { x: cx, y: cy } : null;
+    if (!hit && f.kind === 'thin') {
+      for (let dy = -1; dy <= 1 && !hit; dy++) for (let dx = -1; dx <= 1 && !hit; dx++) {
+        if ((dx || dy) && matchCell(cx + dx, cy + dy)) hit = { x: cx + dx, y: cy + dy };
+      }
+    }
+    // Two source features landing on the same or adjacent knots are merged in
+    // the pattern; count that as one preserved detail, not two.
+    if (hit && !used.some((u) => Math.abs(u.x - hit!.x) + Math.abs(u.y - hit!.y) <= 1)) {
+      used.push(hit); kept++;
+    }
+  }
+  return kept;
+}
+
+export function finishWidthCheck(options: WidthOption[], source: SourceHoles, basedOn: 'photo' | 'edited'): WidthCheck {  let recommendedStrings: number | null = null;
   if (source.detected && source.count > 0) {
     const keeping = options.filter((o) => o.holes >= source.count).sort((a, b) => a.strings - b.strings);
     // If no allowed width keeps every enclosed detail, recommend the option

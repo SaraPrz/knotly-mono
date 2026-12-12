@@ -60,6 +60,7 @@ export function KnotDemo({ type }: { type: 'F' | 'B' | 'FB' | 'BF' }) {
         labels={{ over: t('over'), under: t('under'), through: t('throughLoop'), pull: t('pull'), base: t('baseString'), carried: t('carriedShort') }}
         onDone={()=>setPlaying(false)}
       />
+      <div className="anim-legend muted small"><span><i />{lang==='fa'?'روی نخ':'in front'}</span><span><i className="lg-back" />{lang==='fa'?'پشت نخ':'behind base'}</span><span>→ {t('pull')}</span></div>
       <div className="mono-motion-steps">
         <Seg value={String(active)} onChange={(v:string)=>{setActive(Number(v));setPhase(0.34);setPlaying(false);}} options={[{v:'0',l:lang==='fa'?'نیم‌گره اول':'First half'},{v:'1',l:lang==='fa'?'نیم‌گره دوم':'Second half'}]}/>
         <div className="mono-phase-buttons">

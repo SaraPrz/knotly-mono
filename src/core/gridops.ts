@@ -363,6 +363,42 @@ export function countEnclosedBackground(m: Motif, maxShare = 0.2): number {
   return holes;
 }
 
+/** Enclosed background holes plus small enclosed foreground marks (eyes,
+ * highlights, counters). Used for width guidance; a geometric proxy, not
+ * semantic recognition. */
+export function countEnclosedDetails(m: Motif): number {
+  let n = countEnclosedBackground(m);
+  const { w, h, cells, bg } = m;
+  const seen = new Uint8Array(w * h);
+  const stack = new Int32Array(w * h);
+  const maxArea = Math.max(2, Math.round(w * h * 0.02));
+  for (let start = 0; start < cells.length; start++) {
+    if (seen[start] || cells[start] === bg) continue;
+    const color = cells[start];
+    let top = 0, border = false, area = 0;
+    const perimeter = new Map<number, number>();
+    stack[top++] = start; seen[start] = 1;
+    while (top) {
+      const i = stack[--top], x = i % w, y = (i / w) | 0;
+      area++;
+      if (!x || !y || x === w - 1 || y === h - 1) border = true;
+      for (const j of [x ? i - 1 : -1, x + 1 < w ? i + 1 : -1, y ? i - w : -1, y + 1 < h ? i + w : -1]) {
+        if (j < 0) continue;
+        if (cells[j] === color) { if (!seen[j]) { seen[j] = 1; stack[top++] = j; } }
+        else perimeter.set(cells[j], (perimeter.get(cells[j]) ?? 0) + 1);
+      }
+    }
+    if (border || area > maxArea || perimeter.size !== 1) continue;
+    const surround = [...perimeter.keys()][0];
+    // Interior marks (eyes, highlights) sit inside another colour. A pale
+    // shoulder mark surrounded by the bracelet background is edge decoration,
+    // not an enclosed detail, and is not counted here.
+    if (surround === bg || surround === color || hexDist(m.palette[color], m.palette[surround]) < 0.1) continue;
+    n++;
+  }
+  return n;
+}
+
 /**
  * Resample an edited motif from its original edit grid (never chained previews).
  * Downscaling uses area-majority instead of dropping every other cell, then

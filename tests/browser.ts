@@ -3,11 +3,12 @@ import * as ip from '../src/core/imageproc';
 import { generateCandidates } from '../src/core/candidates';
 import {exteriorMask} from '../src/core/subject-background';
 import {normalPractice} from '../src/core/normal-practice';
-import {resampleEdited, countEnclosedBackground} from '../src/core/gridops';
+import {resampleEdited, countEnclosedBackground, countEnclosedDetails} from '../src/core/gridops';
 import {stringsForWidth} from '../src/core/wrist-fit';
 import {profileSource,focusSubject} from '../src/core/source-profile';
-import {countSourceHoles,finishWidthCheck,widthOption} from '../src/core/detail-check';
+import {countSourceHoles,countFeatureMatches,finishWidthCheck,widthOption} from '../src/core/detail-check';
 import * as draftStore from '../src/core/draft';
+import { hexToLab } from '../src/core/color';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION } from '../src/core/compose';
 import { buildPlan, validatePlan } from '../src/core/engine';
 import { measure } from '../src/core/calc';
@@ -30,13 +31,17 @@ async function run() {
   const rejected = ip.convert(canvas, { ...base, bgMode: 'auto', bgTolerance: 0 }).motif;
   if (rejected.palette.length > 2) out.failures.push('unexpected palette size');
   const framed = ip.drawFramed(canvas, ip.defaultFrame(), 120,120);
-  if (framed.getContext('2d')!.getImageData(0,0,1,1).data[3] !== 0) out.failures.push('contain fit clipped/padded incorrectly');
+  const pad = framed.getContext('2d')!.getImageData(0,0,1,1).data;
+  if (pad[3] !== 255 || pad[0] > 12 || pad[1] > 12 || pad[2] > 12) out.failures.push('opaque contain padding should use the source border colour '+JSON.stringify(Array.from(pad)));
+  const alphaCanvas=document.createElement('canvas');alphaCanvas.width=alphaCanvas.height=80;
+  const af=ip.drawFramed(alphaCanvas,ip.defaultFrame(),80,80);
+  if(af.getContext('2d')!.getImageData(0,0,1,1).data[3]!==0)out.failures.push('transparent contain padding must stay transparent');
   const dark = ip.convert(canvas, { ...base, bgColor: '#ffffff', threshold: 128, sampling: 'smooth', despeckle: 0 }).motif;
   const light = ip.convert(canvas, { ...base, bgColor: '#000000', threshold: 128, invert: true, sampling: 'smooth', despeckle: 0 }).motif;
   if (dark.cells[0] === dark.bg || light.cells[0] !== light.bg) out.failures.push('binary polarity ignored');
   const art=document.createElement('canvas');art.width=160;art.height=120;const ac=art.getContext('2d')!;ac.fillStyle='#000000';ac.fillRect(0,0,160,120);ac.fillStyle='#ffffff';ac.fillRect(62,40,36,40);ac.fillRect(56,31,5,10);ac.fillRect(99,31,5,10);
   const profile=profileSource(art),focused=focusSubject(art);
-  if(!profile.twoTone||profile.bgColor!=='#000000'||!focused||focused.width>=art.width||focused.height>=art.height)out.failures.push('opaque two-tone profile or focus crop failed');
+  if(!profile.twoTone||profile.bgColor!=='#000000'||!focused||focused.width>=art.width||focused.height>=art.height)out.failures.push('opaque two-tone profile or focus crop failed '+JSON.stringify({profile,focus:focused?[focused.width,focused.height]:null}));
   const transparent=document.createElement('canvas');transparent.width=120;transparent.height=120;const tc=transparent.getContext('2d')!;tc.fillStyle='#ffffff';tc.fillRect(40,40,40,40);
   const tp=profileSource(transparent);if(!tp.twoTone||tp.bgColor!=='#111111')out.failures.push('transparent light icon needs contrasting background');
   out.cases += 7;
@@ -74,14 +79,17 @@ async function run() {
   out.cases++;
   out.sources['mask-original.png']=shape.toDataURL();
   function record(tag:string,set:ReturnType<typeof generateCandidates>,orientation:'horizontal'|'vertical'){
-    const info=(c:typeof set.recommended)=>({id:c.id,error:c.error,edgeError:c.edgeError,complexity:c.complexity,motif:c.motif});
+    const info=(c:typeof set.recommended)=>({id:c.id,error:c.error,edgeError:c.edgeError,complexity:c.complexity,featureLoss:c.featureLoss??0,silhouetteLoss:c.silhouetteLoss??0,motif:c.motif});
     const m=set.recommended.motif, comp=composeBracelet(m,{...defaultBracelet(),orientation,layout:'single',baseColor:m.bg},DEFAULT_CALIBRATION.standard);
     const plan=buildPlan(comp.grid,{straightEdges:true,carry:'inside',introduceWhenNeeded:true,baseColor:m.bg});
     const woven=renderStrip(comp.grid,plan,{px:6,aspect:1,view:'front',shape:'flat',closure:'braids',ends:false,baseColor:plan.palette[m.bg]}).toDataURL();
     const prev=info(set.previous),next=info(set.recommended);
     const score=(c:typeof prev)=>c.error+.65*c.edgeError+.12*c.complexity;
-    if(score(next)>score(prev)+1e-8)out.failures.push(tag+': row optimization regressed fixed objective');
-    out.comparisons.push({tag,baseline:info(set.baseline),previous:prev,recommended:next,candidates:set.all.map(info),woven});
+    // The new ranker intentionally trades some visual error for source-supported
+    // feature recall. Record the old-objective delta instead of hiding it.
+    const oldObjectiveDelta=score(next)-score(prev);
+    if(!Number.isFinite(oldObjectiveDelta))out.failures.push(tag+': non-finite ranking score');
+    out.comparisons.push({tag,baseline:info(set.baseline),previous:prev,recommended:next,oldObjectiveDelta,candidates:set.all.map(info),woven});
   }
   record('mask-original.png vertical s12 c2',shapeSet,'vertical');
   const cal = DEFAULT_CALIBRATION.standard;
@@ -94,11 +102,37 @@ async function run() {
   const charHoles=countSourceHoles(charFocused,charParams,charProfile);
   if(!charHoles.detected||charHoles.count!==2)out.failures.push('character source hole detection '+JSON.stringify(charHoles));
   const charOptions=[8,12,16].map(s=>widthOption(charFocused,charParams,'horizontal',s,charAspect,null));
-  const charCheck=finishWidthCheck(charOptions,charHoles,'photo');
+  const charRef=charOptions.map(o=>o.sourceFeatures).reverse().find(f=>f&&f.length)??[];
+  if(charRef.length)for(const o of charOptions)o.holes=countFeatureMatches(o.motif,charRef);
+  const charCheck=finishWidthCheck(charOptions,charRef.length?{count:charRef.length,detected:true}:charHoles,'photo');
   if(charCheck.recommendedStrings!==12)out.failures.push('width recommendation '+JSON.stringify({rec:charCheck.recommendedStrings,holes:charOptions.map(o=>[o.strings,o.holes])}));
-  if(charOptions[0].holes>=2)out.failures.push('narrow width unexpectedly retained both eyes');
-  if(!charCheck.options[1].keepsHoles)out.failures.push('3.6 cm option did not keep both eyes');
+  if(charRef.length&&charOptions[0].holes>=charRef.length)out.failures.push('narrow width unexpectedly retained every source detail');
+  if(!charCheck.options[1].keepsHoles)out.failures.push('3.6 cm option did not keep all source details');
   out.cases+=2;
+  // Opaque sources must not gain fake transparency from contain letterboxing.
+  const banner=document.createElement('canvas');banner.width=160;banner.height=80;
+  const bc=banner.getContext('2d')!;bc.fillStyle='#101418';bc.fillRect(0,0,160,80);bc.fillStyle='#ece7da';bc.fillRect(50,20,60,40);
+  const bm=ip.convert(banner,{...ip.defaultParams(10,10,cal.rowH/cal.knotW),colors:2}).motif;
+  if(!bm.palette.some(h=>hexToLab(h)[0]>.65)||hexToLab(bm.palette[bm.bg])[0]>.35)out.failures.push('letterboxed opaque source lost its light subject or dark background '+JSON.stringify(bm.palette));
+  out.cases++;
+  // Transparent multicolour character must keep more than one foreground colour.
+  const transSrc=await ip.loadImage(await (await fetch('./images/char_transparent.png')).blob());
+  const transProfile=profileSource(transSrc);
+  if(transProfile.twoTone||transProfile.suggestedColors<3)out.failures.push('transparent multicolour profile collapsed '+JSON.stringify(transProfile));
+  if(transProfile.bgColor!=='#111111')out.failures.push('transparent pale subject should get a dark default background '+JSON.stringify(transProfile));
+  const transSet=generateCandidates(transSrc,{...ip.defaultParams(18,16,cal.rowH/cal.knotW),colors:transProfile.suggestedColors,bgColor:transProfile.bgColor??'#111111',explicitBackground:true},'horizontal');
+  if(transSet.recommended.motif.palette.length<3||!transSet.recommended.motif.palette.some(h=>hexToLab(h)[0]>.6))out.failures.push('transparent character palette lost light/dark separation '+JSON.stringify(transSet.recommended.motif.palette));
+  const transParams={...ip.defaultParams(18,16,cal.rowH/cal.knotW),colors:transProfile.suggestedColors,bgColor:transProfile.bgColor??'#111111',explicitBackground:true};
+  const transOptions=[8,12,16].map(s=>widthOption(transSrc,transParams,'horizontal',s,cal.rowH/cal.knotW,null));
+  const transBest=Math.max(...transOptions.map(o=>o.holes));
+  if(transBest<2||transOptions[0].holes>=transBest)out.failures.push('transparent width detail comparison failed '+JSON.stringify(transOptions.map(o=>[o.strings,o.holes])));
+  out.cases++;
+  // Topology candidate must preserve both enclosed eyes at a practical width.
+  const darkSrc=await ip.loadImage(await (await fetch('./images/char_dark.png')).blob());
+  const darkProfile=profileSource(darkSrc);
+  const darkSet=generateCandidates(darkSrc,{...ip.defaultParams(19,16,cal.rowH/cal.knotW),colors:darkProfile.suggestedColors,bgColor:darkProfile.bgColor??'#111111'},'horizontal');
+  if(!darkSet.topology||countEnclosedDetails(darkSet.topology.motif)<2)out.failures.push('topology candidate did not preserve both eyes at 16 base strings '+JSON.stringify({topo:darkSet.topology?.id,holes:darkSet.topology&&countEnclosedDetails(darkSet.topology.motif),palette:darkSet.topology?.motif.palette}));
+  out.cases++;
   // Draft round-trip and revision ordering: a stale write must not erase edits.
   const draftCanvas=document.createElement('canvas');draftCanvas.width=4;draftCanvas.height=4;
   draftCanvas.getContext('2d')!.fillStyle='#ffffff';draftCanvas.getContext('2d')!.fillRect(0,0,4,4);

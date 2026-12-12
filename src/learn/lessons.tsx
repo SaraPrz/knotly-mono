@@ -2,7 +2,7 @@
 type L = { en: string; fa: string };
 export interface Lesson {
   id: string;
-  group: 'basics' | 'knots' | 'styles' | 'alpha' | 'finish';
+  group: 'basics' | 'knots' | 'styles' | 'alpha' | 'advanced' | 'finish';
   title: L;
   intro: L;
   steps: { text: L; diagram?: string }[];
@@ -14,10 +14,23 @@ export const GROUPS: Record<Lesson['group'], L> = {
   knots: { en: 'The four knots', fa: 'چهار گره اصلی' },
   styles: { en: 'Normal bracelets — moving strands', fa: 'بافت معمولی (Normal) — نخ‌های متحرک' },
   alpha: { en: 'Alpha bracelets — fixed base strings', fa: 'بافت تصویری (Alpha) — نخ‌های پایه ثابت' },
+  advanced: { en: 'Advanced Alpha — switches & edges', fa: 'آلفای پیشرفته — تعویض رنگ و لبه' },
   finish: { en: 'Finishing & fixing', fa: 'تمام کردن و رفع اشکال' },
 };
 
 export const LESSONS: Lesson[] = [
+  {
+    id: 'technique', group: 'basics',
+    title: { en: 'Choose your technique', fa: 'تکنیک خود را انتخاب کنید' },
+    intro: { en: 'These are different physical methods, not different names for the same bracelet. Pick one before you start.', fa: 'این‌ها روش‌های فیزیکی متفاوتی هستند، نه اسم‌های مختلف یک دستبند. قبل از شروع یکی را انتخاب کنید.' },
+    steps: [
+      { text: { en: 'Normal (Candy Stripe, Chevron): all strands move. The working strand ties onto the next strand, then becomes that position. There are no fixed base strings.', fa: 'معمولی (Candy Stripe، Chevron): همه نخ‌ها جابه‌جا می‌شوند. نخ گره‌زن روی نخ بعدی گره می‌زند و جای آن را می‌گیرد. نخ پایه ثابت وجود ندارد.' } },
+      { text: { en: 'Alpha: base strings hang straight and never move. Separate working threads travel across the row and tie one knot on each base string. Each knot is one picture pixel.', fa: 'آلفا: نخ‌های پایه صاف آویزان‌اند و هرگز جابه‌جا نمی‌شوند. نخ‌های گره‌زن جداگانه در عرض ردیف حرکت می‌کنند و روی هر نخ پایه یک گره می‌زنند. هر گره یک پیکسل تصویر است.' } },
+      { text: { en: 'Flat Alpha is only a colour-switch trick inside an Alpha row: the old working thread is trapped between the two halves of a new knot. It is not a separate bracelet style and it is not the same as straight edges.', fa: 'آلفای تخت فقط یک ترفند تعویض رنگ داخل ردیف آلفاست: نخ گره‌زن قبلی بین دو نیم‌گره جدید گرفتار می‌شود. سبک جداگانه‌ای نیست و با لبه صاف یکی نیست.' } },
+      { text: { en: 'Straight edges are edge knots: BF on the left edge and FB on the right edge turn the working thread back for the next row. They can be used with ordinary or Flat Alpha switches.', fa: 'لبه صاف مربوط به گره‌های لبه است: BF روی لبه چپ و FB روی لبه راست، نخ گره‌زن را برای ردیف بعد برمی‌گردانند. می‌توان آن را با تعویض رنگ معمولی یا آلفای تخت استفاده کرد.' } },
+      { text: { en: 'Knotly keeps these settings separate in the project. If you are not sure, start with ordinary Alpha, inside carry, and straight edges.', fa: 'Knotly این تنظیمات را در پروژه جدا نگه می‌دارد. اگر مطمئن نیستید، با آلفای معمولی، حمل داخل گره و لبه صاف شروع کنید.' } },
+    ],
+  },
   {
     id: 'materials', group: 'basics',
     title: { en: 'Threads & materials', fa: 'نخ‌ها و وسایل' },
@@ -80,6 +93,26 @@ export const LESSONS: Lesson[] = [
     ],
   },
   {
+    id: 'symbols', group: 'knots',
+    title: { en: 'Reading knot symbols', fa: 'خواندن نماد گره‌ها' },
+    intro: { en: 'A letter on an Alpha grid is a full knot, not a half-knot. Two half-hitches make one full knot.', fa: 'هر حرف در جدول آلفا یک گره کامل است، نه نیم‌گره. دو نیم‌گره یک گره کامل می‌سازند.' },
+    steps: [
+      { text: { en: 'F = forward knot: two forward half-hitches. The working thread starts left of the base and ends right. The knot shows the working colour.', fa: 'F = گره رو به جلو: دو نیم‌گره رو به جلو. نخ گره‌زن از چپ نخ پایه شروع و در راست تمام می‌شود. گره رنگ نخ گره‌زن را نشان می‌دهد.' } },
+      { text: { en: 'B = backward knot: two backward half-hitches. Mirror image: starts right of the base and ends left.', fa: 'B = گره رو به عقب: دو نیم‌گره رو به عقب. تصویر آینه‌ای: از راست نخ پایه شروع و در چپ تمام می‌شود.' } },
+      { text: { en: 'FB = forward then backward half-hitch. The working thread returns to the left. BF = backward then forward; it returns to the right. These return knots are used at straight edges.', fa: 'FB = نیم‌گره جلو و بعد عقب. نخ گره‌زن به چپ برمی‌گردد. BF = نیم‌گره عقب و بعد جلو؛ به راست برمی‌گردد. این گره‌های برگشتی در لبه صاف استفاده می‌شوند.' } },
+      { text: { en: 'On the grid, the colour of the square is the colour thread that ties that knot. Base strings are hidden under the knots, so the base colour is not the pixel colour.', fa: 'در جدول، رنگ هر خانه رنگ نخی است که آن گره را می‌زند. نخ‌های پایه زیر گره‌ها پنهان‌اند، پس رنگ نخ پایه رنگ پیکسل نیست.' } },
+    ],
+  },
+  {
+    id: 'knot-school', group: 'knots',
+    title: { en: 'Hands-on knot school', fa: 'مدرسه عملی گره‌ها' },
+    intro: { en: 'Practise F, B, FB and BF one physical motion at a time with two real threads, then check the result yourself.', fa: 'F، B، FB و BF را با دو نخ واقعی و یکی‌یکی حرکت‌ها تمرین کنید، بعد نتیجه را خودتان بررسی کنید.' },
+    steps: [
+      { text: { en: 'Two contrasting threads, about 30 cm each. Tape the top. One thread is the base; the other is the working thread.', fa: 'دو نخ با رنگ متفاوت، هر کدام حدود ۳۰ سانتی‌متر. بالای آن‌ها را بچسبانید. یک نخ پایه است و دیگری نخ گره‌زن.' } },
+      { text: { en: 'Open the hands-on lesson. It shows one half-hitch at a time and never advances your physical progress automatically.', fa: 'درس عملی را باز کنید. هر بار یک نیم‌گره نشان می‌دهد و هرگز پیشرفت فیزیکی شما را خودکار جلو نمی‌برد.' } },
+    ],
+  },
+  {
     id: 'candy', group: 'styles',
     title: { en: 'Candy Stripe — diagonal stripes', fa: 'Candy Stripe — راه‌راه مورب' },
     intro: { en: 'The classic first bracelet: diagonal stripes made only with forward knots. Great for practising even tension.', fa: 'دستبند کلاسیک اول: راه‌های مورب که فقط با گره رو به جلو ساخته می‌شوند. برای تمرین کشش یکنواخت عالی است.' },
@@ -92,7 +125,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'chevron', group: 'styles',
     title: { en: 'Chevron — V-shaped stripes', fa: 'Chevron — هفتی' },
-    intro: { en: 'A V-shaped pattern made from two mirrored halves that meet in the middle.', fa: 'نقش هفتی که از دو نیمه آینه‌ای ساخته می‌شود که وسط به هم می‌رسند.' },
+    intro: { en: 'A V-shaped pattern made from two mirrored halves that meet in the middle. The centre join and double knots follow the standard Normal chevron method described by Friendship-Bracelets.net.', fa: 'نقش هفتی که از دو نیمه آینه‌ای ساخته می‌شود که وسط به هم می‌رسند.' },
     steps: [
       { diagram: 'chevron', text: { en: 'Arrange the strings symmetrically, e.g. A B C D D C B A.', fa: 'نخ‌ها را قرینه بچینید، مثلاً A B C D D C B A.' } },
       { text: { en: 'Left half: the leftmost string ties forward knots towards the middle. Right half: the rightmost string ties backward knots towards the middle.', fa: 'نیمه چپ: چپ‌ترین نخ تا وسط گره رو به جلو می‌زند. نیمه راست: راست‌ترین نخ تا وسط گره رو به عقب می‌زند.' } },
@@ -112,9 +145,21 @@ export const LESSONS: Lesson[] = [
     practice: ['practice-stripes'],
   },
   {
-    id: 'flatalpha', group: 'alpha',
+    id: 'firstalpha', group: 'alpha',
+    title: { en: 'Your first Alpha row', fa: 'اولین ردیف آلفای شما' },
+    intro: { en: 'Five base strings, two working colours, one short row. This is the smallest real Alpha practice that includes a row turn.', fa: 'پنج نخ پایه، دو رنگ گره‌زن و یک ردیف کوتاه. این کوچک‌ترین تمرین واقعی آلفاست که برگشت ردیف هم دارد.' },
+    steps: [
+      { text: { en: 'Cut five base strings about 35 cm long. Cut two working threads about 90 cm long in contrasting colours. Tape all tops together, with base 1 on your left.', fa: 'پنج نخ پایه حدود ۳۵ سانتی‌متری ببرید. دو نخ گره‌زن حدود ۹۰ سانتی‌متری با رنگ متفاوت ببرید. سر همه را با چسب ثابت کنید؛ نخ پایه ۱ سمت چپ شما باشد.' } },
+      { text: { en: 'Hold base 1 taut. With the first working colour, tie a forward knot on base 1, then base 2, and so on to the right edge. Each knot is two forward half-hitches.', fa: 'نخ پایه ۱ را کشیده نگه دارید. با رنگ گره‌زن اول روی نخ پایه ۱، بعد ۲ و به همین ترتیب تا لبه راست گره رو به جلو بزنید. هر گره دو نیم‌گره رو به جلوست.' } },
+      { text: { en: 'At the right edge, tie the edge knot twice on the same base string before turning. This is the straight-edge turn and is separate from a colour switch.', fa: 'در لبه راست، گره لبه را دو بار روی همان نخ پایه بزنید و بعد برگردید. این برگشت لبه صاف است و با تعویض رنگ تفاوت دارد.' } },
+      { text: { en: 'Row 2 works back RIGHT → LEFT with backward knots. The working thread should now be on the right and travel left.', fa: 'ردیف ۲ از راست به چپ با گره رو به عقب برمی‌گردد. نخ گره‌زن حالا باید سمت راست باشد و به چپ حرکت کند.' } },
+      { text: { en: 'Open the hands-on route to make a tiny 5-base-string sampler and follow the coach for each knot.', fa: 'مسیر عملی را باز کنید تا یک نمونه کوچک با ۵ نخ پایه بسازید و هر گره را با مربی دنبال کنید.' } },
+    ],
+  },
+  {
+    id: 'flatalpha', group: 'advanced',
     title: { en: 'Flat Alpha technique', fa: 'تکنیک آلفای تخت (Flat Alpha)' },
-    intro: { en: 'Flat Alpha is a way to make colour changes smoother. It is separate from the straight-edge technique. Practise on a few rows before using it on a full bracelet.', fa: 'آلفای تخت روشی برای هموارتر شدن محل تعویض رنگ است و با تکنیک لبه صاف تفاوت دارد. ابتدا روی چند رج تمرین کنید.' },
+    intro: { en: 'Flat Alpha is a way to make colour changes smoother. It is separate from the straight-edge technique. The physical steps below follow BraceletBook\'s Flat Alpha colour-switch tutorial; Knotly has not physically validated them on a woven sample. Practise on a few rows before using it on a full bracelet.', fa: 'آلفای تخت روشی برای هموارتر شدن محل تعویض رنگ است و با تکنیک لبه صاف تفاوت دارد. ابتدا روی چند رج تمرین کنید.' },
     steps: [
       { text: { en: 'Prepare at least five base strings and two contrasting working threads. Practise regular alpha rows first. Choose float carry in the project settings for this experimental method.', fa: 'حداقل پنج نخ پایه و دو نخ گره‌زن با رنگ متفاوت آماده کنید. ابتدا چند رج آلفای معمولی تمرین کنید. برای این روش آزمایشی در تنظیمات پروژه حمل شناور را انتخاب کنید.' } },
       { text: { en: 'Choose a colour change on an interior base string. Set the previous working thread toward the top temporarily; keep it available.', fa: 'یک محل تعویض رنگ روی نخ پایه‌ای در وسط رج انتخاب کنید. نخ گره‌زن قبلی را موقتاً رو به بالا کنار بگذارید؛ هنوز به آن نیاز دارید.' } },
@@ -126,9 +171,9 @@ export const LESSONS: Lesson[] = [
     practice: ['practice-stripes', 'practice-checker'],
   },
   {
-    id: 'straightedge', group: 'alpha',
+    id: 'straightedge', group: 'advanced',
     title: { en: 'Straight-edge technique', fa: 'تکنیک لبه صاف' },
-    intro: { en: 'At each turn the leading string ties two edge knots in a row on the same edge base string: the last knot of one row and the first knot of the next.', fa: 'در هر برگشت، نخ گره‌زن دو گره لبه پشت سر هم روی همان نخ پایه لبه می‌زند: آخرین گره یک ردیف و اولین گره ردیف بعد.' },
+    intro: { en: 'At each turn the leading string ties two edge knots in a row on the same edge base string: the last knot of one row and the first knot of the next. This is an edge technique, not a colour switch.', fa: 'در هر برگشت، نخ گره‌زن دو گره لبه پشت سر هم روی همان نخ پایه لبه می‌زند: آخرین گره یک ردیف و اولین گره ردیف بعد.' },
     steps: [
       { diagram: 'edge', text: { en: 'Right edge: FB (end of the → row), then FB again (start of the ← row). Left edge: BF, then BF again.', fa: 'لبه راست: FB (پایان ردیف →)، بعد دوباره FB (شروع ردیف ←). لبه چپ: BF و بعد دوباره BF.' } },
       { text: { en: 'FB and BF bring the leading string back to the side it came from, which is exactly where the next row needs it.', fa: 'گره‌های FB و BF نخ گره‌زن را به همان سمتی برمی‌گردانند که از آن آمده — دقیقاً جایی که ردیف بعد لازمش دارد.' } },

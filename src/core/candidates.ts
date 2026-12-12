@@ -1,14 +1,16 @@
 import { convert, drawFramed, adjust, removeBackground, type ConvertParams } from './imageproc';
+import { makeCanvas } from './canvas';
 import { convert as legacyConvert, type ConvertParams as LegacyParams } from './legacy-imageproc';
-import { hexToLab, rgbToOklab, labDist, type Lab } from './color';
+import { hexToLab, rgbToOklab, labDist, hexDist, type Lab } from './color';
 import { analyzeDetail } from './gridops';
 import { binaryShapes, type ShapeReference } from './binary-shape';
 import {optimizeRows} from './row-optimize';
 import {maskedPatterns} from './masked-pattern';
+import {topologyPatterns, type TopologyResult} from './topology';
 import type { Motif, Orientation } from './types';
 
-export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number };
-export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; previous: Candidate; all: Candidate[]; backgroundWarning?: string };
+export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number };
+export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; previous: Candidate; topology?: Candidate; sourceDetailCount?: number; sourceFeatures?: {kind:'hole'|'mark'|'thin';nx:number;ny:number;color:string}[]; all: Candidate[]; backgroundWarning?: string };
 type Reference = ShapeReference & {bgRemovedPx:number};
 function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
   const c=drawFramed(src,p.frame,p.w*4,p.h*4,p.cellAspect);
@@ -44,21 +46,94 @@ function evaluate(m:Motif,r:Reference,orientation:Orientation):Pick<Candidate,'e
 }
 const visual=(c:Candidate)=>c.error+0.65*c.edgeError;
 const signature=(m:Motif)=>m.cells.map(i=>m.palette[i]).join(',');
+const alphaCache=new WeakMap<HTMLCanvasElement,boolean>();
+function sourceHasAlpha(src:HTMLCanvasElement):boolean{
+  const cached=alphaCache.get(src);if(cached!==undefined)return cached;
+  const c=makeCanvas();c.width=24;c.height=24;
+  const x=c.getContext('2d',{willReadFrequently:true})!;x.drawImage(src,0,0,24,24);
+  const d=x.getImageData(0,0,24,24).data;let alpha=false;
+  for(let i=3;i<d.length;i+=4)if(d[i]<250){alpha=true;break;}
+  alphaCache.set(src,alpha);return alpha;
+}
+// Topology candidates only make sense when the source has a separable
+// foreground/background. Gradients and busy photographs keep the existing
+// candidates instead of being forced into a silhouette.
+function uniformReference(r:Reference):boolean{
+  const border:Lab[]=[];
+  for(let x=0;x<r.w;x++){border.push(r.pixels[x]);border.push(r.pixels[(r.h-1)*r.w+x]);}
+  for(let y=1;y<r.h-1;y++){border.push(r.pixels[y*r.w]);border.push(r.pixels[y*r.w+r.w-1]);}
+  if(border.length<8)return false;
+  const mean:Lab=[border.reduce((a,p)=>a+p[0],0)/border.length,border.reduce((a,p)=>a+p[1],0)/border.length,border.reduce((a,p)=>a+p[2],0)/border.length];
+  return border.filter(p=>labDist(p,mean)<0.08).length/border.length>0.82;
+}
+// Source-supported feature recall and silhouette overlap. These are internal
+// ranking aids, not claims of semantic recognition.
+function topologyLosses(c:Candidate,topo:TopologyResult,w:number){
+  const m=c.motif;
+  let inter=0,union=0;
+  for(let i=0;i<m.cells.length;i++){const mf=m.cells[i]!==m.bg?1:0,sf=topo.silhouette[i]??0;if(mf||sf)union++;if(mf&&sf)inter++;}
+  c.silhouetteLoss=union?1-inter/union:0;
+  if(!topo.features.length){c.featureLoss=0;return;}
+  let hits=0,total=0;
+  for(const f of topo.features){
+    const weight=f.kind==='hole'?3:f.kind==='mark'?2:1;
+    total+=weight;
+    const matches=(ci:number)=>{
+      if(ci<0||ci>=m.cells.length)return false;
+      return f.kind==='hole'?m.cells[ci]===m.bg:hexDist(m.palette[m.cells[ci]],f.color)<0.16;
+    };
+    if(f.kind==='thin'){
+      const sample=f.cells.slice(0,8);
+      let hitCells=0;
+      for(const ci of sample){
+        const fx=ci%w,fy=Math.floor(ci/w);
+        let hit=false;
+        for(let dy=-1;dy<=1&&!hit;dy++)for(let dx=-1;dx<=1&&!hit;dx++){
+          const x=fx+dx,y=fy+dy;if(x<0||y<0||x>=m.w||y>=m.h)continue;
+          if(matches(y*m.w+x))hit=true;
+        }
+        if(hit)hitCells++;
+      }
+      hits+=weight*(sample.length?hitCells/sample.length:0);
+    }else{
+      if(matches(f.cell))hits+=weight;
+    }
+  }
+  c.featureLoss=1-hits/Math.max(1,total);
+}
 export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orientation:Orientation):CandidateSet {
   if(p.explicitBackground){
     const masked=maskedPatterns(src,p),r=reference(masked.prepared,{...p,bgMode:'none'});
-    const all=masked.patterns.map(c=>({...c,...evaluate(c.motif,r,orientation)}));
+    const all:Candidate[]=masked.patterns.map(c=>({...c,...evaluate(c.motif,r,orientation)}));
+    // Topology-aware candidates use the prepared foreground mask, which keeps
+    // transparent/enclosed source holes available at supersampled resolution.
+    const topoPattern=masked.patterns.reduce((a,b)=>a.motif.palette.length>=b.motif.palette.length?a:b);
+    const topoFramed=drawFramed(masked.prepared,p.frame,p.w*8,p.h*8,p.cellAspect);
+    const tctx=topoFramed.getContext('2d',{willReadFrequently:true})!;
+    const timg=tctx.getImageData(0,0,topoFramed.width,topoFramed.height);
+    adjust(timg,p.brightness,p.contrast,p.saturation);tctx.putImageData(timg,0,0);
+    const topo=topologyPatterns({framed:topoFramed,palette:topoPattern.motif.palette,bg:0,w:p.w,h:p.h});
+    for(const candidate of topo.patterns)if(!all.some(c=>signature(c.motif)===signature(candidate.motif)))all.push({...candidate,bgRemovedPx:masked.patterns[0]?.bgRemovedPx??0,...evaluate(candidate.motif,r,orientation)});
     // In a small illustration, a preserved foreground colour can be a tiny
     // but essential feature. Prefer a faithful candidate when the clean
     // version eliminates a visible foreground colour entirely.
     const visible=(c:Candidate)=>new Set(c.motif.cells.filter(i=>i!==c.motif.bg)).size;
     const maxVisible=Math.max(...all.map(visible));
-    const ranked=all.slice().sort((a,b)=>visual(a)+.12*a.complexity+.035*(maxVisible-visible(a))-visual(b)-.12*b.complexity-.035*(maxVisible-visible(b)));
-    const recommended=ranked[0],distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
+    for(const c of all)topologyLosses(c,topo,p.w);
+    const oldScore=(c:Candidate)=>visual(c)+.12*c.complexity+.035*(maxVisible-visible(c));
+    const featurePriority=p.colors<=4;
+    const newScore=(c:Candidate)=>featurePriority?oldScore(c)+.40*(c.featureLoss??0)+.12*(c.silhouetteLoss??0):oldScore(c);
+    const previous=all.filter(c=>!c.id.startsWith('topo-')).slice().sort((a,b)=>oldScore(a)-oldScore(b))[0]??all[0];
+    const ranked=all.slice().sort((a,b)=>newScore(a)-newScore(b));
+    const recommended=featurePriority?(ranked.find(c=>(c.silhouetteLoss??0)<=0.55)??ranked[0]):ranked[0];
+    const distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
     const easy=distinct.find(c=>c.complexity<recommended.complexity),detail=distinct.find(c=>c!==easy&&visual(c)<visual(recommended));
+    const topology=all.filter(c=>c.id.startsWith('topo-')).sort((a,b)=>(a.featureLoss??1)-(b.featureLoss??1)||newScore(a)-newScore(b))[0];
     const protectedShape=all.find(c=>c.id==='masked-detail');
-    const protectedCandidate=protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
-    return {recommended,easy,detail,protected:protectedCandidate,baseline:all[0],manual:all[0],previous:all[0],all,backgroundWarning:masked.warning};
+    const protectedCandidate=topology&&signature(topology.motif)!==signature(recommended.motif)&&(topology.featureLoss??0)<(recommended.featureLoss??0)
+      ?topology
+      :protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
+    return {recommended,easy,detail,protected:protectedCandidate,topology,baseline:all[0],manual:all[0],previous,sourceDetailCount:!sourceHasAlpha(src)&&topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all,backgroundWarning:masked.warning};
   }
   const r=reference(src,p);
   const variants:[string,ConvertParams][]=[
@@ -69,7 +144,9 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     ['fine',{...p,sampling:'structure',detail:Math.max(p.detail,85),despeckle:0}],
     ['simple',{...p,sampling:'smooth',detail:0,colors:p.threshold===null?Math.max(2,p.colors-1):2,despeckle:Math.max(1,p.despeckle)}],
   ];
-  const all=variants.map(([id,params])=>{const c=convert(src,params);return {id,motif:c.motif,bgRemovedPx:c.bgRemovedPx,...evaluate(c.motif,r,orientation)}});
+  const manualConvert=convert(src,{...p});
+  const all:Candidate[]=[{id:'manual',motif:manualConvert.motif,bgRemovedPx:manualConvert.bgRemovedPx,...evaluate(manualConvert.motif,r,orientation)}];
+  for(const [id,params] of variants.slice(1)){const c=convert(src,params);all.push({id,motif:c.motif,bgRemovedPx:c.bgRemovedPx,...evaluate(c.motif,r,orientation)});}
   for(const candidate of binaryShapes(r,p))all.push({...candidate,bgRemovedPx:r.bgRemovedPx,...evaluate(candidate.motif,r,orientation)});
   // Legacy conversion uses cover framing. Reframe the same input first so it
   // receives the same composition, including the selected contain padding.
@@ -94,12 +171,23 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
       }
     }
   }
-  const finalRanked=[...new Map([baseline,...all].map(c=>[signature(c.motif),c])).values()].sort((a,b)=>visual(a)+0.12*a.complexity-visual(b)-0.12*b.complexity);
-  const recommended=finalRanked[0];
+  const finalBase=[...new Map([baseline,...all].map(c=>[signature(c.motif),c])).values()];
+  const topo=uniformReference(r)||p.threshold!==null
+    ?topologyPatterns({framed:manualConvert.framed,palette:manualConvert.motif.palette,bg:manualConvert.motif.bg,w:p.w,h:p.h})
+    :{patterns:[],sourceHoles:0,sourceMarks:0,sourceThin:0,features:[],silhouette:new Uint8Array(p.w*p.h),detected:false};
+  for(const candidate of topo.patterns)if(!finalBase.some(c=>signature(c.motif)===signature(candidate.motif)))all.push({...candidate,bgRemovedPx:manualConvert.bgRemovedPx,...evaluate(candidate.motif,r,orientation)});
+  if(topo.detected){for(const c of all)topologyLosses(c,topo,p.w);topologyLosses(baseline,topo,p.w);}
+  const featurePriority=p.colors<=2&&topo.detected;
+  const score=(c:Candidate)=>visual(c)+.12*c.complexity+(featurePriority?(.40*(c.featureLoss??0)+.12*(c.silhouetteLoss??0)):.20*(c.silhouetteLoss??0));
+  const finalRanked=[...new Map([baseline,...all].map(c=>[signature(c.motif),c])).values()].sort((a,b)=>score(a)-score(b));
+  const recommended=featurePriority?(finalRanked.find(c=>(c.silhouetteLoss??0)<=0.55)??finalRanked[0]):finalRanked[0];
   const distinct=finalRanked.filter(c=>signature(c.motif)!==signature(recommended.motif));
   const easy=distinct.filter(c=>c.complexity<recommended.complexity && visual(c)<=visual(recommended)+0.10).sort((a,b)=>a.complexity-b.complexity||visual(a)-visual(b))[0];
   const detail=distinct.filter(c=>c!==easy && visual(c)<visual(recommended)).sort((a,b)=>visual(a)-visual(b))[0];
+  const topology=all.filter(c=>c.id.startsWith('topo-')).sort((a,b)=>(a.featureLoss??1)-(b.featureLoss??1)||score(a)-score(b))[0];
   const protectedShape=all.find(c=>c.id==='shape-detail');
-  const protectedCandidate=protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
-  return {recommended,easy,detail,baseline,manual:all[0],protected:protectedCandidate,previous,all};
+  const protectedCandidate=topology&&signature(topology.motif)!==signature(recommended.motif)&&(topology.featureLoss??0)<(recommended.featureLoss??0)
+    ?topology
+    :protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
+  return {recommended,easy,detail,baseline,manual:all[0],protected:protectedCandidate,previous,topology,sourceDetailCount:topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all};
 }
