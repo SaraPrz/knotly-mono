@@ -469,7 +469,7 @@ export function Create() {
                 <b>{n(o.strings*cal.knotW,1)} {t('cm')}</b>
                 <span>{n(o.strings)} {t('baseStrings')}</span>
                 {o.recommended&&<em>{o.keepsHoles?(lang==='fa'?'جزئیات را نگه می‌دارد':'Keeps details'):(lang==='fa'?'بهترین گزینه':'Best available')}</em>}
-                {widthCheck.sourceHoles!==null&&<small data-testid={'width-holes-'+o.strings}>{n(o.holes)} / {n(widthCheck.sourceHoles)} {lang==='fa'?'جزئیات':'details'}</small>}
+                {widthCheck.sourceHoles!==null&&widthCheck.sourceHoles>0&&<small data-testid={'width-holes-'+o.strings}>{n(o.holes)} / {n(widthCheck.sourceHoles)} {lang==='fa'?'جزئیات':'details'}</small>}
               </button>)}
             </div>
             <p className="width-check-note" data-testid="width-detail-note">{widthDetailNote}</p>
