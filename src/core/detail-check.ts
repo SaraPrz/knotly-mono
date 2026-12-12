@@ -1,0 +1,114 @@
+// Width ↔ detail check. Converts the same picture at four real bracelet
+// widths and reports whether small enclosed features (eyes, holes, counters)
+// survive. This is a geometric count on the actual generated grids, not a
+// semantic recogniser or a claim about every source image.
+import { drawFramed, type ConvertParams } from './imageproc';
+import { generateCandidates } from './candidates';
+import { analyzeDetail, countEnclosedBackground, resampleEdited } from './gridops';
+import { hexToLab, labDist, rgbToOklab } from './color';
+import type { Motif, Orientation } from './types';
+
+export interface WidthOption {
+  strings: number;
+  w: number;
+  h: number;
+  motif: Motif;
+  holes: number;
+  keepsHoles: boolean;
+  changesPerRow: number;
+  isolated: number;
+  recommended: boolean;
+}
+
+export interface WidthCheck {
+  options: WidthOption[];
+  sourceHoles: number | null;
+  recommendedStrings: number | null;
+  basedOn: 'photo' | 'edited';
+}
+
+export interface SourceHoles {
+  count: number;
+  detected: boolean;
+}
+
+/** Count small enclosed background regions in a confidently two-tone source. */
+export function countSourceHoles(src: HTMLCanvasElement, p: ConvertParams, profile: { twoTone: boolean; transparent: boolean; bgColor?: string }): SourceHoles {
+  // Transparent artwork needs a different question: its eyes are usually
+  // opaque marks, not background holes. Do not invent a comparison there.
+  if (!profile.twoTone || profile.transparent || !profile.bgColor) return { count: 0, detected: false };
+  const size = 240;
+  const framed = drawFramed(src, p.frame, size, size, 1);
+  const d = framed.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, size, size).data;
+  const bg = hexToLab(profile.bgColor);
+  const isBg = (i: number) => {
+    if (d[i + 3] < 128) return true;
+    return labDist(rgbToOklab([d[i], d[i + 1], d[i + 2]]), bg) < 0.1;
+  };
+  const seen = new Uint8Array(size * size);
+  const stack = new Int32Array(size * size);
+  let count = 0;
+  const minArea = Math.max(6, Math.round(size * size * 0.0008));
+  const maxArea = Math.round(size * size * 0.12);
+  for (let start = 0; start < size * size; start++) {
+    if (seen[start] || !isBg(start * 4)) continue;
+    let top = 0, border = false, area = 0, minX = size, maxX = 0, minY = size, maxY = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top) {
+      const i = stack[--top], x = i % size, y = (i / size) | 0;
+      area++; minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      if (!x || !y || x === size - 1 || y === size - 1) border = true;
+      for (const j of [x ? i - 1 : -1, x + 1 < size ? i + 1 : -1, y ? i - size : -1, y + 1 < size ? i + size : -1]) {
+        if (j >= 0 && !seen[j] && isBg(j * 4)) { seen[j] = 1; stack[top++] = j; }
+      }
+    }
+    const bw = maxX - minX + 1, bh = maxY - minY + 1;
+    if (!border && area >= minArea && area <= maxArea && bw < size * 0.4 && bh < size * 0.4) count++;
+  }
+  return { count, detected: true };
+}
+
+export function dimsForStrings(src: HTMLCanvasElement, p: ConvertParams, orientation: Orientation, strings: number, cellAspect: number) {
+  const rad = (p.frame.rotate * Math.PI) / 180;
+  const c = Math.abs(Math.cos(rad)), s = Math.abs(Math.sin(rad));
+  const A = (src.width * c + src.height * s) / (src.width * s + src.height * c);
+  if (orientation === 'horizontal') {
+    return { w: Math.max(4, Math.min(160, Math.round((A * strings) / cellAspect))), h: strings };
+  }
+  return { w: strings, h: Math.max(4, Math.min(160, Math.round((strings / A) * cellAspect))) };
+}
+
+/** Convert one width option. The caller runs this across widths so the UI can
+ * paint between conversions instead of freezing on a single long task. */
+export function widthOption(src: HTMLCanvasElement, p: ConvertParams, orientation: Orientation, strings: number, cellAspect: number, edited: Motif | null): WidthOption {
+  const { w, h } = dimsForStrings(src, p, orientation, strings, cellAspect);
+  const candidate = edited
+    ? { motif: resampleEdited(edited, w, h) }
+    : generateCandidates(src, { ...p, w, h, cellAspect }, orientation).recommended;
+  const motif = candidate.motif;
+  const detail = analyzeDetail(motif, orientation);
+  return {
+    strings, w, h, motif,
+    holes: countEnclosedBackground(motif),
+    keepsHoles: false,
+    changesPerRow: detail.changesPerRow,
+    isolated: detail.isolated,
+    recommended: false,
+  };
+}
+
+export function finishWidthCheck(options: WidthOption[], source: SourceHoles, basedOn: 'photo' | 'edited'): WidthCheck {
+  let recommendedStrings: number | null = null;
+  if (source.detected && source.count > 0) {
+    const keeping = options.filter((o) => o.holes >= source.count).sort((a, b) => a.strings - b.strings);
+    // If no allowed width keeps every enclosed detail, recommend the option
+    // that keeps the most, but the option itself must not claim "keeps details".
+    recommendedStrings = (keeping[0] ?? options.slice().sort((a, b) => b.holes - a.holes || a.strings - b.strings)[0])?.strings ?? null;
+  }
+  return {
+    options: options.map((o) => ({ ...o, keepsHoles: source.detected ? o.holes >= source.count : false, recommended: o.strings === recommendedStrings })),
+    sourceHoles: source.detected ? source.count : null,
+    recommendedStrings,
+    basedOn,
+  };
+}

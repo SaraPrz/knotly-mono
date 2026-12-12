@@ -14,6 +14,14 @@ async function checkViewport(page){
   const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll('main *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.right>innerWidth+2||r.left< -2)&&!e.closest('.hscroll,.pattern-scroll,.seg,.thumbs');}).slice(0,12).map(e=>({tag:e.tagName,cls:typeof e.className==='string'?e.className:'svg',width:Math.round(e.getBoundingClientRect().width)}))}));
   assert.ok(layout.scroll<=layout.width+1,JSON.stringify(layout));
 }
+async function waitDraft(page,pred){
+  for(let i=0;i<160;i++){
+    const v=await page.evaluate(async()=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});if(!db.objectStoreNames.contains('kv')){db.close();return null;}const v=await new Promise(res=>{const r=db.transaction('kv').objectStore('kv').get('create-draft');r.onsuccess=()=>res(r.result);});db.close();return v??null;});
+    if(v&&pred(v))return v;
+    await page.waitForTimeout(100);
+  }
+  throw new Error('draft was not written in time');
+}
 try {
   const url = 'http://127.0.0.1:5173';
   for (let i = 0; i < 50; i++) {
@@ -35,11 +43,16 @@ try {
   await page.evaluate(()=>caches.open('knotly-sentinel'));
   await page.goto(url + '/dist/');
   await page.getByTestId('cta-create').waitFor();
+  await page.evaluate(()=>{window.__pageMarker='m1';});
   await page.screenshot({path:'.test/browser/home-en.png',fullPage:true});
   await page.getByTestId('cta-create').click();
+  await page.getByTestId('draft-restoring').waitFor({state:'detached'});
+  await page.getByTestId('file-input').waitFor({state:'attached'});
   await page.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
   await page.getByTestId('journey-next').waitFor();
   await page.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled);
+  // The first service-worker claim must not silently reload the page.
+  assert.equal(await page.evaluate(()=>window.__pageMarker),'m1');
   assert.equal(await page.locator('.mono-result').getAttribute('data-processing'),'worker');
   assert.equal(await page.getByTestId('width-24').count(),0);
   await checkViewport(page);await page.screenshot({path:'.test/browser/journey-design-en.png',fullPage:true});
@@ -75,6 +88,9 @@ try {
   await page.screenshot({path:'.test/browser/journey-size-en.png',fullPage:true});await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.setViewportSize({width:390,height:844});
   await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();assert.equal(await page.getByTestId('review-tryon').count(),0);assert.equal(await page.getByTestId('wrist-canvas').count(),0);
   await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');await page.getByTestId('preview-source').click();await page.getByTestId('preview-woven').click();await checkViewport(page);
+  const backRadio=page.getByTestId('review-view').getByRole('radio',{name:'Back'});await backRadio.click();assert.equal(await backRadio.getAttribute('aria-checked'),'true');
+  await page.screenshot({path:'.test/browser/review-back-en.png',fullPage:true});
+  await page.getByTestId('review-view').getByRole('radio',{name:'Front'}).click();
   await page.screenshot({path:'.test/browser/journey-review-en.png',fullPage:true});
   await page.getByTestId('generate').click();
   await page.waitForURL(/#\/project\//);
@@ -118,6 +134,50 @@ try {
   await page.getByTestId('normal-action').waitFor();await checkViewport(page);
   await page.screenshot({path:'.test/browser/normal-candy-en.png',fullPage:true});
   const normalAction=await page.getByTestId('normal-action').textContent();await page.reload();await page.getByTestId('normal-action').waitFor();assert.equal(await page.getByTestId('normal-action').textContent(),normalAction);
+  // Character artwork: the width check must show the real detail loss, and the
+  // edited draft must survive a full reload.
+  await page.goto(url+'/dist/#/create');
+  await page.getByTestId('draft-restoring').waitFor({state:'detached'});
+  await page.getByTestId('file-input').waitFor({state:'attached'});
+  await page.getByTestId('file-input').setInputFiles('tests/images/character.png');
+  await page.getByTestId('journey-next').waitFor();
+  await page.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await page.screenshot({path:'.test/browser/character-design-en.png',fullPage:true});
+  await page.getByTestId('journey-next').click();
+  await page.getByTestId('width-detail-check').waitFor();
+  await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:120000});
+  const holes8=await page.getByTestId('width-holes-8').textContent(),holes12=await page.getByTestId('width-holes-12').textContent();
+  assert.ok(holes8.includes('0 / 2'),'narrow width should lose both eyes: '+holes8);
+  assert.ok(holes12.includes('2 / 2'),'3.6 cm should keep both eyes: '+holes12);
+  assert.equal(await page.getByTestId('width-check-12').locator('em').count(),1);
+  await page.getByTestId('width-check-8').click();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=width-detail-note]')?.textContent?.includes('0 of 2'));
+  await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-en.png',fullPage:true});
+  await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-320.png',fullPage:true});
+  await page.setViewportSize({width:430,height:900});await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-430.png',fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  await page.getByTestId('size-edit-pattern').click();
+  await page.getByTestId('draft-grid').waitFor();
+  await page.getByTestId('draft-color-1').click();
+  await page.getByTestId('draft-grid').click({position:{x:12,y:12}});
+  const charEditedPixel=await page.getByTestId('draft-grid').evaluate(c=>Array.from(c.getContext('2d').getImageData(12,12,1,1).data));
+  await page.getByTestId('draft-apply').click();
+  await page.getByTestId('size-edit-pattern').waitFor();
+  await waitDraft(page,v=>!!v.editedMaster);
+  await page.reload();
+  await page.getByTestId('stage-1').waitFor({timeout:60000});
+  assert.equal(await page.getByTestId('stage-1').getAttribute('aria-current'),'step');
+  await page.getByTestId('stage-0').click();
+  await page.getByTestId('manual-pattern-active').waitFor();
+  await page.getByTestId('edit-draft-pattern').click();
+  await page.getByTestId('draft-grid').waitFor();
+  const charRestoredPixel=await page.getByTestId('draft-grid').evaluate(c=>Array.from(c.getContext('2d').getImageData(12,12,1,1).data));
+  assert.deepEqual(charRestoredPixel,charEditedPixel);
+  await page.getByTestId('draft-apply').click();
+  await page.screenshot({path:'.test/browser/draft-restored-en.png',fullPage:true});
+  page.once('dialog',d=>d.accept());
+  await page.locator('.topbar').getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByTestId('file-input').waitFor({state:'attached'});
   await page.goto(url + '/dist/#/learn/materials');
   await page.getByTestId('lesson-next').waitFor();
   await page.getByTestId('lesson-next').click();
@@ -137,6 +197,8 @@ try {
   await page.goto(url+'/dist/#/project/'+projectId);
   await page.waitForURL(/#\/project\//);
   await page.goto(url+'/dist/#/create');
+  await page.getByTestId('draft-restoring').waitFor({state:'detached'});
+  await page.getByTestId('file-input').waitFor({state:'attached'});
   await page.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('data-processing')==='worker'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   assert.equal(await page.locator('.mono-result').getAttribute('data-processing'),'worker');

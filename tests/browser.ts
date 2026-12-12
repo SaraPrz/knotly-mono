@@ -3,9 +3,11 @@ import * as ip from '../src/core/imageproc';
 import { generateCandidates } from '../src/core/candidates';
 import {exteriorMask} from '../src/core/subject-background';
 import {normalPractice} from '../src/core/normal-practice';
-import {resampleEdited} from '../src/core/gridops';
+import {resampleEdited, countEnclosedBackground} from '../src/core/gridops';
 import {stringsForWidth} from '../src/core/wrist-fit';
 import {profileSource,focusSubject} from '../src/core/source-profile';
+import {countSourceHoles,finishWidthCheck,widthOption} from '../src/core/detail-check';
+import * as draftStore from '../src/core/draft';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION } from '../src/core/compose';
 import { buildPlan, validatePlan } from '../src/core/engine';
 import { measure } from '../src/core/calc';
@@ -39,6 +41,13 @@ async function run() {
   const tp=profileSource(transparent);if(!tp.twoTone||tp.bgColor!=='#111111')out.failures.push('transparent light icon needs contrasting background');
   out.cases += 7;
   const edited={w:4,h:4,palette:['#000000','#ffffff'],bg:0,cells:[0,0,0,0,0,1,1,0,0,1,1,0,0,0,0,0]};const large=resampleEdited(edited,8,8);if(large.cells.filter(v=>v===1).length!==16||resampleEdited(edited,4,4)!==edited||edited.cells.filter(v=>v===1).length!==4)out.failures.push('edited grid resample');out.cases++;
+  // Downscaling an edited grid must keep enclosed one-cell eyes.
+  const eyeCells=new Array(20*20).fill(1);eyeCells[10*20+4]=0;eyeCells[10*20+15]=0;
+  const eyeMotif={w:20,h:20,palette:['#000000','#ffffff'],bg:0,cells:eyeCells};
+  if(countEnclosedBackground(eyeMotif)!==2)out.failures.push('enclosed hole count');
+  const eyeSmall=resampleEdited(eyeMotif,10,10);
+  if(countEnclosedBackground(eyeSmall)!==2)out.failures.push('edited downscale lost enclosed eyes');
+  out.cases++;
   if(stringsForWidth(2,.3)!==7||stringsForWidth(.1,.3)!==4||stringsForWidth(100,.3)!==40)out.failures.push('width rounding');out.cases++;
   const a=document.createElement('canvas');a.width=a.height=80;const ax=a.getContext('2d')!;ax.fillStyle='#ffffff';ax.fillRect(0,0,80,80);ax.fillStyle='#171717';ax.fillRect(16,16,48,48);ax.fillStyle='#ffffff';ax.fillRect(28,28,8,8);ax.fillRect(44,28,8,8);
   const ex=exteriorMask(ax.getImageData(0,0,80,80),{mode:'replace',tolerance:10});if(!ex.mask[0]||ex.mask[32*80+32])out.failures.push('exterior mask erased enclosed white detail');
@@ -75,8 +84,34 @@ async function run() {
     out.comparisons.push({tag,baseline:info(set.baseline),previous:prev,recommended:next,candidates:set.all.map(info),woven});
   }
   record('mask-original.png vertical s12 c2',shapeSet,'vertical');
-  const imgs = ['landscape.jpg', 'heart_transparent.png', 'cat.webp', 'text.png', 'busy.png'];
   const cal = DEFAULT_CALIBRATION.standard;
+  // Independent character fixture: the narrowest preset that keeps both eye
+  // holes must be found from the real conversions, not a hard-coded label.
+  const charSrc=await ip.loadImage(await (await fetch('./images/character.png')).blob());
+  const charProfile=profileSource(charSrc),charFocused=focusSubject(charSrc)??charSrc;
+  const charAspect=cal.rowH/cal.knotW;
+  const charParams={...ip.defaultParams(24,16,charAspect),colors:charProfile.suggestedColors,bgColor:charProfile.bgColor??'#111111'};
+  const charHoles=countSourceHoles(charFocused,charParams,charProfile);
+  if(!charHoles.detected||charHoles.count!==2)out.failures.push('character source hole detection '+JSON.stringify(charHoles));
+  const charOptions=[8,12,16].map(s=>widthOption(charFocused,charParams,'horizontal',s,charAspect,null));
+  const charCheck=finishWidthCheck(charOptions,charHoles,'photo');
+  if(charCheck.recommendedStrings!==12)out.failures.push('width recommendation '+JSON.stringify({rec:charCheck.recommendedStrings,holes:charOptions.map(o=>[o.strings,o.holes])}));
+  if(charOptions[0].holes>=2)out.failures.push('narrow width unexpectedly retained both eyes');
+  if(!charCheck.options[1].keepsHoles)out.failures.push('3.6 cm option did not keep both eyes');
+  out.cases+=2;
+  // Draft round-trip and revision ordering: a stale write must not erase edits.
+  const draftCanvas=document.createElement('canvas');draftCanvas.width=4;draftCanvas.height=4;
+  draftCanvas.getContext('2d')!.fillStyle='#ffffff';draftCanvas.getContext('2d')!.fillRect(0,0,4,4);
+  const draftMotif={w:4,h:4,palette:['#000000','#ffffff'],bg:0,cells:new Array(16).fill(1)};
+  const draftState={stage:1 as const,imgName:'draft-test',orientation:'horizontal' as const,strings:8,lenAuto:true,len:24,wrist:16,layout:'single' as const,manualLength:null,baseThread:null,focusApplied:false,params:ip.defaultParams(4,4,1),editedMaster:draftMotif};
+  await draftStore.saveDraft({state:draftState,src:draftCanvas,sourceOriginal:draftCanvas,subjectMask:null},2);
+  await draftStore.saveDraft({state:{...draftState,editedMaster:null},src:draftCanvas,sourceOriginal:draftCanvas,subjectMask:null},1);
+  const draftLoaded=await draftStore.loadDraft();
+  if(!draftLoaded||!draftLoaded.state.editedMaster||draftLoaded.state.stage!==1||draftLoaded.src?.width!==4)out.failures.push('draft round-trip or revision guard failed');
+  await draftStore.clearDraft();
+  if(await draftStore.loadDraft()!==null)out.failures.push('draft was not cleared');
+  out.cases++;
+  const imgs = ['landscape.jpg', 'heart_transparent.png', 'cat.webp', 'text.png', 'busy.png'];
   for (const name of imgs) {
     const blob = await (await fetch('./images/' + name)).blob();
     const src = await ip.loadImage(blob);

@@ -338,9 +338,92 @@ export function refineSupportedCells(
   return cells;
 }
 
-/** Resample an edited motif from its original edit grid (never chained previews). */
+/** Number of background regions fully enclosed by the motif (eyes, holes,
+ * counters). Four-connectivity keeps diagonal background joins separate, so a
+ * one-cell eye is counted as a hole rather than leaking into the outside. */
+export function countEnclosedBackground(m: Motif, maxShare = 0.2): number {
+  const { w, h, cells, bg } = m;
+  const seen = new Uint8Array(w * h);
+  const stack = new Int32Array(w * h);
+  let holes = 0;
+  for (let start = 0; start < cells.length; start++) {
+    if (seen[start] || cells[start] !== bg) continue;
+    let top = 0, border = false, area = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top) {
+      const i = stack[--top], x = i % w, y = (i / w) | 0;
+      area++;
+      if (!x || !y || x === w - 1 || y === h - 1) border = true;
+      for (const j of [x ? i - 1 : -1, x + 1 < w ? i + 1 : -1, y ? i - w : -1, y + 1 < h ? i + w : -1]) {
+        if (j >= 0 && !seen[j] && cells[j] === bg) { seen[j] = 1; stack[top++] = j; }
+      }
+    }
+    if (!border && area <= Math.max(1, Math.floor(w * h * maxShare))) holes++;
+  }
+  return holes;
+}
+
+/**
+ * Resample an edited motif from its original edit grid (never chained previews).
+ * Downscaling uses area-majority instead of dropping every other cell, then
+ * re-locks small enclosed source features (an eye, highlight or counters) into
+ * one target cell. Without this a 1–2 cell eye can silently vanish when the
+ * bracelet gets narrower; the source grid remains authoritative.
+ */
 export function resampleEdited(m:Motif,w:number,h:number):Motif{
  if(w===m.w&&h===m.h)return m;
- const cells=Array.from({length:w*h},(_,i)=>m.cells[Math.min(m.h-1,Math.floor((Math.floor(i/w)+.5)*m.h/h))*m.w+Math.min(m.w-1,Math.floor((i%w+.5)*m.w/w))]);
+ if(w>=m.w&&h>=m.h){
+  const cells=Array.from({length:w*h},(_,i)=>m.cells[Math.min(m.h-1,Math.floor((Math.floor(i/w)+.5)*m.h/h))*m.w+Math.min(m.w-1,Math.floor((i%w+.5)*m.w/w))]);
+  return {...m,w,h,cells,palette:m.palette.slice()};
+ }
+ const cells=new Array<number>(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const x0=Math.floor(x*m.w/w),x1=Math.max(x0+1,Math.floor((x+1)*m.w/w));
+  const y0=Math.floor(y*m.h/h),y1=Math.max(y0+1,Math.floor((y+1)*m.h/h));
+  const count=new Map<number,number>();
+  for(let sy=y0;sy<y1;sy++)for(let sx=x0;sx<x1;sx++){const v=m.cells[sy*m.w+sx];count.set(v,(count.get(v)??0)+1);}
+  let best=m.bg,top=-1;
+  for(const [v,n] of count)if(n>top||(n===top&&v===m.bg)){top=n;best=v;}
+  cells[y*w+x]=best;
+ }
+ // Find small enclosed components in the source and keep one representative cell.
+ const seen=new Uint8Array(m.w*m.h),stack=new Int32Array(m.w*m.h);
+ const maxArea=Math.max(2,Math.round(m.w*m.h*0.025));
+ const locks=new Map<number,{color:number;score:number}>();
+ for(let start=0;start<m.cells.length;start++){
+  if(seen[start])continue;
+  const color=m.cells[start];
+  let top=0,border=false,area=0,minX=m.w,maxX=0,minY=m.h,maxY=0;
+  const perimeter=new Map<number,number>();
+  stack[top++]=start;seen[start]=1;
+  while(top){
+   const i=stack[--top],x=i%m.w,y=(i/m.w)|0;
+   area++;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+   if(!x||!y||x===m.w-1||y===m.h-1)border=true;
+   for(const j of [x?i-1:-1,x+1<m.w?i+1:-1,y?i-m.w:-1,y+1<m.h?i+m.w:-1]){
+    if(j<0)continue;
+    if(m.cells[j]===color){if(!seen[j]){seen[j]=1;stack[top++]=j;}}
+    else perimeter.set(m.cells[j],(perimeter.get(m.cells[j])??0)+1);
+   }
+  }
+  if(border||area>maxArea||area>m.w*m.h*0.08||!perimeter.size)continue;
+  const [surround,count]=[...perimeter].sort((a,b)=>b[1]-a[1])[0];
+  const perimeterTotal=[...perimeter.values()].reduce((a,b)=>a+b,0);
+  if(perimeter.size!==1||count/perimeterTotal<0.92||surround===color)continue;
+  if(hexDist(m.palette[color],m.palette[surround])<0.1)continue;
+  const cx=(minX+maxX+1)/2,cy=(minY+maxY+1)/2;
+  const tx=Math.max(0,Math.min(w-1,Math.floor(cx/m.w*w))),ty=Math.max(0,Math.min(h-1,Math.floor(cy/m.h*h)));
+  const ti=ty*w+tx;
+  if(cells[ti]===color)continue;
+  // Only preserve a feature where the reduced cell really is mostly the
+  // surrounding colour; do not displace a larger region's majority vote.
+  if(cells[ti]!==surround)continue;
+  const score=area*hexDist(m.palette[color],m.palette[surround]);
+  const prev=locks.get(ti);
+  if(!prev||score>prev.score)locks.set(ti,{color,score});
+ }
+ const maxLocks=Math.max(2,Math.round(w*h*0.06));
+ const ordered=[...locks].sort((a,b)=>b[1].score-a[1].score).slice(0,maxLocks);
+ for(const [i,v] of ordered)cells[i]=v.color;
  return {...m,w,h,cells,palette:m.palette.slice()};
 }

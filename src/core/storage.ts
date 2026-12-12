@@ -115,6 +115,13 @@ export async function setKV<T>(key: string, v: T): Promise<void> {
     mem.kv.set(key, v);
   }
 }
+export async function deleteKV(key: string): Promise<void> {
+  try {
+    await tx('kv', 'readwrite', (s) => s.delete(key));
+  } catch {
+    mem.kv.delete(key);
+  }
+}
 
 export async function requestPersistence() {
   try {

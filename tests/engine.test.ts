@@ -160,6 +160,30 @@ test('grid ops keep dimensions and content consistent', () => {
 });
 
 
+test('edited downscale keeps enclosed eyes and does not invent colours', () => {
+  const w = 20, h = 20;
+  const cells = new Array(w * h).fill(1);
+  // Two one-cell eyes, plus a border background cell (not a hole).
+  cells[10 * w + 4] = 0;
+  cells[10 * w + 15] = 0;
+  cells[0] = 0;
+  const m: Motif = { w, h, cells, palette: ['#000000', '#ffffff'], bg: 0 };
+  assert.equal(ops.countEnclosedBackground(m), 2);
+  const small = ops.resampleEdited(m, 10, 10);
+  assert.equal(small.w, 10);
+  assert.equal(small.h, 10);
+  assert.deepEqual(small.palette, m.palette);
+  assert.ok(small.cells.every((v) => v === 0 || v === 1));
+  assert.equal(ops.countEnclosedBackground(small), 2, 'both eyes survive a half-width edit');
+  // A uniform plate must stay uniform.
+  const plate: Motif = { w: 12, h: 12, cells: new Array(144).fill(1), palette: ['#000000', '#ffffff'], bg: 0 };
+  assert.ok(ops.resampleEdited(plate, 6, 6).cells.every((v) => v === 1));
+  // Upscaling keeps every source cell represented and is idempotent.
+  const up = ops.resampleEdited(m, 40, 40);
+  assert.equal(up.w, 40);
+  assert.equal(up.cells[20 * 40 + 8], 0);
+});
+
 test('source-aware cleanup retains real eye holes and diagonal strokes', () => {
   const diagonal = [1,0,0,0,1,0,0,0,1];
   const votes = diagonal.map((c) => c ? [80,20] : [100,0]);
