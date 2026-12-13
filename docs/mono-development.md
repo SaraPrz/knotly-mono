@@ -103,6 +103,39 @@ The Size stage now compares detail-safe patterns and reports a stable source det
 - New browser assertions cover the Knot school, First Alpha route, detail width comparisons, draft failure/recovery and the absence of a back view.
 
 ### Validation and remaining limits
-Node tests: 14. Chromium: 183 checks (the conversion matrix plus the new UI routes), all passing locally and in CI. `npm run benchmark` writes `.test/bench/results.json` and `comparison.html`; it is a manual/local step in this milestone because the available GitHub token cannot modify workflow files. CI still runs the browser matrix and uploads its existing comparison artifacts.
+Node tests: 15. Chromium: 183 checks (the conversion matrix plus the new UI routes), all passing locally and in CI. `npm run benchmark` writes `.test/bench/results.json` and `comparison.html`; it is a manual/local step in this milestone because the available GitHub token cannot modify workflow files. CI still runs the browser matrix and uploads its existing comparison artifacts.
 
-Still outstanding: physical weaving of every knot and technique, real Android device testing, an independent real-art holdout, perceptual review of complex multi-colour illustrations, and a full security audit. No wrist simulator has been reintroduced.
+Still outstanding: physical weaving of every knot and technique, real Android device testing, perceptual review of complex multi-colour illustrations, and a full security audit. No wrist simulator has been reintroduced.
+
+## Source-only details, width consistency and independent holdout
+
+### Width and detail accuracy
+- `src/core/source-details.ts` detects enclosed holes and small interior marks on a fixed 48-cell analysis grid with 8× supersampling. It never reads a generated pattern. The Size screen uses this report as the denominator; the old circular count from the best generated grid is gone.
+- `analyzeSourceDetails` reports `detected` and `uncertain`. When uncertain (for example 172 candidate features on the Hokusai print), the Size screen hides the detail count and the width recommendation rather than printing a misleading `x / 172`.
+- `widthOption` calls `generateCandidates` for each width and returns the ranked winner. Selecting a width card activates that exact candidate key. A browser assertion compares the preview's `data-signature` with the active result's signature.
+- The practical ceiling is calibrated centimetres (`PRACTICAL_MAX_CM = 4.8`), not a fixed string count. Presets are 1.5, 2.1, 2.4, 3.0, 3.6, 4.8 and 7.2 cm. A width is recommended only if it keeps every detected detail; otherwise the note names the wider width and does not invent a narrower one.
+- Edited patterns remain the source of truth: previews, the active result, the saved project, materials and weaving all use the same edited master.
+
+### Ranking guards found by the holdout
+- A hole now counts as preserved only when the knot is background and at least two orthogonal neighbours are foreground (`holeIsIntact`). Before this, an almost blank grid kept every source hole by deleting the artwork.
+- A detail-first recommendation must keep at least one visible hole or mark, retain at least half the foreground area of the best candidate, and keep silhouette loss at or below 0.55. If no candidate keeps a detected detail, the best shape wins instead of an empty or inverted grid.
+- Transparent topology candidates now receive the prepared pattern's actual background index instead of assuming palette index 0.
+- These guards were driven by failures in the independent holdout, but they are general rules, not per-image exceptions.
+
+### Pattern editor
+- The editor recovers an unsaved session after a reload from `pattern-editor:<sessionKey>`, shows a Keep/Discard banner, and deletes the key on Apply, Cancel or Discard.
+- Added Fit, zoom −/+, a zoom slider and a Pan tool; drawing and navigation are separate. A coordinate readout shows row and column. Redo is available alongside undo.
+- Narrow layout uses a full-height sheet at 520 px and below; the Apply button stays outside the scrollable grid. Browser regression covers reload recovery and that editor edits reach the saved project.
+
+### Coach and troubleshooting
+- Each step now states exactly what to **hold** (for a hitch, the numbered base string, pinned taut) and what to **move** (the named working thread, with over/through/pull wording that follows the selected half-hitch phase).
+- A collapsible troubleshooting list covers a knot showing the base colour, a reversed direction, loose tension, wavy edges and a failed colour switch. Manual confirmation and exact saved action/hitch-phase restoration are unchanged.
+- No hand tracking or physical validation is claimed.
+
+### Independent holdout
+- Added `tests/holdout/` with five licensed images and `tests/holdout/LICENSE.md`: Met Open Access public-domain works, CC BY 4.0 Twemoji art, a CC0 Simple Icons mark and a CC0 pixel-art sprite. `node scripts/holdout.mjs` writes `.test/holdout/` and never feeds back into ranking.
+- Honest results: the fox character is good at 3.6–4.8 cm; the OSI logo is recognizable at 4.8 cm but empty at 1.5–3.6 cm; the Great Wave, a low-quality JPEG painting and pixel-art internal detail are not reliably recognizable. Complex line art remains beyond a 16-string bracelet. See `docs/conversion-benchmark.md`.
+
+### Validation
+- Typecheck and build pass. Node tests: 15. Chromium: 183 checks, including the width-preview/result signature, editor reload recovery, hold/move coach text, troubleshooting, and import → size → review → first woven row at 320, 390 and 430 px. Screenshots: `mobile-design/size/review/coach-{320,430}.png`, `draft-editor-en.png`, `width-detail-{en,320,430}.png`.
+- The CI workflow, deployment gate and main branch are unchanged. The benchmark and holdout are manual/local steps because the available GitHub token cannot modify workflow files.

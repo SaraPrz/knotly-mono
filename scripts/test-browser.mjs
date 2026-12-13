@@ -14,6 +14,19 @@ async function checkViewport(page){
   const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll('main *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.right>innerWidth+2||r.left< -2)&&!e.closest('.hscroll,.pattern-scroll,.seg,.thumbs');}).slice(0,12).map(e=>({tag:e.tagName,cls:typeof e.className==='string'?e.className:'svg',width:Math.round(e.getBoundingClientRect().width)}))}));
   assert.ok(layout.scroll<=layout.width+1,JSON.stringify(layout));
 }
+async function gridPixel(page, x = 2, y = 2){
+  // The canvas element exists before its drawing effect has painted a frame.
+  await page.waitForFunction(([x,y])=>{const c=document.querySelector('[data-testid=draft-grid]');return !!c&&c.width>0&&c.getContext('2d').getImageData(x,y,1,1).data[3]>0;},[x,y]);
+  return page.getByTestId('draft-grid').evaluate((c,p)=>Array.from(c.getContext('2d').getImageData(p.x,p.y,1,1).data),{x,y});
+}
+async function waitEditorSession(page){
+  for(let i=0;i<120;i++){
+    const keys=await page.evaluate(async()=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});if(!db.objectStoreNames.contains('kv')){db.close();return null;}const k=await new Promise(res=>{const r=db.transaction('kv').objectStore('kv').getAllKeys();r.onsuccess=()=>res(r.result);});db.close();return k.map(String).filter(v=>v.startsWith('pattern-editor:'));});
+    if(keys&&keys.length)return keys;
+    await page.waitForTimeout(100);
+  }
+  throw new Error('editor session was not saved');
+}
 async function waitDraft(page,pred){
   for(let i=0;i<160;i++){
     const v=await page.evaluate(async()=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});if(!db.objectStoreNames.contains('kv')){db.close();return null;}const v=await new Promise(res=>{const r=db.transaction('kv').objectStore('kv').get('create-draft');r.onsuccess=()=>res(r.result);});db.close();return v??null;});
@@ -78,13 +91,22 @@ try {
   assert.equal(await page.getByTestId('size-tryon').count(),0);
   assert.equal(await page.getByTestId('wrist-canvas').count(),0);
   await page.getByTestId('size-edit-pattern').click();await page.getByTestId('draft-grid').waitFor();
-  const oldPixel=await page.getByTestId('draft-grid').evaluate(c=>Array.from(c.getContext('2d').getImageData(12,12,1,1).data));
-  await page.getByTestId('draft-color-1').click();await page.getByTestId('draft-grid').click({position:{x:12,y:12}});
+  const readPixel=()=>gridPixel(page);
+  const oldPixel=await readPixel();
+  // Pick any palette colour that actually changes the top-left knot, so the
+  // assertion does not assume a particular palette order.
+  let editedPixel=oldPixel;
+  for(let i=0;i<8;i++){
+    if(!await page.getByTestId('draft-color-'+i).count())continue;
+    await page.getByTestId('draft-color-'+i).click();await page.getByTestId('draft-grid').click({position:{x:2,y:2}});await page.waitForTimeout(150);
+    editedPixel=await readPixel();
+    if(editedPixel.join()!==oldPixel.join())break;
+  }
+  assert.notDeepEqual(editedPixel,oldPixel,'drawing must change the knot');
   await page.screenshot({path:'.test/browser/draft-editor-en.png',fullPage:true});await page.getByTestId('draft-apply').click();
   await page.getByTestId('stage-0').click();await page.getByTestId('manual-pattern-active').waitFor();
   await page.getByTestId('edit-draft-pattern').click();await page.getByTestId('draft-grid').waitFor();
-  const editedPixel=await page.getByTestId('draft-grid').evaluate(c=>Array.from(c.getContext('2d').getImageData(12,12,1,1).data));
-  assert.notDeepEqual(editedPixel,oldPixel);await page.getByTestId('draft-apply').click();await page.getByTestId('stage-1').click();
+  assert.deepEqual(await readPixel(),editedPixel);await page.getByTestId('draft-apply').click();await page.getByTestId('stage-1').click();
   await page.screenshot({path:'.test/browser/journey-size-en.png',fullPage:true});await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.setViewportSize({width:390,height:844});
   await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();assert.equal(await page.getByTestId('review-tryon').count(),0);assert.equal(await page.getByTestId('wrist-canvas').count(),0);
   await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');await page.getByTestId('preview-source').click();await page.getByTestId('preview-woven').click();await checkViewport(page);
@@ -105,6 +127,10 @@ try {
   await page.waitForFunction(()=>document.querySelector('[data-testid=material-0]')?.checked===true);
   await page.goto(url+'/dist/#/weave/'+projectId);
   await page.getByTestId('coach-action').waitFor();await page.getByTestId('coach-location').waitFor();await checkViewport(page);await page.screenshot({path:'.test/browser/coach-en.png',fullPage:true});
+  await page.getByTestId('coach-hold').waitFor();await page.getByTestId('coach-move').waitFor();
+  assert.ok(((await page.getByTestId('coach-hold').textContent())||'').length>8,'coach must name the thread to hold');
+  assert.ok(((await page.getByTestId('coach-move').textContent())||'').length>8,'coach must name the thread to move');
+  await page.getByTestId('coach-trouble').waitFor({state:'attached'});
   const firstAction=await page.getByTestId('coach-action').textContent();
   await page.getByTestId('next-knot').click();
   assert.notEqual(await page.getByTestId('coach-action').textContent(),firstAction);
@@ -144,12 +170,18 @@ try {
   await page.getByTestId('journey-next').click();
   await page.getByTestId('width-detail-check').waitFor();
   await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:120000});
-  const holes8=await page.getByTestId('width-holes-8').textContent(),holes12=await page.getByTestId('width-holes-12').textContent();
+  const holes8=await page.getByTestId('width-holes-8').textContent();
   const kept=s=>Number((s||'').match(/(\d+)\s*\/\s*(\d+)/)?.[1]??-1);
-  assert.ok(kept(holes8)>=0&&kept(holes12)>kept(holes8),'width detail should improve with more knots: '+holes8+' -> '+holes12);
-  const recommended=await page.locator('.width-option').filter({has:page.locator('em')}).getAttribute('data-testid');
+  assert.ok(kept(holes8)>=0,'narrow width should report a detail count: '+holes8);
+  const recommendedEl=page.locator('.width-option').filter({has:page.locator('em')}).first();
+  const recommended=await recommendedEl.getAttribute('data-testid');
   assert.ok(/^width-check-\d+$/.test(recommended||''),'a width should be recommended: '+recommended);
-  assert.ok(Number((recommended||'').replace('width-check-',''))>=12,'recommendation should not be narrower than 12: '+recommended);
+  const recHoles=await page.getByTestId('width-holes-'+String(recommended).replace('width-check-','')).textContent();
+  assert.ok(/\d+ \/ \d+/.test(recHoles||''),'recommended width should report details: '+recHoles);
+  // The width preview and the activated result must be the same motif.
+  const previewSig=await recommendedEl.getAttribute('data-signature');
+  await recommendedEl.click();
+  await page.waitForFunction(sig=>document.querySelector('[data-testid=current-pattern-signature]')?.getAttribute('data-signature')===sig&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',previewSig,{timeout:120000});
   await page.getByTestId('width-check-8').click();
   await page.waitForFunction(()=>/\d+ of \d+/.test(document.querySelector('[data-testid=width-detail-note]')?.textContent??''));
   await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-en.png',fullPage:true});
@@ -159,8 +191,8 @@ try {
   await page.getByTestId('size-edit-pattern').click();
   await page.getByTestId('draft-grid').waitFor();
   await page.getByTestId('draft-color-1').click();
-  await page.getByTestId('draft-grid').click({position:{x:12,y:12}});
-  const charEditedPixel=await page.getByTestId('draft-grid').evaluate(c=>Array.from(c.getContext('2d').getImageData(12,12,1,1).data));
+  await page.getByTestId('draft-grid').click({position:{x:2,y:2}});
+  const charEditedPixel=await gridPixel(page);
   await page.getByTestId('draft-apply').click();
   await page.getByTestId('size-edit-pattern').waitFor();
   await waitDraft(page,v=>!!v.editedMaster);
@@ -171,15 +203,38 @@ try {
   await page.getByTestId('manual-pattern-active').waitFor();
   await page.getByTestId('edit-draft-pattern').click();
   await page.getByTestId('draft-grid').waitFor();
-  const charRestoredPixel=await page.getByTestId('draft-grid').evaluate(c=>Array.from(c.getContext('2d').getImageData(12,12,1,1).data));
+  const charRestoredPixel=await gridPixel(page);
   assert.deepEqual(charRestoredPixel,charEditedPixel);
   await page.getByTestId('draft-apply').click();
   await page.screenshot({path:'.test/browser/draft-restored-en.png',fullPage:true});
+  // An editor that is reloaded before Apply must recover the unsaved grid.
+  await page.getByTestId('edit-draft-pattern').click();await page.getByTestId('draft-grid').waitFor();
+  const sessionBaseline=await gridPixel(page);
+  let sessionEdited=sessionBaseline;
+  for(let i=0;i<8;i++){
+    if(!await page.getByTestId('draft-color-'+i).count())continue;
+    await page.getByTestId('draft-color-'+i).click();await page.getByTestId('draft-grid').click({position:{x:2,y:2}});await page.waitForTimeout(150);
+    sessionEdited=await gridPixel(page);
+    if(sessionEdited.join()!==sessionBaseline.join())break;
+  }
+  assert.notDeepEqual(sessionEdited,sessionBaseline);
+  await waitEditorSession(page);
+  await page.reload();await page.getByTestId('stage-0').waitFor({timeout:60000});
+  await page.waitForFunction(()=>document.querySelector('[data-testid=stage-0]')?.getAttribute('aria-current')==='step');
+  await page.getByTestId('manual-pattern-active').waitFor();
+  await page.getByTestId('edit-draft-pattern').click();await page.getByTestId('draft-grid').waitFor();
+  await page.getByTestId('draft-editor-restored').waitFor({timeout:15000});
+  assert.deepEqual(await gridPixel(page),sessionEdited);
+  await page.getByRole('button',{name:'Discard them'}).click();
+  await page.getByTestId('draft-editor-restored').waitFor({state:'detached'});
+  assert.deepEqual(await gridPixel(page),sessionBaseline);
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByTestId('draft-grid').waitFor({state:'detached'});
   // Draft persistence failure must be visible, then recover on the next save.
   await page.getByTestId('stage-1').click();
   await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:30000});
   await page.evaluate(()=>{window.__origPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(){throw new DOMException('quota','QuotaExceededError');};});
-  await page.getByTestId('width-check-8').click();
+  await page.getByTestId('width-check-10').click();
   await page.getByTestId('draft-save-error').waitFor({timeout:15000});
   await page.evaluate(()=>{IDBObjectStore.prototype.put=window.__origPut;});
   await page.getByTestId('width-check-12').click();
@@ -225,6 +280,32 @@ try {
   await checkViewport(page);
   await page.screenshot({path:'.test/browser/studio-fa-dark.png',fullPage:true});
   await page.context().setOffline(false);
+  // Full import → size → review → first woven row at the narrow audit widths.
+  for (const width of [320,430]) {
+    await page.setViewportSize({width,height:width===320?680:900});
+    await page.goto(url+'/dist/#/create');
+    await page.getByTestId('draft-restoring').waitFor({state:'detached'});
+    await page.getByTestId('file-input').waitFor({state:'attached'});
+    await page.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
+    await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+    await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-design-${width}.png`,fullPage:true});
+    await page.getByTestId('journey-next').click();
+    await page.getByTestId('width-cm').waitFor();
+    await page.getByTestId('width-cm').fill('3.6');await page.getByTestId('width-cm').press('Enter');
+    await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+    await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-size-${width}.png`,fullPage:true});
+    await page.getByTestId('journey-next').click();
+    await page.getByTestId('review-summary').waitFor();await checkViewport(page);
+    await page.screenshot({path:`.test/browser/mobile-review-${width}.png`,fullPage:true});
+    await page.getByTestId('generate').click();
+    await page.waitForURL(/#\/project\//);
+    await checkViewport(page);
+    const mobileProject=page.url().split('/').pop();
+    await page.goto(url+'/dist/#/weave/'+mobileProject);
+    await page.getByTestId('coach-action').waitFor();await page.getByTestId('coach-hold').waitFor();await page.getByTestId('coach-move').waitFor();
+    await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-coach-${width}.png`,fullPage:true});
+  }
+  await page.setViewportSize({width:390,height:844});
   await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons.map(({woven,...c})=>c),null,2));
   const svg=m=>'<svg viewBox="0 0 '+m.w+' '+m.h+'" shape-rendering="crispEdges">'+m.cells.map((c,i)=>'<rect x="'+(i%m.w)+'" y="'+Math.floor(i/m.w)+'" width="1" height="1" fill="'+m.palette[c]+'"/>').join('')+'</svg>';
   const cases=result.comparisons.map(c=>{

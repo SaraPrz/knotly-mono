@@ -12,12 +12,28 @@ const S = 8;
 type FeatureKind = 'hole' | 'mark' | 'thin';
 interface Feature { kind: FeatureKind; color: number; pixels: number[]; cells: Map<number, number>; cx: number; cy: number; area: number; strong: boolean }
 
+/** A hole is only preserved when it still reads as an enclosed opening: the
+ * knot itself is background AND at least two orthogonal neighbours are
+ * foreground. Without that check an almost blank grid would "keep" every
+ * source hole and could win the ranking by deleting the artwork. */
+export function holeIsIntact(cells: ArrayLike<number>, w: number, h: number, cell: number, bg: number): boolean {
+  if (cell < 0 || cell >= w * h || cells[cell] !== bg) return false;
+  const x = cell % w, y = Math.floor(cell / w);
+  let fg = 0;
+  if (x > 0 && cells[cell - 1] !== bg) fg++;
+  if (x + 1 < w && cells[cell + 1] !== bg) fg++;
+  if (y > 0 && cells[cell - w] !== bg) fg++;
+  if (y + 1 < h && cells[cell + w] !== bg) fg++;
+  return fg >= 2;
+}
+
 export interface TopologyInput {
   framed: HTMLCanvasElement;
   palette: string[];
   bg: number;
   w: number;
   h: number;
+  base?: Motif;
 }
 export interface TopologyFeature { kind: FeatureKind; cell: number; cells: number[]; color: string; nx: number; ny: number }
 export interface TopologyResult {
@@ -177,6 +193,17 @@ export function topologyPatterns(input: TopologyInput): TopologyResult {
   }
   const sourceThin = thinComps.length;
   const silhouette = Uint8Array.from(coverage, (v) => v >= 0.5 ? 1 : 0);
+  // Hybrid bases come from another engine (shape-clean / masked-balanced).
+  // Remap their colours into this source palette so feature locks are safe.
+  const nearestPalette = (hex: string): number => {
+    const lab = hexToLab(hex);
+    let best = 0, bd = Infinity;
+    for (let k = 0; k < palLab.length; k++) { const dd = labDist(lab, palLab[k]); if (dd < bd) { bd = dd; best = k; } }
+    return best;
+  };
+  const mappedBase = input.base && input.base.w === w && input.base.h === h
+    ? input.base.cells.map((v) => nearestPalette(input.base!.palette[v]))
+    : null;
 
   const initial = (threshold: number) => {
     const out = new Int16Array(cells);
@@ -189,18 +216,37 @@ export function topologyPatterns(input: TopologyInput): TopologyResult {
     }
     return out;
   };
+  const dominantFg = (ci: number): number => {
+    const total = counts[ci].reduce((a, b) => a + b, 0) || 1;
+    let best = -1, bestN = 0;
+    for (let k = 0; k < palette.length; k++) if (k !== bg && counts[ci][k] > bestN) { best = k; bestN = counts[ci][k]; }
+    return best >= 0 && bestN / total >= 0.3 ? best : -1;
+  };
 
-  const build = (id: string, threshold: number, includeMarks: boolean, includeThin: boolean, thinMin: number): Motif | null => {
-    const base = initial(threshold);
+  const build = (id: string, threshold: number, includeMarks: boolean, includeThin: boolean, thinMin: number, useBase = false): Motif | null => {
+    const base = useBase && mappedBase ? Int16Array.from(mappedBase) : initial(threshold);
     const arr = base.slice();
     const lock = new Int8Array(cells).fill(-1);
     const priority = new Int8Array(cells);
     const holeLocks: number[] = [];
     // Holes first: each hole may claim its own cell so two eyes can survive.
+    const enclosureInBase = (ci: number): number => {
+      const x = ci % w, y = (ci / w) | 0;
+      let n = 0;
+      if (x && base[ci - 1] !== bg) n++;
+      if (x + 1 < w && base[ci + 1] !== bg) n++;
+      if (y && base[ci - w] !== bg) n++;
+      if (y + 1 < h && base[ci + w] !== bg) n++;
+      return n;
+    };
     for (const f of features.filter((x) => x.kind === 'hole')) {
-      const order = [...f.cells].filter(([ci, n]) => n >= Math.max(2, cellArea * 0.06) && ci % w > 0 && ci % w < w - 1 && Math.floor(ci / w) > 0 && Math.floor(ci / w) < h - 1).sort((a, b) => b[1] - a[1]);
+      const order = [...f.cells]
+        .filter(([ci, n]) => n >= Math.max(2, cellArea * 0.06) && ci % w > 0 && ci % w < w - 1 && Math.floor(ci / w) > 0 && Math.floor(ci / w) < h - 1)
+        .map(([ci, n]) => ({ ci, n, encl: enclosureInBase(ci) }))
+        .filter((o) => !useBase || o.encl >= 1)
+        .sort((a, b) => (useBase ? b.encl - a.encl : 0) || b.n - a.n);
       let chosen = -1;
-      for (const [ci] of order) if (lock[ci] === -1) { chosen = ci; break; }
+      for (const o of order) if (lock[o.ci] === -1) { chosen = o.ci; break; }
       if (chosen < 0) continue;
       lock[chosen] = bg; priority[chosen] = 3; holeLocks.push(chosen);
     }
@@ -230,24 +276,70 @@ export function topologyPatterns(input: TopologyInput): TopologyResult {
     for (const ci of holeLocks) {
       if (arr[ci] !== bg) continue;
       const x = ci % w, y = (ci / w) | 0;
-      let enclosed = 0;
-      if (x && arr[ci - 1] !== bg) enclosed++;
-      if (x + 1 < w && arr[ci + 1] !== bg) enclosed++;
-      if (y && arr[ci - w] !== bg) enclosed++;
-      if (y + 1 < h && arr[ci + w] !== bg) enclosed++;
-      if (enclosed < 3) arr[ci] = base[ci];
+      const enclosedCount = () => {
+        let n = 0;
+        if (x && arr[ci - 1] !== bg) n++;
+        if (x + 1 < w && arr[ci + 1] !== bg) n++;
+        if (y && arr[ci - w] !== bg) n++;
+        if (y + 1 < h && arr[ci + w] !== bg) n++;
+        return n;
+      };
+      if (useBase && enclosedCount() < 3) {
+        // A feature may sit just outside the base silhouette. Add one or two
+        // source-supported foreground cells around it so a real eye is not
+        // discarded merely because the fallback outline was one cell short.
+        const neighbours = [x ? ci - 1 : -1, x + 1 < w ? ci + 1 : -1, y ? ci - w : -1, y + 1 < h ? ci + w : -1]
+          .filter((j) => j >= 0 && arr[j] === bg)
+          .map((j) => ({ j, fg: dominantFg(j), cov: coverage[j] }))
+          .filter((o) => o.fg >= 0)
+          .sort((a, b) => b.cov - a.cov);
+        for (const n of neighbours) {
+          arr[n.j] = n.fg;
+          if (enclosedCount() >= 3) break;
+        }
+      }
+      if (enclosedCount() < 3) arr[ci] = base[ci];
     }
     return compactPalette({ w, h, cells: Array.from(arr), palette: palette.slice(), bg });
   };
 
   const patterns: { id: string; motif: Motif }[] = [];
   for (const v of [
-    { id: 'topo-detail', threshold: 0.42, marks: true, thin: true, thinMin: 0.10 },
-    { id: 'topo-balanced', threshold: 0.5, marks: true, thin: true, thinMin: 0.18 },
-    { id: 'topo-clean', threshold: 0.56, marks: false, thin: false, thinMin: 1 },
+    { id: 'topo-detail', threshold: 0.42, marks: true, thin: true, thinMin: 0.10, useBase: false },
+    { id: 'topo-balanced', threshold: 0.5, marks: true, thin: true, thinMin: 0.18, useBase: false },
+    { id: 'topo-clean', threshold: 0.56, marks: false, thin: false, thinMin: 1, useBase: false },
+    ...(mappedBase ? [
+      { id: 'topo-hybrid', threshold: 0.5, marks: true, thin: false, thinMin: 1, useBase: true },
+      { id: 'topo-hybrid-thin', threshold: 0.5, marks: true, thin: true, thinMin: 0.18, useBase: true },
+    ] : []),
   ]) {
-    const motif = build(v.id, v.threshold, v.marks, v.thin, v.thinMin);
-    if (motif) patterns.push({ id: v.id, motif });
+    const motif = build(v.id, v.threshold, v.marks, v.thin, v.thinMin, v.useBase);
+    if (!motif) continue;
+    let out = motif;
+    if (v.useBase) {
+      const balanced = patterns.find((p) => p.id === 'topo-balanced')?.motif;
+      if (balanced) {
+        const cells = out.cells.slice();
+        let changed = false;
+        for (const f of features.filter((x) => x.kind === 'hole')) {
+          // Skip a hole if this feature already has an enclosed cell.
+          if ([...f.cells.keys()].some((ci) => cells[ci] === out.bg)) continue;
+          const order = [...f.cells].sort((a, b) => b[1] - a[1]);
+          for (const [ci] of order) {
+            if (balanced.cells[ci] !== balanced.bg || cells[ci] === out.bg) continue;
+            const x = ci % w, y = (ci / w) | 0;
+            let enclosed = 0;
+            if (x && cells[ci - 1] !== out.bg) enclosed++;
+            if (x + 1 < w && cells[ci + 1] !== out.bg) enclosed++;
+            if (y && cells[ci - w] !== out.bg) enclosed++;
+            if (y + 1 < h && cells[ci + w] !== out.bg) enclosed++;
+            if (enclosed >= 3) { cells[ci] = out.bg; changed = true; break; }
+          }
+        }
+        if (changed) out = compactPalette({ ...out, cells });
+      }
+    }
+    patterns.push({ id: v.id, motif: out });
   }
   return { patterns, sourceHoles, sourceMarks, sourceThin, features: featureList, silhouette, detected: true };
 }

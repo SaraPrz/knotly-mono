@@ -5,6 +5,7 @@ import * as ip from '../src/core/imageproc';
 import { generateCandidates } from '../src/core/candidates';
 import { profileSource } from '../src/core/source-profile';
 import { countEnclosedDetails } from '../src/core/gridops';
+import { analyzeSourceDetails } from '../src/core/source-details';
 import { hexToLab, labDist, rgbToOklab, rgbToHex, hexDist } from '../src/core/color';
 import type { Motif } from '../src/core/types';
 
@@ -90,7 +91,7 @@ async function run() {
     const probes = PROBES[name].map((pr) => ({ ...pr, nx: pr.x / src.width, ny: pr.y / src.height }));
     const thumb = document.createElement('canvas'); thumb.width = 260; thumb.height = 260;
     thumb.getContext('2d')!.drawImage(src, 0, 0, 260, 260);
-    out.sources[name] = { thumb: thumb.toDataURL(), profile, probes };
+    out.sources[name] = { thumb: thumb.toDataURL(), profile, probes, details: analyzeSourceDetails(src, { ...ip.defaultParams(24, 16, 1), frame: ip.defaultFrame() }, profile) };
     for (const strings of [5, 8, 12, 16]) {
       const h = strings;
       const w = Math.max(4, Math.round(((src.width / src.height) * h) / ASPECT));
@@ -117,7 +118,11 @@ async function run() {
         }
         out.rows.push({
           name, strings, w, h, profile,
-          recommended: set.recommended.id, previous: set.previous.id, baseline: set.baseline.id, topology: set.topology?.id,
+          recommendedId: set.recommended.id, previousId: set.previous.id, baselineId: set.baseline.id, topologyId: set.topology?.id,
+          baseline: candidates.find((c) => c.id === set.baseline.id),
+          previous: candidates.find((c) => c.id === set.previous.id),
+          recommended: candidates.find((c) => c.id === set.recommended.id),
+          topology: candidates.find((c) => c.id === set.topology?.id),
           rec: candidates.find((c) => c.id === set.recommended.id),
           prev: candidates.find((c) => c.id === set.previous.id),
           base: candidates.find((c) => c.id === set.baseline.id),

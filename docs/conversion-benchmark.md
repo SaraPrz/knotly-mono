@@ -1,82 +1,158 @@
-# Conversion benchmark: previous commit vs current branch
+# Conversion benchmark and detail safety
 
-This benchmark answers one question: with the **same source, framing, width and colour budget**, does the current engine preserve more recognizable source features than the engine at `fa5844a`?
+This document records what the converter actually produces. It is a regression
+tool and an honest inventory of failures, not a perceptual-quality proof.
 
-It is a regression tool, not a perceptual-quality proof.
+## What is measured
 
-## Method
+- **Details**: enclosed background holes plus small interior marks (eyes,
+  counters, highlights) in the converted grid. The source total now comes from
+  `src/core/source-details.ts`, a detector that only sees the image, never a
+  generated pattern.
+- **Feature recall**: how many independently detected source features survive
+  at the exact target knot. A hole counts only when it is still background and
+  at least two orthogonal neighbours are foreground, so an almost blank grid
+  cannot "keep" every hole by deleting the artwork.
+- **IoU**: coarse silhouette overlap between a source board and the motif. It is
+  not human recognizability.
+- **Probes**: whether representative source colours survive at named points.
+- **error / edge**: the weighted OKLab reconstruction and edge objectives.
+- **Uncertainty**: when feature detection is not confident (busy illustrations,
+  many small regions), the app shows no detail denominator and no width
+  recommendation instead of a misleading count.
 
-- Previous engine: clean worktree at `fa5844a9d7908a7a645fde7ab1c681e88485a392`.
-- Current engine: `feat/v2-redesign` with the topology-aware candidates and profile/framing fixes.
-- Same fixtures and measurements in both runs; a neutral benchmark bundle imports each branch's own `src/core` code.
-- Widths: 5, 8, 12 and 16 base strings (1.5, 2.4, 3.6 and 4.8 cm at the 0.30 cm standard calibration).
-- Fixed colour budgets per fixture: character 2, transparent character 3, dark character 2, silhouette 2, logo 3, small eyes 2, mushroom 4.
-- The transparent fixtures use the same selected background mode in both runs.
-- Metrics:
-  - **Details**: enclosed background holes plus small interior marks (eyes, highlights, counters).
-  - **IoU**: coarse silhouette overlap between the source board and the motif. It is not human recognizability.
-  - **Probes**: whether representative source colours survive at named points (eyes, horns, ears, tail, window, grass, etc.).
-  - **error / edge**: the existing weighted OKLab reconstruction and edge objectives.
+Widths are 5, 8, 12 and 16 base strings (1.5, 2.4, 3.6 and 4.8 cm at the
+0.30 cm standard calibration). The practical recommendation ceiling is 4.8 cm.
+Colour budgets are fixed per fixture.
 
-The fixtures are synthetic and were made for this project. They are **not an independent holdout set**, and no result here establishes how a real Hollow Knight screenshot or a woven bracelet will look.
+## Current engine vs previous ranking
 
-## Selected before/after results
+Same source, frame, dimensions and colour budget; "previous" is the earlier
+fixed objective, "current" is the detail-aware ranking.
 
-| Fixture / width | Previous commit | Current branch |
+| Fixture / width | Previous ranking | Current recommendation |
 |---|---|---|
-| Character, 12 strings (3.6 cm) | 0 details, IoU 1.0, probes 2/6 | 2 details, IoU 0.58, probes 4/6 |
-| Transparent character, 12 strings | 0 details, IoU 0.86, probes 7/7 | 1 detail, IoU 0.84, probes 7/7 |
-| Transparent character, 16 strings | 0 details, IoU 0.95, probes 7/7 | 2 details, IoU 0.97, probes 7/7 |
-| Silhouette cat, 5 strings | 0 details, IoU 0.57, probes 2/6 | 0 details, IoU 1.0, probes 4/6 |
-| Small eyes, 16 strings | 0 details, IoU 1.0, probes 6/6 | 2 details, IoU 0.91, probes 4/6 |
+| Character, 12 strings (3.6 cm) | 0 details, IoU 0.875, probes 4/6 | 1 detail, IoU 0.778, probes 2/6 |
+| Character, 16 strings (4.8 cm) | 2 details, IoU 0.836, probes 4/6 | 2 details, IoU 0.921, probes 4/6 |
+| Transparent character, 12 strings | 1 detail, IoU 1.0, probes 7/7 | 1 detail, IoU 0.96, probes 7/7 |
+| Transparent character, 16 strings | 2 details, IoU 0.949, probes 7/7 | 2 details, IoU 0.974, probes 7/7 |
+| Silhouette cat, 5 strings | 0 details, IoU 0.571, probes 2/6 | 0 details, IoU 1.0, probes 4/6 |
 | Logo ring, 16 strings | 1 detail, IoU 0.98, probes 5/6 | 1 detail, IoU 1.0, probes 6/6 |
-| Mushroom, 12 strings | 0 details, IoU 0.73, probes 3/5 | 0 details, IoU 0.87, probes 3/5 |
-| Mushroom, 16 strings | 0 details, IoU 0.79, probes 5/5 | 0 details, IoU 0.86, probes 5/5 |
+| Small eyes, 16 strings | 0 details, IoU 1.0, probes 6/6 | 2 details, IoU 0.905, probes 4/6 |
+| Mushroom, 16 strings | 0 details, IoU 0.786, probes 5/5 | 0 details, IoU 0.857, probes 5/5 |
 
-### Character, 12 strings: previous
+### Character at 12 and 16 strings
 
-![Previous character pattern](benchmark/character-s12-before.png)
+![Previous ranking at 12](benchmark/character-s12-before.png)
+![Current recommendation at 12](benchmark/character-s12-after.png)
+![Current recommendation at 16](benchmark/character-s16-after.png)
 
-### Character, 12 strings: current
+At 3.6 cm the current engine keeps one eye and both horns but gives up some
+representative colours (2/6 probes) compared with the previous shape-only
+candidate. At 4.8 cm the same engine keeps both eyes with a better silhouette
+(IoU 0.921) than the previous winner. The Size screen therefore recommends
+4.8 cm for this artwork rather than claiming a narrower width keeps both eyes.
 
-![Current character pattern](benchmark/character-s12-after.png)
-
-The previous output is a pale U with no eyes. The current output has horns and two eye holes. Its silhouette IoU is lower because the dark cloak merges with the dark background; the features that make the character recognizable are present.
-
-### Transparent character, 12 strings: previous
+### Transparent character at 12 strings
 
 ![Previous transparent character](benchmark/char-transparent-s12-before.png)
-
-### Transparent character, 12 strings: current
-
 ![Current transparent character](benchmark/char-transparent-s12-after.png)
 
-The previous profile chose a cream background from opaque border samples inside a transparent PNG, making the pale mask almost disappear. The current profile treats transparency as the background and chooses a contrasting dark field.
+The previous profile chose a cream background from opaque border samples inside
+a transparent PNG, making the pale mask almost disappear. The current profile
+treats transparency as the background and chooses a contrasting dark field.
+The current candidate keeps one of the two source eyes at 3.6 cm and both at
+4.8 cm.
 
-### Silhouette, 5 strings
-
-Previous: two isolated blocks. Current: a connected cat silhouette with ears and a more complete outline. The tail and whiskers are still not represented at 1.5 cm.
+### Silhouette and logo
 
 ![Previous silhouette](benchmark/silhouette-s5-before.png)
 ![Current silhouette](benchmark/silhouette-s5-after.png)
 
-### Mushroom, 16 strings
+At 1.5 cm the previous output was two isolated blocks; the current output is a
+connected cat silhouette (IoU 1.0, 4/6 probes). Whiskers and tail are still not
+representable at that width.
+
+The ring logo at 4.8 cm keeps its hole and all probed colours with IoU 1.0.
+At 1.5 cm neither engine is useful.
+
+### Mushroom at 16 strings
 
 ![Previous mushroom](benchmark/mushroom-s16-before.png)
 ![Current mushroom](benchmark/mushroom-s16-after.png)
 
-Shape fidelity improves, but the windows, spots and grass are still not reliable at this width. The complex multi-colour illustration intentionally keeps the conservative ranking rather than the feature-first ranking.
+A complex multi-colour illustration stays on the conservative ranking. Shape
+fidelity improves slightly, but the windows, spots and grass are still not
+reliable. The topology candidate keeps more small regions (4 details) at the
+cost of the silhouette (IoU 0.375), so it is not recommended.
 
-## Cases where the change is worse
+## Why the Size previews are trustworthy
 
-These are real trade-offs, not rounding noise:
+- Width cards are generated by `widthOption`, which calls the same
+  `generateCandidates` path as the final result and uses the ranked winner for
+  that width. Selecting a card activates that exact candidate key.
+- The browser test compares the preview's motif signature with the result's
+  signature; they must match.
+- The source detail total is measured once from the source image. Generated
+  patterns are never the denominator.
+- A width is recommended only when it keeps every detected detail and stays
+  within the calibrated 4.8 cm ceiling. If no practical width keeps all, the
+  note names the wider width that does.
+- When detection is uncertain, the count and recommendation are hidden.
 
-- Dark character, 12 strings: previous IoU 1.0 and probes 5/6; current IoU 0.74 and probes 4/6. Both show one merged eye; the current silhouette is blockier.
-- Small eyes, 12 strings: previous IoU 1.0 and probes 6/6; current IoU 0.63 and probes 6/6. The current pattern shows antennae but loses silhouette.
-- Logo ring, 5 strings: current preserves a hole but has IoU 0.20; previous has no hole but IoU 1.0. At 1.5 cm neither is a good logo.
-- Complex mushroom: still not a recognizable house. It needs more knots and/or manual correction.
+## Independent holdout
 
-The new ranker is therefore **not** universally better. It is enabled only for two-colour flat art (and explicit-background art up to four colours); complex multi-colour sources keep the previous ranking with a silhouette guard. The topology candidate remains available as an alternative rather than being forced as the recommendation.
+`tests/holdout/` contains five licensed images that were **not used to tune the
+engine**. Sources and licences are in `tests/holdout/LICENSE.md`: a public-domain
+woodblock print (Met Open Access), a public-domain painting re-encoded at low
+JPEG quality, CC BY 4.0 Twemoji character art, a CC0 logo rendered from Simple
+Icons, and a CC0 pixel-art sprite.
+
+Run `node scripts/holdout.mjs`. The current results:
+
+| Image | Width | Output | Reading |
+|---|---|---|---|
+| Twemoji fox | 12 (3.6 cm) | 3 details, IoU 0.958, recall 1.0 | Good: eyes and head shape survive. |
+| Open Source Initiative logo | 16 (4.8 cm) | IoU 0.547, recall 0 | Visually recognizable as the OSI mark, but the thin ring's detected holes do not survive strict enclosure checks. At 1.5–3.6 cm the mark becomes empty: the strokes are thinner than one knot. |
+| Hokusai, *The Great Wave* | 16 (4.8 cm) | 3 details, IoU 0.889, recall 0.15 | Not recognizable. Fine line work and many colours exceed a 16-string grid. |
+| Degas, *The Dance Class* (JPEG q12) | 16 (4.8 cm) | 2 details, IoU 0.955, recall 0.28 | Only a coarse colour impression; not the painting. |
+| CC0 pixel-art character | 16 (4.8 cm) | 0 details, IoU 0.962 | Silhouette survives, internal details do not. Detection is marked uncertain, so the UI shows no detail count. |
+
+![Holdout character](benchmark/holdout-character-s12.png)
+![Holdout logo](benchmark/holdout-logo-s16.png)
+![Holdout illustration](benchmark/holdout-illustration-s16.png)
+![Holdout pixel art](benchmark/holdout-pixel-s16.png)
+
+The holdout deliberately includes hard cases. It does not show that the engine
+is universally good; it shows where it fails and whether the app is honest about
+that failure. The illustration and compressed painting report uncertain
+detection (172 and 199 candidate features), so no detail recommendation is
+shown for them.
+
+## Guards added from the holdout review
+
+The first holdout run exposed two real ranking failures, now fixed in the
+engine rather than special-cased per image:
+
+1. **Empty grids could "keep" holes.** A hole now counts only when it is still
+   enclosed by foreground. This prevents a nearly blank candidate from winning
+   by deleting the art that surrounds the hole.
+2. **Inverted or almost empty candidates could be recommended.** A
+   detail-priority recommendation must keep at least one visible hole or mark,
+   retain at least half the foreground area of the best candidate, and keep
+   silhouette loss within 0.55. When no candidate keeps a detected detail, the
+   engine recommends the best shape instead of a detail-first empty grid.
+
+## Cases where the current engine is still worse
+
+- At 3.6 cm the character keeps one eye, not two. The previous candidate had no
+  eyes at all, so this is a trade-off rather than a regression against it.
+- Small eyes at 4.8 cm keep both details but lose some silhouette (IoU 0.905
+  versus 1.0 for the shape-only candidate) and two colour probes.
+- The ring logo at 1.5 cm is not useful in either engine.
+- Complex multi-colour illustrations, fine line art and compressed photographs
+  remain limited. A 16-string, 4.8 cm bracelet cannot reproduce them; manual
+  editing or a wider format is required.
 
 ## Reproduce
 
@@ -85,13 +161,19 @@ npm ci
 npm install --prefix .browser-tools --no-save --package-lock=false playwright@1.51.1
 node .browser-tools/node_modules/playwright/cli.js install chromium
 npm run benchmark
+node scripts/holdout.mjs
 ```
 
-Outputs: `.test/bench/results.json`, `.test/bench/comparison.html`, and every source/candidate PNG. The benchmark is a manual/local step in this milestone; it is not wired into CI because the available GitHub token cannot modify workflow files. CI still runs the browser matrix and uploads its own comparison artifacts.
+Outputs: `.test/bench/` and `.test/holdout/` (results JSON, comparison HTML,
+source and candidate PNGs). These are manual/local steps; the CI deployment
+check is unchanged and the available GitHub token cannot modify workflow files.
 
 ## What this does not establish
 
-- It does not prove that lower error is a better-looking bracelet.
-- It does not cover real photographs, compressed illustrations or an independent artist holdout.
-- It does not validate physical weaving, thread behaviour or the Flat Alpha technique.
-- It does not establish that a narrow bracelet can show two eyes when the source geometry does not allow it; the width screen must still explain the physical limit.
+- It does not prove that a lower error or higher IoU is a better-looking
+  bracelet.
+- It does not validate physical weaving, thread behaviour or Flat Alpha.
+- It does not establish that two eyes fit at 3.6 cm when the source geometry
+  cannot support them.
+- The holdout is small (five images) and intentionally includes failures. It is
+  independent of tuning, not a statistically representative sample.

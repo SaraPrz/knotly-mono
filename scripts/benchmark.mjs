@@ -19,6 +19,7 @@ try {
   await page.waitForFunction(() => window.__bench != null, {}, { timeout: 240000 });
   const bench = await page.evaluate(() => window.__bench);
   if (bench.error) throw new Error(bench.error);
+  console.log('SOURCE_DETAILS', JSON.stringify(Object.fromEntries(Object.entries(bench.sources).map(([k,v])=>[k,{holes:v.details?.holes,marks:v.details?.marks,uncertain:v.details?.uncertain,detected:v.details?.detected,features:v.details?.features?.map(f=>[f.kind,Number(f.nx.toFixed(2)),Number(f.ny.toFixed(2)),f.color])}]))));
   const write = async (name, dataUrl) => fs.writeFile(`.test/bench/${name}`, Buffer.from(dataUrl.split(',')[1], 'base64'));
   for (const [name, s] of Object.entries(bench.sources)) await write(`src-${name.replace(/\.[a-z]+$/, '')}.png`, s.thumb);
   const saved = [];

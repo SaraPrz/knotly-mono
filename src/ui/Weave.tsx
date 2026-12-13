@@ -116,6 +116,24 @@ function WeaveInner({ proj }: { proj: Project }) {
   const pct = Math.round(((done ? total : ki) / total) * 100);
   const nextStep = steps[si + 1];
   const nextText = nextStep ? stepSummary(nextStep, lang, n) : ki < total - 1 ? (lang==='fa'?'گره بعدی':'the next knot') : (lang==='fa'?'پایان دستبند':'the end of the bracelet');
+  const cl = (c: number) => colorLabel(plan, c, lang);
+  const color = plan.palette[k.color];
+  const holdText = step.kind==='hitch'
+    ? (lang==='fa'?`نخ پایه ${n(k.col)} را با شست و اشاره سفت و صاف نگه دار.`:`Pin base string ${n(k.col)} taut and straight with thumb and finger.`)
+    : step.kind==='tuck'
+      ? (lang==='fa'?'گره‌های رج را با انگشت نگه دار تا نخ قبلی از پشت جا بیفتد.':'Keep the finished row steady while the old thread goes behind.')
+      : (lang==='fa'?'نخ‌های پایه را یک‌جا صاف و کشیده نگه دار.':'Keep the base strings straight and under light tension.');
+  const moveText = step.kind==='hitch'
+    ? lang==='fa'
+      ? `نخ ${cl(k.color)} — ${['از روی نخ پایه به سمت '+(k.dir==='R'?'راست':'چپ')+' رد کن','از زیر پایه و داخل حلقه بالا بیاور','به سمت '+(k.dir==='R'?'راست':'چپ')+' بکش تا نیم‌گره بنشیند'][hitchPhase]}.`
+      : `Working thread ${cl(k.color)} — ${['cross it OVER the base toward the '+(k.dir==='R'?'right':'left'),'pass it UNDER and up through the loop','pull it up and to the '+(k.dir==='R'?'right':'left')+' until snug'][hitchPhase]}.`
+    : step.kind==='float'
+      ? (lang==='fa'?`نخ ${cl(k.color)} را کامل از پشت رج رد کن؛ در نمای رویم نباید دیده شود.`:`Carry ${cl(k.color)} behind the row; it must not show on the front.`)
+      : step.kind==='switch'
+        ? (lang==='fa'?`نخ قبلی را پایین ببر و نخ ${cl(k.color)} را از پشت پایه‌ها بالا بیاور.`:`Take the old thread down and bring ${cl(k.color)} up from behind the base strings.`)
+        : step.kind==='introduce' || step.kind==='retire'
+          ? (lang==='fa'?`نخ ${cl(k.color)} را از پشت رج، هم‌جهت با پایه‌ها بخوابان.`:`Lay ${cl(k.color)} behind the row, parallel to the base strings.`)
+          : (lang==='fa'?`نخ ${cl(k.color)} را از لبه ${k.dir==='R'?'چپ':'راست'} شروع کن و روی پایه‌ها حرکت بده.`:`Start ${cl(k.color)} at the ${k.dir==='R'?'left':'right'} edge and move across the base.`);
 
   // keyboard (for tablets with keyboards / pedals)
   useEffect(() => {
@@ -134,9 +152,6 @@ function WeaveInner({ proj }: { proj: Project }) {
     () => renderBracelet(d.comp.grid, plan, { px: 7, aspect: d.aspect, view: 'front', shape: 'flat', closure: proj.bracelet.closure, ends: false, baseColor: plan.palette[plan.baseColor], progress: ki, highlight: ki }),
     [d, ki],
   );
-
-  const cl = (c: number) => colorLabel(plan, c, lang);
-  const color = plan.palette[k.color];
 
   if (done) {
     return (
@@ -203,10 +218,20 @@ function WeaveInner({ proj }: { proj: Project }) {
           'Keep the base taut. Gently pull the working end up and '+(step.hitch?.dir==='f'?'right':'left')+' to tighten this half-hitch.'
         ])[hitchPhase]:step.text}</p>
         {step.kind==='hitch'&&!fast&&<small className="muted">{lang==='fa'?'حرکت '+n(hitchPhase+1)+' از ۳ در این نیم‌گره':'Motion '+(hitchPhase+1)+' of 3 in this half-hitch'}</small>}
+        <div className="coach-holdmove"><div><span>{lang==='fa'?'نگه دار':'HOLD'}</span><b data-testid="coach-hold">{holdText}</b></div><div><span>{lang==='fa'?'حرکت بده':'MOVE'}</span><b data-testid="coach-move">{moveText}</b></div></div>
         <div className="coach-hitches" aria-label={lang==='fa'?'دو نیم‌گره':'Two half-hitches'}>{(k.type==='F'?['f','f']:k.type==='B'?['b','b']:k.type==='FB'?['f','b']:['b','f']).map((h,i)=><div key={i} className={completedHitches>i?'done':step.kind==='hitch'&&activeHitch===i?'active':''}><b>{completedHitches>i?'✓':n(i+1)}</b><span>{h==='f'?(lang==='fa'?'۴ معمولی':'Forward 4'):(lang==='fa'?'۴ برعکس':'Mirrored 4')}</span></div>)}</div>
         <small className="coach-next" data-testid="coach-next">{lang==='fa'?'بعدی: ':'Next: '}{nextText}</small>
         <div className="coach-result"><span className="coach-knot-bead" style={{background:color}}/><div><b>{lang==='fa'?'بعد از گره کامل':'After the full knot'}</b><span>{lang==='fa'?'یک گره به رنگ '+cl(k.color)+' روی نخ پایه '+n(k.col)+'؛ نخ گره‌زن در سمت '+(k.gapAfter===k.col?'راست':'چپ')+' آن می‌ماند.':'One '+cl(k.color)+' knot on base '+k.col+'; working thread ends on its '+(k.gapAfter===k.col?'right':'left')+'.'}</span></div></div>
       </section>
+      <details className="coach-trouble" data-testid="coach-trouble"><summary>{lang==='fa'?'چیزی درست نشد؟ عیب‌یابی':'Something looks wrong? Troubleshoot'}</summary>
+        <dl>
+          <dt>{lang==='fa'?'گره به رنگ نخ پایه است':'The knot shows the base colour'}</dt><dd>{lang==='fa'?'نیم‌گره دوم کامل نشده یا نخ گره‌زن از حلقه رد نشده. همان گره را با سنجاق باز کن و از حرکت ۲ تکرار کن.':'The second half-hitch did not close or the working end missed the loop. Loosen that knot with a pin and repeat from motion 2.'}</dd>
+          <dt>{lang==='fa'?'جهت گره برعکس شد':'The knot came out in the opposite direction'}</dt><dd>{lang==='fa'?'حرکت اول از زیر انجام شده، نه از رو. شکل ۴ باید '+(k.dir==='R'?'معمولی':'برعکس')+' دیده شود؛ گره را باز کن و جهت رد کردن را عوض کن.':'The first crossing went under instead of over. The 4 must read '+(k.dir==='R'?'normally':'mirrored')+'; undo it and cross from the other side.'}</dd>
+          <dt>{lang==='fa'?'گره شل است یا فاصله دارد':'Loose knot or gaps between knots'}</dt><dd>{lang==='fa'?'هر نیم‌گره را قبل از نیم‌گره بعد محکم کن. نخ پایه را ثابت نگه دار؛ کشیدن کل دستبند گره‌های قبلی را شل می‌کند.':'Tighten each half-hitch before starting the next. Keep the base anchored; pulling the whole bracelet loosens earlier knots.'}</dd>
+          <dt>{lang==='fa'?'لبه‌ها کج یا پله‌ای شده‌اند':'The edges are wavy or stepped'}</dt><dd>{lang==='fa'?'شمارش نخ پایه را بررسی کن؛ گره لبه باید دور نخ پایه بپیچد، نه دور نخ گره‌زن. فشار یکنواخت و کشیدن نخ به سمت بالا-کنار کمک می‌کند.':'Check the base-string count; the edge knot must wrap around a base string, not the working thread. Even tension and pulling up-and-sideways keeps the edge straight.'}</dd>
+          <dt>{lang==='fa'?'رنگ عوض نشد یا رنگ قبلی ظاهر شد':'The colour did not switch'}</dt><dd>{lang==='fa'?'نخ جدید باید با یک گره کامل شروع شود و دنباله‌اش پشت رج بماند. اگر رنگ قبلی دیده می‌شود، آن گره هنوز با نخ قدیمی زده شده است.':'The new colour must start with a full knot and its tail must lie behind the row. If the old colour appears, that knot was still tied with the old working thread.'}</dd>
+        </dl>
+      </details>
       {step.kind==='hitch'||step.kind==='tuck'?<div className="anim-wrap coach-animation">
         <KnotAnim
           hitches={k.type === 'F' ? ['f', 'f'] : k.type === 'B' ? ['b', 'b'] : k.type === 'FB' ? ['f', 'b'] : ['b', 'f']}

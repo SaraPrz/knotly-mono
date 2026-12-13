@@ -6,7 +6,7 @@ import { analyzeDetail } from './gridops';
 import { binaryShapes, type ShapeReference } from './binary-shape';
 import {optimizeRows} from './row-optimize';
 import {maskedPatterns} from './masked-pattern';
-import {topologyPatterns, type TopologyResult} from './topology';
+import {topologyPatterns, holeIsIntact, type TopologyResult} from './topology';
 import type { Motif, Orientation } from './types';
 
 export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number };
@@ -80,7 +80,9 @@ function topologyLosses(c:Candidate,topo:TopologyResult,w:number){
     total+=weight;
     const matches=(ci:number)=>{
       if(ci<0||ci>=m.cells.length)return false;
-      return f.kind==='hole'?m.cells[ci]===m.bg:hexDist(m.palette[m.cells[ci]],f.color)<0.16;
+      return f.kind==='hole'
+        ?holeIsIntact(m.cells,m.w,m.h,ci,m.bg)
+        :hexDist(m.palette[m.cells[ci]],f.color)<0.16;
     };
     if(f.kind==='thin'){
       const sample=f.cells.slice(0,8);
@@ -101,6 +103,23 @@ function topologyLosses(c:Candidate,topo:TopologyResult,w:number){
   }
   c.featureLoss=1-hits/Math.max(1,total);
 }
+// A feature-priority recommendation must keep at least one source feature in a
+// form a person can see: an enclosed hole or a coloured mark. Partial weighted
+// credit (including thin-stroke credit) is not enough.
+function strictlyKeeps(c:Candidate,topo:TopologyResult):boolean{
+  const m=c.motif;
+  for(const f of topo.features){
+    if(f.kind==='hole'){
+      if(holeIsIntact(m.cells,m.w,m.h,f.cell,m.bg))return true;
+    }else if(f.kind==='mark'){
+      if(f.cell>=0&&f.cell<m.cells.length&&hexDist(m.palette[m.cells[f.cell]],f.color)<0.16)return true;
+    }
+    // Thin protrusions still influence featureLoss, but they are not counted
+    // as "details" by the width screen. Only a visible hole or mark can justify
+    // a detail-first recommendation here.
+  }
+  return false;
+}
 export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orientation:Orientation):CandidateSet {
   if(p.explicitBackground){
     const masked=maskedPatterns(src,p),r=reference(masked.prepared,{...p,bgMode:'none'});
@@ -112,7 +131,7 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     const tctx=topoFramed.getContext('2d',{willReadFrequently:true})!;
     const timg=tctx.getImageData(0,0,topoFramed.width,topoFramed.height);
     adjust(timg,p.brightness,p.contrast,p.saturation);tctx.putImageData(timg,0,0);
-    const topo=topologyPatterns({framed:topoFramed,palette:topoPattern.motif.palette,bg:0,w:p.w,h:p.h});
+    const topo=topologyPatterns({framed:topoFramed,palette:topoPattern.motif.palette,bg:topoPattern.motif.bg,w:p.w,h:p.h,base:masked.patterns.find(c=>c.id==='masked-balanced')?.motif});
     for(const candidate of topo.patterns)if(!all.some(c=>signature(c.motif)===signature(candidate.motif)))all.push({...candidate,bgRemovedPx:masked.patterns[0]?.bgRemovedPx??0,...evaluate(candidate.motif,r,orientation)});
     // In a small illustration, a preserved foreground colour can be a tiny
     // but essential feature. Prefer a faithful candidate when the clean
@@ -125,7 +144,18 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     const newScore=(c:Candidate)=>featurePriority?oldScore(c)+.40*(c.featureLoss??0)+.12*(c.silhouetteLoss??0):oldScore(c);
     const previous=all.filter(c=>!c.id.startsWith('topo-')).slice().sort((a,b)=>oldScore(a)-oldScore(b))[0]??all[0];
     const ranked=all.slice().sort((a,b)=>newScore(a)-newScore(b));
-    const recommended=featurePriority?(ranked.find(c=>(c.silhouetteLoss??0)<=0.55)??ranked[0]):ranked[0];
+    // Feature priority may only win when it actually keeps a source feature.
+    // If every candidate loses them all, preserve the overall shape instead of
+    // recommending a grid that stands in for the artwork with empty space.
+    const keepsFeature=(c:Candidate)=>strictlyKeeps(c,topo);
+    // Never recommend a grid that keeps a detail by deleting most of the art.
+    const area=(c:Candidate)=>c.motif.cells.reduce((n,v)=>n+(v!==c.motif.bg?1:0),0);
+    const maxArea=Math.max(1,...all.map(area));
+    const solid=(c:Candidate)=>area(c)>=0.5*maxArea;
+    const shapeFirst=all.slice().sort((a,b)=>(a.silhouetteLoss??1)-(b.silhouetteLoss??1)||newScore(a)-newScore(b));
+    const recommended=featurePriority
+      ?(ranked.find(c=>solid(c)&&(c.silhouetteLoss??0)<=0.55&&keepsFeature(c))??shapeFirst.find(c=>(c.silhouetteLoss??0)<=0.55)??shapeFirst[0])
+      :ranked[0];
     const distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
     const easy=distinct.find(c=>c.complexity<recommended.complexity),detail=distinct.find(c=>c!==easy&&visual(c)<visual(recommended));
     const topology=all.filter(c=>c.id.startsWith('topo-')).sort((a,b)=>(a.featureLoss??1)-(b.featureLoss??1)||newScore(a)-newScore(b))[0];
@@ -172,15 +202,23 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     }
   }
   const finalBase=[...new Map([baseline,...all].map(c=>[signature(c.motif),c])).values()];
+  const baseMotif=all.find(c=>c.id==='shape-clean')?.motif??all.find(c=>c.id==='shape-detail')?.motif;
   const topo=uniformReference(r)||p.threshold!==null
-    ?topologyPatterns({framed:manualConvert.framed,palette:manualConvert.motif.palette,bg:manualConvert.motif.bg,w:p.w,h:p.h})
+    ?topologyPatterns({framed:manualConvert.framed,palette:manualConvert.motif.palette,bg:manualConvert.motif.bg,w:p.w,h:p.h,base:baseMotif})
     :{patterns:[],sourceHoles:0,sourceMarks:0,sourceThin:0,features:[],silhouette:new Uint8Array(p.w*p.h),detected:false};
   for(const candidate of topo.patterns)if(!finalBase.some(c=>signature(c.motif)===signature(candidate.motif)))all.push({...candidate,bgRemovedPx:manualConvert.bgRemovedPx,...evaluate(candidate.motif,r,orientation)});
   if(topo.detected){for(const c of all)topologyLosses(c,topo,p.w);topologyLosses(baseline,topo,p.w);}
   const featurePriority=p.colors<=2&&topo.detected;
   const score=(c:Candidate)=>visual(c)+.12*c.complexity+(featurePriority?(.40*(c.featureLoss??0)+.12*(c.silhouetteLoss??0)):.20*(c.silhouetteLoss??0));
   const finalRanked=[...new Map([baseline,...all].map(c=>[signature(c.motif),c])).values()].sort((a,b)=>score(a)-score(b));
-  const recommended=featurePriority?(finalRanked.find(c=>(c.silhouetteLoss??0)<=0.55)??finalRanked[0]):finalRanked[0];
+  const keepsFeature=(c:Candidate)=>strictlyKeeps(c,topo);
+  const area=(c:Candidate)=>c.motif.cells.reduce((n,v)=>n+(v!==c.motif.bg?1:0),0);
+  const maxArea=Math.max(1,...finalRanked.map(area));
+  const solid=(c:Candidate)=>area(c)>=0.5*maxArea;
+  const shapeFirst=finalRanked.slice().sort((a,b)=>(a.silhouetteLoss??1)-(b.silhouetteLoss??1)||score(a)-score(b));
+  const recommended=featurePriority
+    ?(finalRanked.find(c=>solid(c)&&(c.silhouetteLoss??0)<=0.55&&keepsFeature(c))??shapeFirst.find(c=>(c.silhouetteLoss??0)<=0.55)??shapeFirst[0])
+    :finalRanked[0];
   const distinct=finalRanked.filter(c=>signature(c.motif)!==signature(recommended.motif));
   const easy=distinct.filter(c=>c.complexity<recommended.complexity && visual(c)<=visual(recommended)+0.10).sort((a,b)=>a.complexity-b.complexity||visual(a)-visual(b))[0];
   const detail=distinct.filter(c=>c!==easy && visual(c)<visual(recommended)).sort((a,b)=>visual(a)-visual(b))[0];

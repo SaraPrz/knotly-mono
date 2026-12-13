@@ -24,6 +24,7 @@ npm run typecheck # strict type check of src/core and the full app
 npm run build     # -> dist/ (bundle, index.html, versioned sw.js precache)
 npm run serve
 npm run benchmark # -> .test/bench/results.json + comparison.html (needs .browser-tools Playwright)
+node scripts/holdout.mjs # -> independent licensed holdout report in .test/holdout/
 ```
 
 Requires Node 18+. Bumping `version` in `package.json` changes the service-worker cache name; installed apps show an "update ready" bar.
@@ -38,6 +39,8 @@ src/core/        framework-free TypeScript (reusable in an Android/Capacitor she
                  per-knot sampling, threshold mode, despeckle, outline, thread-colour snapping
   source-profile.ts bounded source inspection: transparency, dominant contrast background,
                  foreground colour-count estimate (ignores anti-aliased edge blends)
+  source-details.ts independent source-only hole/mark detection and uncertainty; never reads
+                 a generated pattern, so width counts cannot be circular
   topology.ts    source-supported holes, interior marks and thin protrusions; feature-locked
                  candidate grids with enclosure checks
   detail-check.ts four-width detail comparison and recommendation; feature/silhouette metrics
@@ -69,9 +72,9 @@ src/learn/       learning centre lessons + SVG/animated diagrams
 
 ## What is verified vs. not
 
-Verified automatically: engine rules on 60 random grids × 8 modes and all built-in patterns; image pipeline on 5 images (JPEG, transparent PNG, WebP, text PNG, high-detail PNG) × 2 orientations × 4 widths × 4 colour counts (160 cases); the same conversion benchmark in `docs/conversion-benchmark.md` with committed synthetic fixtures and before/after PNGs; renderer pixels match the pattern colour of every knot; project save/restore of weaving progress; editor; PDF/PNG/JSON export and JSON import; Persian RTL layout with LTR grids/diagrams; offline reload + offline image conversion after service-worker install; dark theme; draft reload; width detail comparisons; Knot school and First Alpha routes.
+Verified automatically: engine rules on 60 random grids × 8 modes and all built-in patterns; image pipeline on 5 images (JPEG, transparent PNG, WebP, text PNG, high-detail PNG) × 2 orientations × 4 widths × 4 colour counts (160 cases); the same conversion benchmark in `docs/conversion-benchmark.md` with committed synthetic fixtures and before/after PNGs; an independent, licensed five-image holdout (`tests/holdout/`, run with `node scripts/holdout.mjs`) that was not used for tuning; source-only width detail counts and width-preview/result signature equality; renderer pixels match the pattern colour of every knot; project save/restore of weaving progress; editor drawing and unsaved-session reload recovery; PDF/PNG/JSON export and JSON import; Persian RTL layout with LTR grids/diagrams; offline reload + offline image conversion after service-worker install; dark theme; draft reload; width detail comparisons; Knot school and First Alpha routes; hold/move thread coaching and troubleshooting; import → size → review → first woven row at 320, 390 and 430 px.
 
-**Not physically tested:** no bracelet has been woven from these instructions. Knot sizes (0.30 × 0.25 cm for 6-strand floss), thread consumption (≈0.9 cm per knot) and times are estimates — calibrate after a sample. Mechanics follow BraceletBook's alpha and straight-edges tutorials; the colour-switch method shown is the carry-inside ("clean back") variant, not the "Flat Alpha 2.0" sandwich switch. Voice instructions depend on the device having a Persian/English TTS voice. Installation was checked via manifest + service worker in desktop Chrome, not on a physical Android phone.
+**Not physically tested:** no bracelet has been woven from these instructions. Knot sizes (0.30 × 0.25 cm for 6-strand floss), thread consumption (≈0.9 cm per knot) and times are estimates — calibrate after a sample. Mechanics follow BraceletBook's alpha and straight-edges tutorials; the colour-switch method shown is the carry-inside ("clean back") variant, not the "Flat Alpha 2.0" sandwich switch. Voice instructions depend on the device having a Persian/English TTS voice. Installation was checked via manifest + service worker in desktop Chrome, not on a physical Android phone. The independent holdout also shows the current limits honestly: fine line art (The Great Wave), a heavily compressed painting and pixel-art interior detail are not reliably recognizable at 16 base strings, and a thin logo needs the full 4.8 cm.
 
 ## Publish on GitHub Pages
 

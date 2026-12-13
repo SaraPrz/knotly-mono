@@ -7,6 +7,7 @@ import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION, motifToWeave, we
 import { measure } from '../src/core/calc';
 import { LIBRARY } from '../src/core/library';
 import * as ops from '../src/core/gridops';
+import { holeIsIntact } from '../src/core/topology';
 import type { WeaveGrid, Motif } from '../src/core/types';
 
 function rnd(seed: number) {
@@ -228,4 +229,14 @@ test('Flat Alpha coach inserts the tuck exactly between half-hitches in both lan
     const h=steps.map(s=>s.kind).filter(s=>s==='hitch'||s==='tuck');
     assert.deepEqual(h,k.tuckPrevious===undefined?['hitch','hitch']:['hitch','tuck','hitch']);
   }
+});
+
+test('a blank or open grid cannot claim a source hole', () => {
+  const ring=[1,1,1,1,0,1,1,1,1];
+  assert.equal(holeIsIntact(ring,3,3,4,0),true,'an enclosed centre is a hole');
+  assert.equal(holeIsIntact(new Array(9).fill(0),3,3,4,0),false,'blank grid has no hole');
+  const bay=[0,0,0,0,0,0,0,1,0];
+  assert.equal(holeIsIntact(bay,3,3,4,0),false,'one neighbour is an opening, not an enclosed hole');
+  const two=[0,0,0,0,0,1,0,1,0];
+  assert.equal(holeIsIntact(two,3,3,4,0),true,'two orthogonal foreground neighbours enclose the knot');
 });
