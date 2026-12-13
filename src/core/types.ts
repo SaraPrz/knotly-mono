@@ -39,6 +39,9 @@ export interface BraceletSettings {
   colorSwitch?: 'regular' | 'flat'; // flat switch requires float carry
   introduceWhenNeeded: boolean;
   baseColor: number; // palette index for the base strings
+  /** Width the user asked for in cm, before whole-knot rounding. Optional for
+   * projects saved before this field existed. */
+  widthRequestCm?: number;
 }
 
 export interface Calibration {

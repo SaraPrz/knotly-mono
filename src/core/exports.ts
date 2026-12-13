@@ -2,6 +2,7 @@
 // and JSON project import/export.
 import type { Plan, Project, WeaveGrid } from './types';
 import type { Measurements } from './calc';
+import type { BraceletSpec } from './bracelet-spec';
 import { inkOn, colorName } from './color';
 import { letter, rowSummary, type Lang } from './instructions';
 import { renderBracelet } from './render';
@@ -253,6 +254,143 @@ export async function buildPDF(grid: WeaveGrid, plan: Plan, aspect: number, lang
   for (const p of pages) {
     const data = await new Promise<ArrayBuffer>((res) => p.toBlob((b) => b!.arrayBuffer().then(res), 'image/jpeg', 0.9));
     const img = await pdf.embedJpg(data);
+    const page = pdf.addPage([595.28, 841.89]);
+    page.drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 });
+  }
+  const bytes = await pdf.save();
+  return new Blob([bytes as BlobPart], { type: 'application/pdf' });
+}
+
+// ---------- actual-size printable template ----------
+export interface ActualSizeText {
+  title: string;
+  printNote: string;
+  verify: string;
+  width: string;
+  length: string;
+  motif: string;
+  page: string;
+}
+
+/** A4 pages drawn at 200 dpi with one physical centimetre mapped to exactly
+ * 200/2.54 pixels, then embedded at A4 size. Printing at 100% keeps the
+ * bracelet, motif and ruler physically true. */
+export async function buildActualSizePDF(grid: WeaveGrid, plan: Plan, spec: BraceletSpec, lang: Lang, txt: ActualSizeText): Promise<Blob> {
+  const { PDFDocument } = await import('pdf-lib');
+  const DPI = 200, CM = DPI / 2.54;
+  const PW = Math.round((21 * DPI) / 2.54), PH = Math.round((29.7 * DPI) / 2.54);
+  const M = Math.round(1.4 * CM);
+  const widthPx = spec.achievableWidthCm * CM;
+  const lengthPx = spec.wovenLengthCm * CM;
+  const cellW = widthPx / grid.cols;
+  const cellH = lengthPx / grid.rows;
+  const top = M + 3.4 * CM;
+  const bottom = PH - M - 4.2 * CM;
+  const rowsPerPage = Math.max(1, Math.floor((bottom - top) / cellH));
+  const pages: HTMLCanvasElement[] = [];
+  const rtl = lang === 'fa';
+  for (let r0 = 0; r0 < grid.rows; r0 += rowsPerPage) {
+    const r1 = Math.min(grid.rows, r0 + rowsPerPage);
+    const c = document.createElement('canvas');
+    c.width = PW; c.height = PH;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PW, PH);
+    ctx.fillStyle = '#2b2118';
+    ctx.direction = rtl ? 'rtl' : 'ltr';
+    ctx.textAlign = rtl ? 'right' : 'left';
+    ctx.font = FONT(lang, 34, 700);
+    ctx.fillText(txt.title, rtl ? PW - M : M, M + 30);
+    ctx.font = FONT(lang, 19);
+    ctx.fillStyle = '#6b5a4c';
+    ctx.fillText(txt.printNote, rtl ? PW - M : M, M + 62);
+    const x0 = (PW - widthPx) / 2;
+    const y0 = top;
+    // Motif cells at true size.
+    for (let r = r0; r < r1; r++) {
+      for (let col = 0; col < grid.cols; col++) {
+        const v = grid.cells[r * grid.cols + col];
+        ctx.fillStyle = grid.palette[v];
+        ctx.fillRect(x0 + col * cellW, y0 + (r - r0) * cellH, cellW, cellH);
+      }
+    }
+    // Faint cell grid, only when it will not overwhelm the print.
+    if (cellW > 7 && cellH > 7) {
+      ctx.strokeStyle = 'rgba(60,40,30,.18)';
+      ctx.lineWidth = 0.5;
+      for (let col = 0; col <= grid.cols; col++) {
+        ctx.beginPath(); ctx.moveTo(x0 + col * cellW, y0); ctx.lineTo(x0 + col * cellW, y0 + (r1 - r0) * cellH); ctx.stroke();
+      }
+      for (let r = 0; r <= r1 - r0; r++) {
+        ctx.beginPath(); ctx.moveTo(x0, y0 + r * cellH); ctx.lineTo(x0 + widthPx, y0 + r * cellH); ctx.stroke();
+      }
+    }
+    // Outline and dimension lines.
+    ctx.strokeStyle = '#2b2118'; ctx.lineWidth = 1.6;
+    ctx.strokeRect(x0, y0, widthPx, (r1 - r0) * cellH);
+    const midY = y0 + ((r1 - r0) * cellH) / 2;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x0 - 26, y0); ctx.lineTo(x0 - 26, y0 + (r1 - r0) * cellH);
+    ctx.moveTo(x0 - 32, y0); ctx.lineTo(x0 - 20, y0);
+    ctx.moveTo(x0 - 32, y0 + (r1 - r0) * cellH); ctx.lineTo(x0 - 20, y0 + (r1 - r0) * cellH);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(x0 - 40, midY); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center'; ctx.font = FONT(lang, 17, 600); ctx.fillStyle = '#2b2118';
+    ctx.fillText(`${txt.width} ${spec.achievableWidthCm.toFixed(1)} cm`, 0, 0);
+    ctx.restore();
+    ctx.textAlign = rtl ? 'right' : 'left';
+    ctx.font = FONT(lang, 17, 600);
+    const xR = x0 + widthPx + 34;
+    ctx.beginPath();
+    ctx.moveTo(xR, y0); ctx.lineTo(xR, y0 + (r1 - r0) * cellH);
+    ctx.moveTo(xR - 7, y0); ctx.lineTo(xR + 7, y0);
+    ctx.moveTo(xR - 7, y0 + (r1 - r0) * cellH); ctx.lineTo(xR + 7, y0 + (r1 - r0) * cellH);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(xR + 22, midY); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText(`${txt.length} ${spec.wovenLengthCm.toFixed(1)} cm`, 0, 0);
+    ctx.restore();
+    // Motif bracket: where the motif sits along the woven length.
+    const motifStart = y0 + spec.backgroundBeforeCm * CM;
+    const motifEnd = motifStart + spec.motifLengthCm * CM;
+    if (motifStart >= y0 - 1 && motifEnd <= y0 + (r1 - r0) * cellH + 1) {
+      ctx.strokeStyle = '#c4623a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x0 + widthPx + 8, motifStart); ctx.lineTo(x0 + widthPx + 8, motifEnd); ctx.stroke();
+      ctx.fillStyle = '#c4623a'; ctx.font = FONT(lang, 14, 600);
+      ctx.fillText(txt.motif, x0 + widthPx + 12, motifStart - 10);
+    }
+    // Verification ruler: exactly 10 cm, 1 cm ticks, and a 5 cm square.
+    const ry = PH - M - 1.2 * CM;
+    const rx = M;
+    ctx.strokeStyle = '#2b2118'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + 10 * CM, ry);
+    for (let i = 0; i <= 10; i++) {
+      const h = i % 5 === 0 ? 18 : 10;
+      ctx.moveTo(rx + i * CM, ry - h); ctx.lineTo(rx + i * CM, ry + 6);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#2b2118'; ctx.font = FONT(lang, 15, 600); ctx.textAlign = 'center';
+    ctx.fillText('10 cm', rx + 5 * CM, ry + 30);
+    const sq = 5 * CM;
+    ctx.strokeStyle = '#c4623a'; ctx.lineWidth = 1.4;
+    ctx.strokeRect(rx, ry - 20 - sq, sq, sq);
+    ctx.fillStyle = '#c4623a'; ctx.font = FONT(lang, 14, 600); ctx.textAlign = 'left';
+    ctx.fillText('5 × 5 cm', rx + 8, ry - 26);
+    ctx.fillStyle = '#6b5a4c'; ctx.font = FONT(lang, 15);
+    ctx.textAlign = rtl ? 'right' : 'left';
+    ctx.fillText(txt.verify, rtl ? PW - M : M, ry + 64);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#9a8a7c'; ctx.font = FONT(lang, 13);
+    ctx.fillText(`${txt.page} ${pages.length + 1}`, PW / 2, PH - M / 2);
+    pages.push(c);
+  }
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(txt.title);
+  pdf.setCreator('Knotly');
+  for (const p of pages) {
+    const data = await new Promise<ArrayBuffer>((res) => p.toBlob((b) => b!.arrayBuffer().then(res), 'image/png'));
+    const img = await pdf.embedPng(data);
     const page = pdf.addPage([595.28, 841.89]);
     page.drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 });
   }

@@ -13,6 +13,36 @@ export interface Step {
   hitch?: { n: 1 | 2; dir: 'f' | 'b' };
 }
 
+export interface SwitchMove {
+  key: string;
+  text: string;
+}
+
+export interface ColorSwitchInfo {
+  from: number | null;
+  to: number;
+  base: number;
+  direction: 'R' | 'L';
+  location: 'left edge' | 'right edge' | 'inside the row';
+  technique: 'standard' | 'flat';
+  carry: 'inside' | 'float';
+  firstUse: boolean;
+  reuse: boolean;
+  oldLastUse: boolean;
+  tuck: boolean;
+  oldPosition: number;
+  newPosition: number;
+  newWasFloating: boolean;
+  oldText: string;
+  newText: string;
+  holdText: string;
+  moveText: string;
+  oldPlacement: string;
+  newPlacement: string;
+  expected: string;
+  sequence: SwitchMove[];
+}
+
 export const letter = (i: number) => String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : '');
 
 const nf = (lang: Lang) => new Intl.NumberFormat(lang === 'fa' ? 'fa-IR' : 'en-US');
@@ -33,6 +63,85 @@ export function knotName(t: Knot['type'], lang: Lang): string {
   const en = { F: 'forward knot (F)', B: 'backward knot (B)', FB: 'forward-backward knot (FB)', BF: 'backward-forward knot (BF)' };
   const fa = { F: 'گره رو به جلو (F)', B: 'گره رو به عقب (B)', FB: 'گره جلو-عقب (FB)', BF: 'گره عقب-جلو (BF)' };
   return (lang === 'fa' ? fa : en)[t];
+}
+
+/** Everything the weaver needs at an actual colour transition, derived from
+ * the plan's thread state. Returns null when this knot is not a transition. */
+export function colorSwitchInfo(plan: Plan, k: Knot, lang: Lang): ColorSwitchInfo | null {
+  const prev = k.prevColor;
+  const transition = k.firstUse || k.colorChange || k.tuckPrevious !== undefined;
+  if (!transition || (prev === null && !k.firstUse)) return null;
+  const fa = lang === 'fa';
+  const oldThread = prev !== null ? plan.threads.find((t) => t.color === prev) : undefined;
+  const oldLastUse = !!oldThread && oldThread.lastKnot < k.i;
+  const firstUse = k.firstUse;
+  const reuse = !firstUse && prev !== null;
+  const technique: 'standard' | 'flat' = plan.colorSwitch === 'flat' ? 'flat' : 'standard';
+  const location = k.edge === 'left' ? 'left edge' : k.edge === 'right' ? 'right edge' : 'inside the row';
+  const tuck = k.tuckPrevious !== undefined;
+  const oldPosition = k.gapBefore;
+  const newPosition = k.float?.fromGap ?? k.gapBefore;
+  const oldLabel = prev !== null ? colorLabel(plan, prev, lang) : fa ? 'هیچ نخ قبلی' : 'no previous thread';
+  const newLabel = colorLabel(plan, k.color, lang);
+  const base = k.col;
+  const dir = k.dir;
+  const side = dir === 'R' ? (fa ? 'راست' : 'right') : (fa ? 'چپ' : 'left');
+  const oldPlacement = prev === null
+    ? fa
+      ? 'نخ قبلی وجود ندارد؛ این اولین گره با این رنگ است.'
+      : 'There is no previous working thread; this is the first knot with this colour.'
+    : tuck
+      ? fa
+        ? `${oldLabel} فعلاً بالای کار است؛ بعد از نیم‌گره اول روی آن خوابانده و سپس پشت کار برده می‌شود.`
+        : `${cap(oldLabel)} is lifted toward the top for now; after the first half-hitch it is laid across and then taken behind.`
+      : plan.carry === 'inside'
+        ? fa
+          ? `${oldLabel} را کنار نخ پایه ${base} بخوابان تا داخل همین گره پنهان شود.`
+          : `Lay ${oldLabel} alongside base string ${base} so it is hidden inside this knot.`
+        : fa
+          ? `${oldLabel} پشت کار در ${gapText(oldPosition, plan.cols, lang)} می‌ماند.`
+          : `${cap(oldLabel)} stays behind the work at ${gapText(oldPosition, plan.cols, lang)}.`;
+  const newPlacement = k.float
+    ? fa
+      ? `${newLabel} از پشت کار، از ${gapText(newPosition, plan.cols, lang)} به ${gapText(k.gapBefore, plan.cols, lang)} آورده می‌شود.`
+      : `Bring ${newLabel} across the BACK from ${gapText(newPosition, plan.cols, lang)} to ${gapText(k.gapBefore, plan.cols, lang)}.`
+    : firstUse
+      ? fa
+        ? `${newLabel} نخ جدید است. حدود ۶ سانتی‌متر دنباله پشت کار بگذار و آن را ${gapText(k.gapBefore, plan.cols, lang)} بگیر.`
+        : `${cap(newLabel)} is new. Leave a 6 cm tail at the back and hold it ${gapText(k.gapBefore, plan.cols, lang)}.`
+      : fa
+        ? `${newLabel} از دسته نخ‌ها بیرون کشیده می‌شود؛ این نخ گره را می‌زند.`
+        : `Pull ${newLabel} free of the bundle; it ties this knot.`;
+  const expected = prev === null
+    ? fa
+      ? `روی کار یک گره ${newLabel} دیده می‌شود. این اولین نخ است؛ نخ قبلی وجود ندارد که پشت کار بماند.`
+      : `The front shows one ${newLabel} knot. This is the first working thread; there is no old thread to leave behind.`
+    : tuck
+      ? fa
+        ? `روی کار یک گره ${newLabel} دیده می‌شود. ${oldLabel} بین دو نیم‌گره گیر کرده و پشت کار می‌ماند.`
+        : `The front shows one ${newLabel} knot. ${cap(oldLabel)} is trapped between the two half-hitches and stays at the back.`
+      : fa
+        ? `روی کار یک گره ${newLabel} دیده می‌شود. ${oldLabel} ${plan.carry === 'inside' ? 'داخل گره پنهان است' : 'پشت کار آویزان است'}.`
+        : `The front shows one ${newLabel} knot. ${cap(oldLabel)} is ${plan.carry === 'inside' ? 'hidden inside the knot' : 'hanging at the back'}.`;
+  const sequence: SwitchMove[] = [];
+  if (prev !== null) sequence.push({ key: 'old', text: oldPlacement });
+  if (firstUse) sequence.push({ key: 'new', text: newPlacement });
+  else if (k.float) sequence.push({ key: 'new', text: newPlacement });
+  else sequence.push({ key: 'new', text: newPlacement });
+  sequence.push({ key: 'hold', text: fa ? `نخ پایه ${base} را سفت نگه دار.` : `Hold base string ${base} taut.` });
+  sequence.push({ key: 'first', text: fa ? `نیم‌گره اول را با ${newLabel} بزن.` : `Tie the first half-hitch with ${newLabel}.` });
+  if (tuck) sequence.push({ key: 'tuck', text: fa ? `${oldLabel} را روی نیم‌گره اول بخوابان و به سمت ${side} ببر.` : `Lay ${oldLabel} across the first half-hitch toward the ${side}.` });
+  sequence.push({ key: 'second', text: fa ? `نیم‌گره دوم را با ${newLabel} کامل کن.` : `Complete the second half-hitch with ${newLabel}.` });
+  sequence.push({ key: 'settle', text: expected });
+  if (oldLastUse) sequence.push({ key: 'retire', text: fa ? `${oldLabel} دیگر در این طرح استفاده نمی‌شود. دنباله‌اش را پشت کار نگه دار؛ الان قیچی نکن.` : `${cap(oldLabel)} is not used again in this pattern. Keep its tail at the back; do not cut it yet.` });
+  return {
+    from: prev, to: k.color, base, direction: dir, location, technique, carry: plan.carry,
+    firstUse, reuse, oldLastUse, tuck, oldPosition, newPosition, newWasFloating: !!k.float,
+    oldText: oldLabel, newText: newLabel,
+    holdText: fa ? `نخ پایه ${base} را با دست آزاد سفت و صاف نگه دار.` : `Hold base string ${base} taut and straight with your free hand.`,
+    moveText: fa ? `${newLabel} را از روی نخ پایه به سمت ${side} حرکت بده؛ نیم‌گره‌ها با همین نخ زده می‌شوند.` : `Move ${newLabel} over the base toward the ${side}; both half-hitches use this thread.`,
+    oldPlacement, newPlacement, expected, sequence,
+  };
 }
 
 export function stepsForKnot(plan: Plan, k: Knot, lang: Lang): Step[] {

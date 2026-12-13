@@ -46,6 +46,9 @@ src/core/        framework-free TypeScript (reusable in an Android/Capacitor she
   detail-check.ts four-width detail comparison and recommendation; feature/silhouette metrics
   candidates.ts  candidate generation, topology/feature ranking and fallbacks to the old engine
   compose.ts     motif (art space) -> full weaving grid (orientation, centred / repeating, length)
+  bracelet-spec.ts one physical specification: width, length, motif/background, closure, threads
+  wrist-geometry.ts superellipse wrist section, circumference solve, ease, closure fit states
+  wrist-scene.ts dependency-free 3D band renderer (front/side/underside, woven texture)
   engine.ts      deterministic Flat Alpha engine + independent validator
   calc.ts        dimensions, thread lengths, difficulty, time, sample calibration
   instructions.ts one-physical-action-at-a-time steps (EN/FA), row summaries
@@ -55,6 +58,8 @@ src/core/        framework-free TypeScript (reusable in an Android/Capacitor she
 src/ui/          React UI (home, create, editor, project, weaving assistant, library, settings)
 src/learn/       learning centre lessons + SVG/animated diagrams
 ```
+
+The physical model, dimension definitions, 1:1/print assumptions and colour-switch technique mapping are documented in `docs/fit-and-dimensions.md`.
 
 ### Weaving model (engine.ts)
 
@@ -72,9 +77,9 @@ src/learn/       learning centre lessons + SVG/animated diagrams
 
 ## What is verified vs. not
 
-Verified automatically: engine rules on 60 random grids × 8 modes and all built-in patterns; image pipeline on 5 images (JPEG, transparent PNG, WebP, text PNG, high-detail PNG) × 2 orientations × 4 widths × 4 colour counts (160 cases); the same conversion benchmark in `docs/conversion-benchmark.md` with committed synthetic fixtures and before/after PNGs; an independent, licensed five-image holdout (`tests/holdout/`, run with `node scripts/holdout.mjs`) that was not used for tuning; source-only width detail counts and width-preview/result signature equality; renderer pixels match the pattern colour of every knot; project save/restore of weaving progress; editor drawing and unsaved-session reload recovery; PDF/PNG/JSON export and JSON import; Persian RTL layout with LTR grids/diagrams; offline reload + offline image conversion after service-worker install; dark theme; draft reload; width detail comparisons; Knot school and First Alpha routes; hold/move thread coaching and troubleshooting; import → size → review → first woven row at 320, 390 and 430 px.
+Verified automatically: engine rules on 60 random grids × 8 modes and all built-in patterns; image pipeline on 5 images (JPEG, transparent PNG, WebP, text PNG, high-detail PNG) × 2 orientations × 4 widths × 4 colour counts (160 cases); the same conversion benchmark in `docs/conversion-benchmark.md` with committed synthetic fixtures and before/after PNGs; an independent, licensed five-image holdout (`tests/holdout/`, run with `node scripts/holdout.mjs`) that was not used for tuning; source-only width detail counts and width-preview/result signature equality; one physical bracelet specification shared by Size, Review, materials, PDF and the simulator; wrist-section geometry at 14/16/18/20 cm with honest short/ok/long fit states; a dependency-free 3D wrist/forearm preview with front/side/underside views and measured cross-section; 1:1 screen calibration and an A4 actual-size print template with a verification ruler; renderer pixels match the pattern colour of every knot; project save/restore of weaving progress; editor drawing and unsaved-session reload recovery; PDF/PNG/JSON export and JSON import; Persian RTL layout with LTR grids/diagrams; offline reload + offline image conversion after service-worker install; dark theme; draft reload; width detail comparisons; Knot school, First Alpha and two-colour switch practice routes; hold/move and thread-state colour-switch coaching; import → size → review → first woven row at 320, 390 and 430 px.
 
-**Not physically tested:** no bracelet has been woven from these instructions. Knot sizes (0.30 × 0.25 cm for 6-strand floss), thread consumption (≈0.9 cm per knot) and times are estimates — calibrate after a sample. Mechanics follow BraceletBook's alpha and straight-edges tutorials; the colour-switch method shown is the carry-inside ("clean back") variant, not the "Flat Alpha 2.0" sandwich switch. Voice instructions depend on the device having a Persian/English TTS voice. Installation was checked via manifest + service worker in desktop Chrome, not on a physical Android phone. The independent holdout also shows the current limits honestly: fine line art (The Great Wave), a heavily compressed painting and pixel-art interior detail are not reliably recognizable at 16 base strings, and a thin logo needs the full 4.8 cm.
+**Not physically tested:** no bracelet has been woven from these instructions. Knot sizes (0.30 × 0.25 cm for 6-strand floss), thread consumption (≈0.9 cm per knot) and times are estimates — calibrate after a sample. Mechanics follow BraceletBook's alpha and straight-edges tutorials; the colour-switch method shown is the carry-inside ("clean back") variant and the engine's interior Flat Alpha tuck, not the "Flat Alpha 2.0" sandwich switch. The wrist model is a parametric forearm section, not a hand scan; skin deformation, band pressure and fabric bending are not simulated. The optional photo overlay cannot recover perspective or full wrist geometry. The printed template must be checked on the actual printer at 100%. Voice instructions depend on the device having a Persian/English TTS voice. Installation was checked via manifest + service worker in desktop Chrome, not on a physical Android phone. The independent holdout also shows the current limits honestly: fine line art (The Great Wave), a heavily compressed painting and pixel-art interior detail are not reliably recognizable at 16 base strings, and a thin logo needs the full 4.8 cm.
 
 ## Publish on GitHub Pages
 

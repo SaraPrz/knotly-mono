@@ -10,6 +10,8 @@ import { rowSummary, letter } from '../core/instructions';
 import { downloadBlob, canvasToBlob } from '../core/render';
 import { colorName } from '../core/color';
 import { wovenLength } from '../core/compose';
+import { WristFit } from './WristFit';
+import { ActualSize } from './ActualSize';
 
 export function ProjectPage({ id }: { id: string }) {
   const { projects, t } = useStore();
@@ -24,6 +26,8 @@ function ProjectInner({ proj }: { proj: Project }) {
   const { plan, meas, comp } = d;
   const [menu, setMenu] = useState(false);
   const [calOpen, setCalOpen] = useState(false);
+  const [fitOpen, setFitOpen] = useState(false);
+  const [actualOpen, setActualOpen] = useState(false);
   const [rowsOpen, setRowsOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [showDetails,setShowDetails]=useState(false);
@@ -55,8 +59,12 @@ function ProjectInner({ proj }: { proj: Project }) {
     title: proj.name,
     subtitle: t('pdfSubtitle', { w: plan.cols, r: plan.rows }),
     specs: [
-      [t('widthLabel'), `${n(meas.widthCm, 1)} ${t('cm')}`],
-      [t('lengthLabel'), `${n(meas.lengthCm, 1)} ${t('cm')}`],
+      [t('widthLabel'), `${n(d.spec.achievableWidthCm, 1)} ${t('cm')}`],
+      [t('lengthLabel'), `${n(d.spec.wovenLengthCm, 1)} ${t('cm')}`],
+      [lang==='fa'?'دور مچ':'Wrist', `${n(d.spec.wristCm, 1)} ${t('cm')}`],
+      [lang==='fa'?'دور قابل پوشیدن':'Wearable', `${n(d.spec.wearableCircumferenceCm, 1)} ${t('cm')}`],
+      [lang==='fa'?'فاصله بسته شدن':'Closure gap', `${n(Math.abs(d.spec.closureGapCm), 1)} ${t('cm')}`],
+      [lang==='fa'?'طول کل خوابیده':'Total laid-flat', `${n(d.spec.totalFlatLengthCm, 1)} ${t('cm')}`],
       [t('rowsLabel'), n(meas.rows)],
       [t('knotsLabel'), n(meas.knots)],
       [t('baseStrings'), n(meas.baseStrings)],
@@ -128,6 +136,8 @@ function ProjectInner({ proj }: { proj: Project }) {
           {proj.progress.done ? t('reviewWeaving') : started ? t('continueWeaving', { p: pct }) : t('startWeaving')}
         </Btn>
         <Btn icon="pencil" onClick={() => go(`edit/${proj.id}`)}>{t('editPattern')}</Btn>
+        <Btn icon="ruler" onClick={() => setFitOpen(true)} data-testid="project-fit">{lang==='fa'?'روی مچ ببین':'See on a wrist'}</Btn>
+        <Btn icon="print" onClick={() => setActualOpen(true)} data-testid="project-actual-size">{lang==='fa'?'اندازه واقعی':'Actual size'}</Btn>
       </div>
 
 
@@ -147,8 +157,8 @@ function ProjectInner({ proj }: { proj: Project }) {
       <Btn block data-testid="project-details" aria-expanded={showDetails} onClick={()=>setShowDetails(v=>!v)}>{lang==='fa'?'تنظیمات، نقشه و خروجی‌ها':'Settings, pattern & exports'}</Btn>
       <div hidden={!showDetails}>
       <section className="stats">
-        <Stat label={t('widthLabel')} value={`${n(meas.widthCm, 1)} ${t('cm')}`} hint={t('estimate')} />
-        <Stat label={t('lengthLabel')} value={`${n(meas.lengthCm, 1)} ${t('cm')}`} hint={t('targetX', { x: n(target, 1) })} />
+        <Stat label={t('widthLabel')} value={`${n(d.spec.achievableWidthCm, 1)} ${t('cm')}`} hint={lang==='fa'?`درخواستی ${n(d.spec.requestedWidthCm,1)} cm`:`requested ${n(d.spec.requestedWidthCm,1)} cm`} />
+        <Stat label={t('lengthLabel')} value={`${n(d.spec.wovenLengthCm, 1)} ${t('cm')}`} hint={t('targetX', { x: n(d.spec.requestedLengthCm, 1) })} />
         <Stat label={t('rowsLabel')} value={n(meas.rows)} />
         <Stat label={t('knotsLabel')} value={n(meas.knots)} />
         <Stat label={t('colorChanges')} value={n(meas.colorChanges)} />
@@ -156,6 +166,13 @@ function ProjectInner({ proj }: { proj: Project }) {
         <Stat label={t('difficulty')} value={<Badge level={meas.difficulty} />} />
         <Stat label={t('totalThread')} value={`${n(meas.totalThreadM, 1)} ${t('m')}`} hint={t('estimate')} />
       </section>
+
+      <details className="card spec-details" data-testid="project-spec">
+        <summary>{lang==='fa'?'مشخصات فیزیکی کامل':'Full physical specifications'}</summary>
+        <div className="spec-source">{d.spec.estimated?(lang==='fa'?'تخمینی؛ با نمونه کالیبره نشده است.':'Estimated; not calibrated with a sample.'):(lang==='fa'?'بر اساس نمونه بافته‌شده شما.':'Using your woven-sample calibration.')} <Btn small kind="ghost" icon="ruler" onClick={() => setCalOpen(true)}>{t('calibrate')}</Btn></div>
+        <div className="studio-measures spec-measures">{[{l:lang==='fa'?'دور مچ':'Wrist circumference',v:n(d.spec.wristCm,1)+' cm'},{l:lang==='fa'?'دور قابل پوشیدن':'Wearable circumference',v:n(d.spec.wearableCircumferenceCm,1)+' cm'},{l:lang==='fa'?'عرض درخواستی':'Requested width',v:n(d.spec.requestedWidthCm,1)+' cm'},{l:lang==='fa'?'عرض قابل ساخت':'Achievable width',v:n(d.spec.achievableWidthCm,1)+' cm'},{l:t('baseStrings'),v:n(d.spec.baseStrings)},{l:lang==='fa'?'طول درخواستی':'Requested woven length',v:n(d.spec.requestedLengthCm,1)+' cm'},{l:lang==='fa'?'حداقل طول نقش':'Minimum motif length',v:n(d.spec.minimumMotifLengthCm,1)+' cm'},{l:lang==='fa'?'طول واقعی بافت':'Actual woven length',v:n(d.spec.wovenLengthCm,1)+' cm'},{l:lang==='fa'?'عرض نقش':'Motif width',v:n(d.spec.motifWidthCm,1)+' cm'},{l:lang==='fa'?'طول نقش':'Motif length',v:n(d.spec.motifLengthCm,1)+' cm'},{l:lang==='fa'?'پس‌زمینه قبل':'Background before',v:n(d.spec.backgroundBeforeCm,1)+' cm'},{l:lang==='fa'?'پس‌زمینه بعد':'Background after',v:n(d.spec.backgroundAfterCm,1)+' cm'},{l:lang==='fa'?'تکرار نقش':'Motif repeats',v:n(d.spec.repeatCount)},{l:lang==='fa'?'فاصله بسته شدن':'Closure gap',v:n(Math.abs(d.spec.closureGapCm),1)+' cm'+(d.spec.closureGapCm<0?' '+(lang==='fa'?'همپوشانی':'overlap'):'')},{l:lang==='fa'?'دنباله بند (تخمینی)':'Loose ties (estimated)',v:n(d.spec.closureTieCm,1)+' cm'},{l:lang==='fa'?'طول کل خوابیده':'Total laid-flat length',v:n(d.spec.totalFlatLengthCm,1)+' cm'},{l:lang==='fa'?'رج و گره':'Rows & knots',v:n(d.spec.rows)+' / '+n(d.spec.knots)},{l:lang==='fa'?'طول نخ کل':'Total thread to cut',v:n(d.meas.totalThreadM,1)+' m'}].map(v=><span key={v.l}>{v.l}<b>{v.v}</b></span>)}</div>
+        <p className="muted small">{lang==='fa'?'طول کل خوابیده شامل دنباله بندها است؛ طول برش نخ جداگانه در فهرست مواد آمده است.':'Total laid-flat length includes the tie tails; thread-cutting lengths are listed separately under materials.'}</p>
+      </details>
 
       <section className="card">
         <div className="card-head">
@@ -248,6 +265,8 @@ function ProjectInner({ proj }: { proj: Project }) {
       </Sheet>
 
       <CalibrationSheet open={calOpen} onClose={() => setCalOpen(false)} thread={b.thread} />
+      {fitOpen && <WristFit motif={proj.motif} bracelet={b} calibration={settings.calibration} onClose={() => setFitOpen(false)} onApplyWrist={(v) => { setB({ wristCm: v }); setFitOpen(false); }} />}
+      {actualOpen && <ActualSize motif={proj.motif} bracelet={b} calibration={settings.calibration} onClose={() => setActualOpen(false)} />}
     </div>
   );
 
@@ -257,16 +276,27 @@ function ProjectInner({ proj }: { proj: Project }) {
 }
 
 export function CalibrationSheet({ open, onClose, thread }: { open: boolean; onClose: () => void; thread: 'fine' | 'standard' | 'thick' }) {
-  const { t, n, settings, setSettings, toast } = useStore();
+  const { t, n, settings, setSettings, toast, lang } = useStore();
+  const fa = lang === 'fa';
   const cal = settings.calibration[thread];
   const [s, setS] = useState({ rows: 10, lengthCm: +(10 * cal.rowH).toFixed(1), knotsWide: 10, widthCm: +(10 * cal.knotW).toFixed(1), knotsTied: 0, threadUsedCm: 0 });
+  useEffect(() => {
+    if (open) setS({ rows: 10, lengthCm: +(10 * cal.rowH).toFixed(1), knotsWide: 10, widthCm: +(10 * cal.knotW).toFixed(1), knotsTied: 0, threadUsedCm: 0 });
+  }, [open, thread]);
   return (
     <Sheet open={open} onClose={onClose} title={t('calibrateTitle')}>
       <p className="muted small">{t('calibrateIntro')}</p>
+      <ol className="cal-steps">
+        <li>{fa ? 'با همان نخی که برای دستبند استفاده می‌کنی، ۶ نخ پایه ببند و ۱۰ ردیف بباف.' : 'With the thread you will use, set up 6 base strings and weave 10 rows.'}</li>
+        <li>{fa ? 'عرض ۱۰ گره کنار هم و طول ۱۰ ردیف را بدون دنباله‌ها اندازه بگیر.' : 'Measure the width of 10 knots across and the length of 10 rows, excluding tails.'}</li>
+        <li>{fa ? 'اگر می‌توانی، ۲۰ گره با یک نخ بزن و مقدار نخی که مصرف شد را اندازه بگیر.' : 'If you can, tie 20 knots with one working thread and measure how much thread it used.'}</li>
+        <li>{fa ? 'اعداد را وارد کن؛ اندازه گره و نخ مصرفی به‌روز می‌شود.' : 'Enter the numbers; knot size and thread use update below.'}</li>
+      </ol>
       <div className="cal-now">
         <span>{t('knotSize')}: <b dir="ltr">{n(cal.knotW * 10, 2)} × {n(cal.rowH * 10, 2)} mm</b></span>
         <span>{t('threadPerKnot')}: <b dir="ltr">{n(cal.tiePerKnot, 2)} {t('cm')}</b></span>
       </div>
+      <div className="cal-live">{fa ? 'پس از ذخیره' : 'After saving'}: <b dir="ltr">{n((s.knotsWide ? s.widthCm / s.knotsWide : cal.knotW) * 10, 2)} × {n((s.rows ? s.lengthCm / s.rows : cal.rowH) * 10, 2)} mm</b></div>
       <Stepper label={t('sampleRows')} value={s.rows} min={4} max={200} onChange={(v) => setS({ ...s, rows: v })} />
       <Stepper label={t('sampleLength')} value={s.lengthCm} min={0.5} max={60} step={0.1} unit={t('cm')} onChange={(v) => setS({ ...s, lengthCm: v })} />
       <Stepper label={t('sampleKnotsWide')} value={s.knotsWide} min={2} max={60} onChange={(v) => setS({ ...s, knotsWide: v })} />

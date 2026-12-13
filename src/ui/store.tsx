@@ -1,9 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppSettings, Calibration, Motif, Project, ThreadSize } from '../core/types';
 import * as db from '../core/storage';
-import { DEFAULT_CALIBRATION, composeBracelet, defaultBracelet, effectiveCal, baseStringsFor } from '../core/compose';
-import { buildPlan, validatePlan } from '../core/engine';
-import { measure } from '../core/calc';
+import { DEFAULT_CALIBRATION, defaultBracelet, baseStringsFor } from '../core/compose';
+import { buildBracelet } from '../core/bracelet-spec';
 import { analyzeDetail } from '../core/gridops';
 import { DICT, type DictKey } from './i18n';
 import { renderBracelet } from '../core/render';
@@ -21,19 +20,9 @@ export const defaultSettings = (): AppSettings => ({
 });
 
 export function derive(p: Project, calibration: Record<ThreadSize, Calibration>) {
-  const cal = effectiveCal(calibration[p.bracelet.thread], p.bracelet.tension);
-  const comp = composeBracelet(p.motif, p.bracelet, cal);
-  const plan = buildPlan(comp.grid, {
-    straightEdges: p.bracelet.straightEdges,
-    carry: p.bracelet.carry,
-    colorSwitch: p.bracelet.colorSwitch,
-    introduceWhenNeeded: p.bracelet.introduceWhenNeeded,
-    baseColor: Math.min(p.bracelet.baseColor, p.motif.palette.length - 1),
-  });
-  const issues = validatePlan(plan, comp.grid);
-  const meas = measure(plan, p.bracelet, cal);
+  const built = buildBracelet(p.motif, p.bracelet, calibration);
   const detail = analyzeDetail(p.motif, p.bracelet.orientation);
-  return { cal, comp, plan, meas, issues, detail, aspect: cal.rowH / cal.knotW };
+  return { ...built, detail };
 }
 export type Derived = ReturnType<typeof derive>;
 

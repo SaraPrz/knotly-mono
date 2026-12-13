@@ -3,7 +3,8 @@ import { useStore, derive, go } from './store';
 import { Btn, IconBtn, Seg, CanvasView, ColorDot } from './components';
 import { Icon } from './icons';
 import { KnotAnim } from './KnotAnim';
-import { stepsForKnot, colorLabel, letter, knotName, type Step } from '../core/instructions';
+import { stepsForKnot, colorLabel, colorSwitchInfo, letter, knotName, type Step } from '../core/instructions';
+import { SwitchDiagram } from './SwitchDiagram';
 import { renderBracelet } from '../core/render';
 import type { Project } from '../core/types';
 
@@ -118,12 +119,17 @@ function WeaveInner({ proj }: { proj: Project }) {
   const nextText = nextStep ? stepSummary(nextStep, lang, n) : ki < total - 1 ? (lang==='fa'?'گره بعدی':'the next knot') : (lang==='fa'?'پایان دستبند':'the end of the bracelet');
   const cl = (c: number) => colorLabel(plan, c, lang);
   const color = plan.palette[k.color];
-  const holdText = step.kind==='hitch'
+  const sw = colorSwitchInfo(plan, k, lang);
+  const holdText = sw
+    ? sw.holdText
+    : step.kind==='hitch'
     ? (lang==='fa'?`نخ پایه ${n(k.col)} را با شست و اشاره سفت و صاف نگه دار.`:`Pin base string ${n(k.col)} taut and straight with thumb and finger.`)
     : step.kind==='tuck'
       ? (lang==='fa'?'گره‌های رج را با انگشت نگه دار تا نخ قبلی از پشت جا بیفتد.':'Keep the finished row steady while the old thread goes behind.')
       : (lang==='fa'?'نخ‌های پایه را یک‌جا صاف و کشیده نگه دار.':'Keep the base strings straight and under light tension.');
-  const moveText = step.kind==='hitch'
+  const moveText = sw
+    ? sw.moveText
+    : step.kind==='hitch'
     ? lang==='fa'
       ? `نخ ${cl(k.color)} — ${['از روی نخ پایه به سمت '+(k.dir==='R'?'راست':'چپ')+' رد کن','از زیر پایه و داخل حلقه بالا بیاور','به سمت '+(k.dir==='R'?'راست':'چپ')+' بکش تا نیم‌گره بنشیند'][hitchPhase]}.`
       : `Working thread ${cl(k.color)} — ${['cross it OVER the base toward the '+(k.dir==='R'?'right':'left'),'pass it UNDER and up through the loop','pull it up and to the '+(k.dir==='R'?'right':'left')+' until snug'][hitchPhase]}.`
@@ -205,6 +211,25 @@ function WeaveInner({ proj }: { proj: Project }) {
           {k.firstUse && <span className="tag warn">{t('newThread')}</span>}
         </div>
       </div>
+
+      {sw && <section className="switch-card" data-testid="coach-switch" data-technique={sw.technique} data-location={sw.location} data-from={sw.from ?? ''} data-tuck={sw.tuck ? '1' : '0'} data-first-use={sw.firstUse ? '1' : '0'} data-reuse={sw.reuse ? '1' : '0'} data-old-last={sw.oldLastUse ? '1' : '0'}>
+        <div className="switch-card-head"><h3>{sw.firstUse ? (lang==='fa'?'معرفی نخ جدید':'Introduce the new thread') : sw.technique==='flat' ? (lang==='fa'?'تعویض رنگ آلفای تخت':'Flat Alpha colour switch') : (lang==='fa'?'تعویض رنگ':'Colour switch')}</h3><div className="switch-badges">
+          <span>{sw.technique==='flat'?(lang==='fa'?'آلفای تخت':'Flat Alpha'):(lang==='fa'?'آلفای معمولی':'Standard Alpha')}</span>
+          <span>{lang==='fa'?{ 'left edge':'لبه چپ','right edge':'لبه راست','inside the row':'داخل رج' }[sw.location]:sw.location}</span>
+          {sw.firstUse && <span>{lang==='fa'?'اولین استفاده':'first use'}</span>}
+          {sw.reuse && !sw.firstUse && <span>{lang==='fa'?'استفاده دوباره':'reuse'}</span>}
+          {sw.oldLastUse && <span>{lang==='fa'?'آخرین گره نخ قبلی':'last use of old thread'}</span>}
+        </div></div>
+        <div className="switch-threads">
+          <div className="switch-thread"><i style={{background: sw.from!==null?plan.palette[sw.from]:'#b9b1a4'}}/><div><b data-testid="switch-old">{sw.from!==null?cl(sw.from):(lang==='fa'?'اولین نخ':'first thread')}</b><small>{sw.from!==null?(lang==='fa'?`قبلی · جایگاه ${n(sw.oldPosition)}`:`previous · position ${n(sw.oldPosition)}`):(lang==='fa'?'نخ قبلی وجود ندارد':'no previous thread')}</small></div></div>
+          <span className="switch-arrow" aria-hidden="true">→</span>
+          <div className="switch-thread"><i style={{background:plan.palette[sw.to]}}/><div><b data-testid="switch-new">{cl(sw.to)}</b><small>{lang==='fa'?`جدید · جایگاه ${n(sw.newPosition)}`:`new · position ${n(sw.newPosition)}`}</small></div></div>
+        </div>
+        <SwitchDiagram plan={plan} info={sw} lang={lang} />
+        <div className="switch-holdmove"><span><b>{lang==='fa'?'نگه دار':'Hold'}:</b> {sw.holdText}</span><span><b>{lang==='fa'?'حرکت بده':'Move'}:</b> {sw.moveText}</span>{sw.from!==null&&<span><b>{lang==='fa'?'نخ قبلی':'Old thread'}:</b> {sw.oldPlacement}</span>}<span><b>{lang==='fa'?'نخ جدید':'New thread'}:</b> {sw.newPlacement}</span></div>
+        <details className="switch-details"><summary>{lang==='fa'?`حرکت‌های این تعویض (${n(sw.sequence.length)})`:`Movements in this switch (${n(sw.sequence.length)})`}</summary><ol className="switch-sequence">{sw.sequence.map((m)=><li key={m.key}>{m.text}</li>)}</ol></details>
+        <p className="switch-note" data-testid="switch-expected">{sw.expected}</p>
+      </section>}
 
       <section className="card mono-coach-step coach-instruction" aria-live="polite"><div className="coach-step-head"><span className="studio-eyebrow">{lang==='fa'?'الان انجام بده':'DO THIS NOW'}</span><small>{n(si+1)} / {n(steps.length)} {lang==='fa'?'حرکت':'actions'}</small></div>
         <h2>{({row:lang==='fa'?'شروع رج':'Start the row',edge:lang==='fa'?'گره لبه':'Edge knot',float:lang==='fa'?'نخ را از پشت بیاور':'Bring the thread across the back',introduce:lang==='fa'?'نخ جدید بردار':'Pick up a new thread',switch:lang==='fa'?'رنگ را عوض کن':'Change colour',hold:lang==='fa'?'نخ پایه را نگه دار':'Hold the base thread',hitch:lang==='fa'?'نیم‌گره '+n(step.hitch?.n??1):'Half-hitch '+(step.hitch?.n??1),tuck:lang==='fa'?'نخ قبلی را جا بده':'Tuck the previous thread',retire:lang==='fa'?'نخ تمام‌شده را کنار بگذار':'Secure the finished thread'})[step.kind]}</h2>

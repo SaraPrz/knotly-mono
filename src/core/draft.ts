@@ -14,6 +14,7 @@ export interface DraftState {
   imageId?: string;
   orientation: Orientation;
   strings: number;
+  widthRequestCm?: number | null;
   lenAuto: boolean;
   len: number;
   wrist: number;

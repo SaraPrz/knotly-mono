@@ -1,10 +1,12 @@
-import { stepsForKnot } from '../src/core/instructions';
+import { stepsForKnot, colorSwitchInfo } from '../src/core/instructions';
 // Node tests for the deterministic weaving engine. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPlan, validatePlan, rowRuns, simulateSide, gapBefore, gapAfter } from '../src/core/engine';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION, motifToWeave, weaveToArt } from '../src/core/compose';
 import { measure } from '../src/core/calc';
+import { buildBracelet } from '../src/core/bracelet-spec';
+import { fitBracelet, solveSection, sectionPerimeter } from '../src/core/wrist-geometry';
 import { LIBRARY } from '../src/core/library';
 import * as ops from '../src/core/gridops';
 import { holeIsIntact } from '../src/core/topology';
@@ -239,4 +241,87 @@ test('a blank or open grid cannot claim a source hole', () => {
   assert.equal(holeIsIntact(bay,3,3,4,0),false,'one neighbour is an opening, not an enclosed hole');
   const two=[0,0,0,0,0,1,0,1,0];
   assert.equal(holeIsIntact(two,3,3,4,0),true,'two orthogonal foreground neighbours enclose the knot');
+});
+
+test('wrist sections match the requested circumference and fit states are honest', () => {
+  for (const c of [14, 16, 18, 20]) {
+    const s = solveSection(c, 0.72, 0.45);
+    assert.ok(Math.abs(s.circumferenceCm - c) < 0.05, `section ${c} -> ${s.circumferenceCm}`);
+    assert.ok(Math.abs(sectionPerimeter(s.a, s.b, s.n) - s.circumferenceCm) < 0.02);
+  }
+  const ok = fitBracelet({ wristCm: 16, widthCm: 3.6, wovenCm: 14.5, closure: 'braids' });
+  assert.equal(ok.status, 'ok');
+  assert.ok(Math.abs(ok.gapCm - 2.5) < 0.001);
+  assert.equal(ok.outer.circumferenceCm > ok.inner.circumferenceCm, true);
+  const short = fitBracelet({ wristCm: 20, widthCm: 3.6, wovenCm: 14.5, closure: 'braids' });
+  assert.equal(short.status, 'short');
+  const long = fitBracelet({ wristCm: 14, widthCm: 3.6, wovenCm: 18, closure: 'braids' });
+  assert.equal(long.status, 'long');
+  assert.ok(long.overlapCm > 2);
+  const narrow = fitBracelet({ wristCm: 16, widthCm: 1.5, wovenCm: 14.5, closure: 'braids' });
+  const wide = fitBracelet({ wristCm: 16, widthCm: 4.8, wovenCm: 14.5, closure: 'braids' });
+  assert.equal(narrow.widthCm, 1.5);
+  assert.equal(wide.widthCm, 4.8);
+  assert.ok(wide.widthCm > narrow.widthCm);
+  const measured = fitBracelet({ wristCm: 16, widthCm: 3.6, wovenCm: 14.5, closure: 'braids', wristWidthCm: 6, wristThicknessCm: 4.5 });
+  assert.ok(Math.abs(measured.ratio - 0.75) < 1e-6);
+});
+
+test('one bracelet spec derives width, length, background and closure from the same plan', () => {
+  const motif = ops.fromAscii(['111111', '111111', '111111', '111111', '111111', '111111'], { '1': 1 }, ['#f3ead8', '#e8673c'], 0);
+  const b = { ...defaultBracelet(), orientation: 'vertical' as const, lengthMode: 'manual' as const, wovenLengthCm: 16.5, layout: 'single' as const, widthRequestCm: 2.9, baseColor: 0 };
+  const built = buildBracelet(motif, b, DEFAULT_CALIBRATION);
+  assert.equal(built.spec.baseStrings, 6);
+  assert.equal(built.spec.requestedWidthCm, 2.9);
+  assert.ok(Math.abs(built.spec.achievableWidthCm - 1.8) < 1e-6);
+  assert.ok(Math.abs(built.spec.wovenLengthCm - 16.5) < 1e-6);
+  assert.ok(Math.abs(built.spec.motifLengthCm - 1.5) < 1e-6);
+  assert.ok(Math.abs(built.spec.backgroundBeforeCm - 7.5) < 1e-6);
+  assert.ok(Math.abs(built.spec.backgroundAfterCm - 7.5) < 1e-6);
+  assert.ok(Math.abs(built.spec.closureGapCm - 0.5) < 1e-6);
+  assert.ok(Math.abs(built.spec.totalFlatLengthCm - 29) < 1e-6);
+  assert.equal(built.spec.calibrationSource, 'default');
+  assert.equal(built.spec.estimated, true);
+  const custom = { ...DEFAULT_CALIBRATION, standard: { ...DEFAULT_CALIBRATION.standard, knotW: 0.35, rowH: 0.3 } };
+  const calibrated = buildBracelet(motif, b, custom);
+  assert.equal(calibrated.spec.calibrationSource, 'sample');
+  assert.equal(calibrated.spec.estimated, false);
+  assert.ok(Math.abs(calibrated.spec.achievableWidthCm - 2.1) < 1e-6);
+});
+
+test('colour-switch guidance comes from actual thread state, not a generic sequence', () => {
+  const motif = ops.fromAscii(['111111', '111111', '222222', '222222', '112211', '112211', '111111', '111111'], { '1': 1, '2': 2 }, ['#f3ead8', '#e8673c', '#2f7fc1'], 0);
+  const b = { ...defaultBracelet(), orientation: 'vertical' as const, lengthMode: 'manual' as const, wovenLengthCm: 2.2, layout: 'single' as const, straightEdges: true, carry: 'inside' as const, colorSwitch: 'regular' as const, baseColor: 0 };
+  const comp = composeBracelet(motif, b, DEFAULT_CALIBRATION.standard);
+  const plan = buildPlan(comp.grid, { straightEdges: true, carry: 'inside', introduceWhenNeeded: true, baseColor: 0 });
+  const edge = plan.knots.find((k) => k.row === 3 && k.col === 1)!;
+  const ei = colorSwitchInfo(plan, edge, 'en')!;
+  assert.equal(ei.from, 1);
+  assert.equal(ei.to, 2);
+  assert.equal(ei.location, 'left edge');
+  assert.equal(ei.technique, 'standard');
+  assert.equal(ei.firstUse, true);
+  assert.equal(ei.tuck, false);
+  assert.ok(ei.sequence.some((s) => s.key === 'new'));
+  assert.ok(!ei.sequence.some((s) => s.key === 'tuck'));
+  const interior = plan.knots.find((k) => k.row === 5 && k.col === 3)!;
+  const ii = colorSwitchInfo(plan, interior, 'en')!;
+  assert.equal(ii.location, 'inside the row');
+  assert.equal(ii.tuck, false);
+  const reuse = plan.knots.find((k) => k.row === 5 && k.col === 1)!;
+  const ri = colorSwitchInfo(plan, reuse, 'en')!;
+  assert.equal(ri.reuse, true);
+  assert.equal(ri.oldLastUse, false);
+  const last = plan.knots.find((k) => k.row === 9 && k.col === 1)!;
+  const li = colorSwitchInfo(plan, last, 'en')!;
+  assert.equal(li.oldLastUse, true);
+  const flatPlan = buildPlan(comp.grid, { straightEdges: true, carry: 'float', colorSwitch: 'flat', introduceWhenNeeded: true, baseColor: 0 });
+  const flatInterior = flatPlan.knots.find((k) => k.row === 5 && k.col === 3 && k.tuckPrevious !== undefined)!;
+  const fi = colorSwitchInfo(flatPlan, flatInterior, 'en')!;
+  assert.equal(fi.technique, 'flat');
+  assert.equal(fi.tuck, true);
+  const keys = fi.sequence.map((s) => s.key);
+  assert.ok(keys.indexOf('first') < keys.indexOf('tuck') && keys.indexOf('tuck') < keys.indexOf('second'));
+  const flatEdge = flatPlan.knots.find((k) => k.row === 3 && k.col === 1)!;
+  assert.equal(colorSwitchInfo(flatPlan, flatEdge, 'en')!.tuck, false);
 });

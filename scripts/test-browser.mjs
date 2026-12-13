@@ -27,6 +27,19 @@ async function waitEditorSession(page){
   }
   throw new Error('editor session was not saved');
 }
+async function advanceToSwitch(page,location){
+  for(let i=0;i<300;i++){
+    const card=page.getByTestId('coach-switch');
+    if(await card.count()){
+      const from=await card.getAttribute('data-from');
+      const loc=await card.getAttribute('data-location');
+      if(from&&(!location||loc===location))return card;
+    }
+    await page.getByTestId('next-knot').click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('aria-busy')==='false');
+  }
+  throw new Error('no colour-switch card was reached');
+}
 async function waitDraft(page,pred){
   for(let i=0;i<160;i++){
     const v=await page.evaluate(async()=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});if(!db.objectStoreNames.contains('kv')){db.close();return null;}const v=await new Promise(res=>{const r=db.transaction('kv').objectStore('kv').get('create-draft');r.onsuccess=()=>res(r.result);});db.close();return v??null;});
@@ -112,6 +125,41 @@ try {
   await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');await page.getByTestId('preview-source').click();await page.getByTestId('preview-woven').click();await checkViewport(page);
   assert.equal(await page.getByTestId('review-view').count(),0,'a mirrored front must not be offered as a back view');
   await page.screenshot({path:'.test/browser/journey-review-en.png',fullPage:true});
+  // Optional wrist preview: geometry changes with circumference and reports short/ok.
+  await page.getByTestId('review-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-section').waitFor();
+  assert.ok((await page.getByTestId('wrist-canvas').evaluate(c=>c.width))>0);
+  assert.equal(await page.getByTestId('wrist-fit').getAttribute('data-status'),'ok');
+  await page.getByTestId('wrist-circumference').fill('20');
+  await page.waitForFunction(()=>document.querySelector('[data-testid=wrist-fit]')?.getAttribute('data-status')==='short');
+  await page.screenshot({path:'.test/browser/wrist-short-en.png',fullPage:true});
+  await page.getByTestId('wrist-circumference').fill('14');
+  await page.waitForFunction(()=>document.querySelector('[data-testid=wrist-fit]')?.getAttribute('data-status')==='ok');
+  await page.locator('.wrist-overlay').evaluate(el=>el.scrollTo(0,el.scrollHeight));
+  await page.getByTestId('wrist-section').waitFor();
+  await page.getByTestId('wrist-section').screenshot({path:'.test/browser/wrist-section-canvas.png'});
+  await page.screenshot({path:'.test/browser/wrist-section-en.png',fullPage:true});
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  // Actual-size screen: calibrated pixels per centimetre drive the canvas size.
+  await page.getByTestId('review-actual-size').click();
+  await page.getByTestId('actual-size-canvas').waitFor();
+  const beforePx=await page.getByTestId('actual-size-canvas').evaluate(c=>c.width);
+  await page.getByTestId('screen-calibration').fill('40');
+  await page.waitForFunction(()=>{const c=document.querySelector('[data-testid=actual-size-canvas]');return c&&c.width!==0;});
+  const afterPx=await page.getByTestId('actual-size-canvas').evaluate(c=>c.width);
+  assert.ok(afterPx>beforePx,'increasing px/cm must enlarge the actual-size canvas');
+  await page.screenshot({path:'.test/browser/actual-size-en.png',fullPage:true});
+  const [template]=await Promise.all([page.waitForEvent('download'),page.getByTestId('actual-print').click()]);
+  assert.ok((await template.suggestedFilename()).endsWith('.pdf'));
+  await template.saveAs('.test/browser/actual-size-template.pdf');
+  assert.ok((await fs.stat('.test/browser/actual-size-template.pdf')).size>1000);
+  const {PDFDocument}=await import('pdf-lib');
+  const pdf=await PDFDocument.load(await fs.readFile('.test/browser/actual-size-template.pdf'));
+  assert.ok(pdf.getPageCount()>=1);
+  const pageSize=pdf.getPage(0).getSize();
+  assert.ok(Math.abs(pageSize.width-595.28)<0.2&&Math.abs(pageSize.height-841.89)<0.2,'A4 page for 1:1 printing');
+  await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByTestId('generate').click();
   await page.waitForURL(/#\/project\//);
   const projectId=page.url().split('/').pop();
@@ -301,11 +349,46 @@ try {
     await page.waitForURL(/#\/project\//);
     await checkViewport(page);
     const mobileProject=page.url().split('/').pop();
+    await page.getByTestId('project-fit').click();
+    await page.getByTestId('wrist-canvas').waitFor();
+    await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-fit-${width}.png`,fullPage:true});
+    await page.locator('.wrist-overlay header button').click();
+    await page.getByTestId('project-actual-size').click();
+    await page.getByTestId('actual-size-canvas').waitFor();
+    await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-actual-${width}.png`,fullPage:true});
+    await page.locator('.wrist-overlay header button').click();
     await page.goto(url+'/dist/#/weave/'+mobileProject);
     await page.getByTestId('coach-action').waitFor();await page.getByTestId('coach-hold').waitFor();await page.getByTestId('coach-move').waitFor();
     await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-coach-${width}.png`,fullPage:true});
   }
   await page.setViewportSize({width:390,height:844});
+  // Two-colour switch practice: standard edge switch, then Flat Alpha edge + interior tuck.
+  for (const tech of ['standard','flat']) {
+    await page.goto(url+'/dist/#/learn/two-color-switch');
+    await page.getByTestId('two-color-next').waitFor();
+    for(let i=0;i<6;i++)await page.getByTestId('two-color-next').click();
+    await page.getByTestId('two-color-sampler').waitFor();
+    if(tech==='flat')await page.locator('.seg button').nth(1).click();
+    await page.getByTestId('two-color-sampler').click();
+    await page.waitForURL(/#\/project\//);
+    await page.getByTestId('start-weaving').click();
+    await page.getByTestId('coach-action').waitFor();
+    const edge=await advanceToSwitch(page,'left edge');
+    assert.equal(await edge.getAttribute('data-technique'),tech);
+    assert.equal(await edge.getAttribute('data-tuck'),'0');
+    assert.ok(((await page.getByTestId('switch-old').textContent())||'').length>3);
+    assert.ok(((await page.getByTestId('switch-new').textContent())||'').length>3);
+    assert.equal(await page.locator('.switch-diagram').count(),1);
+    await page.screenshot({path:`.test/browser/switch-${tech}-edge-en.png`,fullPage:true});
+    if(tech==='flat'){
+      const inner=await advanceToSwitch(page,'inside the row');
+      assert.equal(await inner.getAttribute('data-technique'),'flat');
+      assert.equal(await inner.getAttribute('data-tuck'),'1');
+      await inner.locator('summary').click();
+      assert.ok(((await inner.textContent())||'').length>80);
+      await page.screenshot({path:'.test/browser/switch-flat-interior-en.png',fullPage:true});
+    }
+  }
   await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons.map(({woven,...c})=>c),null,2));
   const svg=m=>'<svg viewBox="0 0 '+m.w+' '+m.h+'" shape-rendering="crispEdges">'+m.cells.map((c,i)=>'<rect x="'+(i%m.w)+'" y="'+Math.floor(i/m.w)+'" width="1" height="1" fill="'+m.palette[c]+'"/>').join('')+'</svg>';
   const cases=result.comparisons.map(c=>{

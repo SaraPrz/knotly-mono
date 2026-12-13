@@ -4,6 +4,7 @@ import {FirstKnot} from './FirstKnot';
 import {NormalPractice} from './NormalPractice';
 import {KnotSchool} from './KnotSchool';
 import {FirstAlphaRow} from './FirstAlphaRow';
+import {TwoColorSwitch} from './TwoColorSwitch';
 import { useStore, go } from '../ui/store';
 import { Header, Btn } from '../ui/components';
 import { Icon } from '../ui/icons';
@@ -19,6 +20,7 @@ export function Learn({ lessonId }: { lessonId?: string }) {
   if(lessonId==='first-knot')return <FirstKnot/>;
   if(lessonId==='knot-school')return <KnotSchool/>;
   if(lessonId==='first-alpha-row')return <FirstAlphaRow/>;
+  if(lessonId==='two-color-switch')return <TwoColorSwitch/>;
   if(lessonId==='normal-candy'||lessonId==='normal-chevron')return <NormalPractice key={lessonId} kind={lessonId==='normal-candy'?'candy-stripe':'chevron'}/>;
   if (lessonId) {
     const i = LESSONS.findIndex((l) => l.id === lessonId);
@@ -36,7 +38,7 @@ export function Learn({ lessonId }: { lessonId?: string }) {
   return (
     <div className="page">
       <Header title={t('learn')} />
-      <section className="card mono-lesson-action"><h2>{lang==='fa'?'اولین گره را با هم ببافیم':'Make your first knot'}</h2><p>{lang==='fa'?'فقط دو نخ و چسب لازم داری. مرحله به مرحله با نخ واقعی تمرین کن.':'You only need two threads and tape. Practise each motion with real thread.'}</p><Btn block kind="primary" onClick={()=>go('learn/first-knot')}>{lang==='fa'?'شروع تمرین':'Start hands-on practice'}</Btn><div className="row-gap"><Btn kind="ghost" onClick={()=>go('learn/knot-school')}>{lang==='fa'?'مدرسه چهار گره':'Knot school (F, B, FB, BF)'}</Btn><Btn kind="ghost" onClick={()=>go('learn/first-alpha-row')}>{lang==='fa'?'اولین ردیف آلفا':'First Alpha row'}</Btn></div></section>
+      <section className="card mono-lesson-action"><h2>{lang==='fa'?'اولین گره را با هم ببافیم':'Make your first knot'}</h2><p>{lang==='fa'?'فقط دو نخ و چسب لازم داری. مرحله به مرحله با نخ واقعی تمرین کن.':'You only need two threads and tape. Practise each motion with real thread.'}</p><Btn block kind="primary" onClick={()=>go('learn/first-knot')}>{lang==='fa'?'شروع تمرین':'Start hands-on practice'}</Btn><div className="row-gap"><Btn kind="ghost" onClick={()=>go('learn/knot-school')}>{lang==='fa'?'مدرسه چهار گره':'Knot school (F, B, FB, BF)'}</Btn><Btn kind="ghost" onClick={()=>go('learn/first-alpha-row')}>{lang==='fa'?'اولین ردیف آلفا':'First Alpha row'}</Btn><Btn kind="ghost" onClick={()=>go('learn/two-color-switch')}>{lang==='fa'?'تمرین تعویض رنگ':'Two-colour switch practice'}</Btn></div></section>
       <p className="muted">{t('learnIntro')}</p>
       <div className="studio-tip">{lang==='fa'?'Normal: نخ‌ها جابه‌جا می‌شوند. Alpha: نخ‌های پایه ثابت‌اند و تصویر با نخ‌های گره‌زن ساخته می‌شود. ابتدا نوع بافت خودت را انتخاب کن.':'Normal: strands change positions. Alpha: base strings stay fixed, and separate working threads form the image. Choose your technique first.'}</div>
       {groups.map((g) => (

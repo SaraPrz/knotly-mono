@@ -139,3 +139,21 @@ Still outstanding: physical weaving of every knot and technique, real Android de
 ### Validation
 - Typecheck and build pass. Node tests: 15. Chromium: 183 checks, including the width-preview/result signature, editor reload recovery, hold/move coach text, troubleshooting, and import → size → review → first woven row at 320, 390 and 430 px. Screenshots: `mobile-design/size/review/coach-{320,430}.png`, `draft-editor-en.png`, `width-detail-{en,320,430}.png`.
 - The CI workflow, deployment gate and main branch are unchanged. The benchmark and holdout are manual/local steps because the available GitHub token cannot modify workflow files.
+
+## Physical fit, dimensions and colour-switch coaching
+
+### Wrist preview (revisited deliberately)
+The earlier wrist strip and procedural hand were removed for being misleading. The new optional preview is a parametric **forearm/wrist section**, not a hand: a superellipse section solved from the wrist circumference, an inner bracelet circumference of wrist + 1 cm ease, a 0.16 cm band thickness, and the actual woven width and length. The band follows the section with equal-arc-length texture mapping from the real `WeaveGrid`/`Plan`. Front, side and underside views, drag rotation, wheel/pinch zoom, width comparison and a measured cross-section are available from Review and saved projects. Short and overlapping bracelets are reported honestly; overlap is rendered as a raised end, not forced into the wrist. The renderer is dependency-free; three.js was evaluated but rejected for bundle/offline complexity at this scale. Photo mode is an optional local two-point overlay and is explicitly approximate. No hand anatomy, skin deformation or physical validation is claimed. Details: `docs/fit-and-dimensions.md`.
+
+### One physical specification
+`src/core/bracelet-spec.ts` now builds composition, plan, measurements and a single `BraceletSpec` for Size, Review, the saved project, materials, PDF and the simulator. It reports requested vs achievable width, requested vs actual woven length, motif width/length, background before/after, repeat count, closure gap/overlap, estimated loose ties, total laid-flat length, rows/knots and thread-cutting totals. Wearable circumference, woven portion and loose ties are separate concepts. Calibration now guides a real 10-row sample, previews the resulting knot size, and labels uncalibrated dimensions as estimates.
+
+### 1:1 and print
+The Review and project screens offer an actual-size overlay with a 5 cm screen-calibration line and a 1:1 pattern drawn at the stored px/cm. The printable template is generated as A4 at 200 dpi with 1 cm mapped exactly to 200/2.54 px, including the full motif, dimension lines, a motif bracket, a 10 cm verification ruler and a 5 × 5 cm square. Users are told to print at 100% and verify the ruler.
+
+### Colour-switch coach
+The coach now derives `ColorSwitchInfo` from the plan's actual thread state and shows previous/new thread, base string, direction, edge/interior location, first use/reuse/last use, old/new positions, old-thread placement, hold/move text, a before/after diagram and the movement sequence. Standard Alpha and Flat Alpha differ: the engine's Flat Alpha traps the old thread between the new thread's half-hitches only at interior switches; edges stay ordinary. This is not claimed to be Flat Alpha 2.0. A new `Two-colour switch practice` route creates a real 6-base-string project with an edge switch and interior switches, with separate Standard and Flat Alpha settings. Manual confirmation, pause, replay, backward navigation and saved action/hitch phase are unchanged.
+
+### Validation
+- Typecheck, 18 Node tests and the browser suite pass. New tests cover 14/16/18/20 cm sections, short/ok/long fits, one-spec dimension consistency, 1:1 screen scaling, the A4 print PDF, standard/flat edge/interior switches, progress restoration and mobile overlays.
+- Remaining limits: no physical bracelet has been woven for this milestone; real tension, skin deformation, closure behaviour and printer scaling need physical checks. The photo overlay cannot recover perspective. Complex line art still exceeds a 16-string bracelet.
