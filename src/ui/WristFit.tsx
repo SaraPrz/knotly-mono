@@ -13,21 +13,46 @@ const VIEWS: Record<View, { yaw: number; pitch: number }> = {
   side: { yaw: Math.PI / 2, pitch: -0.1 },
   under: { yaw: Math.PI, pitch: -0.2 },
 };
+const SKIN_TONES = ['#d9a985', '#c98c68', '#a96f50', '#7b4c37'];
 
-export function WristFit({ motif, bracelet, calibration, onClose, onApplyWrist }: {
+export interface WidthChoice {
+  strings: number;
+  widthCm: number;
+  motif: Motif;
+  details?: number;
+  sourceDetails?: number | null;
+  keepsDetails?: boolean;
+  uncertain?: boolean;
+  recommended?: boolean;
+  resampled?: boolean;
+}
+
+export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidthChoice, currentStrings, onClose, onApplyWrist, onApplyWidth }: {
   motif: Motif;
   bracelet: BraceletSettings;
   calibration: Record<ThreadSize, Calibration>;
+  widthChoices?: WidthChoice[];
+  makeWidthChoice?: (strings: number) => WidthChoice | null;
+  currentStrings?: number;
   onClose: () => void;
   onApplyWrist?: (wristCm: number) => void;
+  onApplyWidth?: (choice: WidthChoice) => void;
 }) {
   const { lang, n } = useStore();
   const fa = lang === 'fa';
   const built = useMemo(() => buildBracelet(motif, bracelet, calibration), [motif, bracelet, calibration]);
+  const [preview, setPreview] = useState<WidthChoice | null>(null);
+  const [widthBusy, setWidthBusy] = useState<number | null>(null);
+  const [lazyChoices, setLazyChoices] = useState<WidthChoice[] | null>(null);
+  const activeMotif = preview?.motif ?? motif;
+  const activeBracelet = useMemo(() => preview ? { ...bracelet, widthRequestCm: preview.widthCm } : bracelet, [bracelet, preview]);
+  const active = useMemo(() => buildBracelet(activeMotif, activeBracelet, calibration), [activeMotif, activeBracelet, calibration]);
+  const activeBase = active.grid.palette[Math.min(bracelet.baseColor, active.grid.palette.length - 1)] ?? active.grid.palette[0];
   const [wrist, setWrist] = useState(bracelet.wristCm);
   const [wristWidth, setWristWidth] = useState('');
   const [wristThickness, setWristThickness] = useState('');
   const [shape, setShape] = useState(0.45);
+  const [tone, setTone] = useState(0);
   const [view, setView] = useState<View>('front');
   const [yaw, setYaw] = useState(VIEWS.front.yaw);
   const [pitch, setPitch] = useState(VIEWS.front.pitch);
@@ -50,23 +75,23 @@ export function WristFit({ motif, bracelet, calibration, onClose, onApplyWrist }
 
   const fit = useMemo(() => fitBracelet({
     wristCm: wrist,
-    widthCm: built.meas.widthCm,
-    wovenCm: built.meas.lengthCm,
+    widthCm: active.meas.widthCm,
+    wovenCm: active.meas.lengthCm,
     closure: bracelet.closure,
     wristWidthCm: Number(wristWidth) || undefined,
     wristThicknessCm: Number(wristThickness) || undefined,
     shape,
-  }), [wrist, built.meas.widthCm, built.meas.lengthCm, bracelet.closure, wristWidth, wristThickness, shape]);
+  }), [wrist, active.meas.widthCm, active.meas.lengthCm, bracelet.closure, wristWidth, wristThickness, shape]);
 
   const texture = useMemo(() => {
-    const flat = renderBracelet(built.grid, built.plan, {
+    const flat = renderBracelet(active.grid, active.plan, {
       px: 9,
-      aspect: built.aspect,
+      aspect: active.aspect,
       view: 'front',
       shape: 'flat',
       closure: bracelet.closure,
       ends: false,
-      baseColor: built.grid.palette[bracelet.baseColor],
+      baseColor: activeBase,
     });
     // renderBracelet returns a horizontal strip (x = woven length, y = band
     // width). The band shader expects x across the width and y around the
@@ -79,31 +104,46 @@ export function WristFit({ motif, bracelet, calibration, onClose, onApplyWrist }
     ctx.rotate(-Math.PI / 2);
     ctx.drawImage(flat, 0, 0);
     return c;
-  }, [built, bracelet.closure, bracelet.baseColor]);
+  }, [active, bracelet.closure, bracelet.baseColor]);
 
   useEffect(() => {
     const c = canvasRef.current;
     if (!c) return;
-    drawWristScene(c, { fit, texture, yaw, pitch, zoom, baseColor: built.grid.palette[bracelet.baseColor] });
-  }, [fit, texture, yaw, pitch, zoom, built.grid.palette, bracelet.baseColor]);
+    drawWristScene(c, { fit, texture, yaw, pitch, zoom, skin: SKIN_TONES[tone], baseColor: activeBase });
+  }, [fit, texture, yaw, pitch, zoom, activeBase, tone]);
 
   useEffect(() => {
     const c = sectionRef.current;
     if (!c) return;
-    drawSection(c, fit, built.grid.palette[bracelet.baseColor], fa);
-  }, [fit, built.grid.palette, bracelet.baseColor, fa]);
+    drawSection(c, fit, activeBase, fa, SKIN_TONES[tone]);
+  }, [fit, active.grid.palette, bracelet.baseColor, fa, tone]);
 
   useEffect(() => {
     const c = photoRef.current;
     if (!c || !photoUrl) return;
-    drawPhoto(c, photoUrl, fit, built.meas.widthCm, built.meas.lengthCm, photoPoints, Number(photoScaleCm) || 5, photoRotation, photoOffset, fa, bracelet.closure);
-  }, [photoUrl, fit, built.meas.widthCm, built.meas.lengthCm, photoPoints, photoScaleCm, photoRotation, photoOffset, fa, bracelet.closure]);
+    drawPhoto(c, photoUrl, fit, active.meas.widthCm, active.meas.lengthCm, photoPoints, Number(photoScaleCm) || 5, photoRotation, photoOffset, fa, bracelet.closure);
+  }, [photoUrl, fit, active.meas.widthCm, active.meas.lengthCm, photoPoints, photoScaleCm, photoRotation, photoOffset, fa, bracelet.closure]);
 
   useEffect(() => {
     const old = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = old; };
   }, []);
+
+  useEffect(() => {
+    if (!compare || widthChoices?.length || !makeWidthChoice) return;
+    let alive = true;
+    const out: WidthChoice[] = [];
+    const run = (i: number) => {
+      if (!alive) return;
+      if (i >= stringsOptions.length) { setLazyChoices(out); return; }
+      const made = makeWidthChoice(stringsOptions[i]);
+      if (made) out.push(made);
+      setTimeout(() => run(i + 1), 20);
+    };
+    setTimeout(() => run(0), 80);
+    return () => { alive = false; };
+  }, [compare, widthChoices, makeWidthChoice]);
 
   const preset = (v: View) => { setView(v); setYaw(VIEWS[v].yaw); setPitch(VIEWS[v].pitch); setZoom(1); };
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -184,7 +224,27 @@ export function WristFit({ motif, bracelet, calibration, onClose, onApplyWrist }
   };
   const photoPointerUp = () => { photoPointDrag.current = null; photoDrag.current = null; };
 
-  const widthOptions = [1.5, 2.4, 3.6, 4.8];
+  const stringsOptions = [5, 6, 8, 10, 12, 16];
+  const cards = useMemo<Array<WidthChoice & { thumb: string }>>(() => {
+    const source = widthChoices?.length ? widthChoices : lazyChoices;
+    if (source?.length) return source.map((c) => ({ ...c, thumb: motifThumb(c.motif) }));
+    return stringsOptions.map((s) => ({ strings: s, widthCm: s * built.cal.knotW, motif, thumb: '', resampled: false }));
+  }, [widthChoices, lazyChoices, built.cal.knotW, motif]);
+  const selectedStrings = preview?.strings ?? currentStrings ?? active.plan.cols;
+  const chooseWidth = (strings: number) => {
+    const current = currentStrings ?? built.plan.cols;
+    if (strings === current) { setPreview(null); return; }
+    const found = widthChoices?.find((c) => c.strings === strings);
+    if (found) { setPreview(found); setView('front'); return; }
+    if (!makeWidthChoice) return;
+    setWidthBusy(strings);
+    // Let the click paint before running the conversion.
+    setTimeout(() => {
+      const made = makeWidthChoice(strings);
+      setWidthBusy(null);
+      if (made) { setPreview(made); setView('front'); }
+    }, 30);
+  };
   const status = fit.status === 'short'
     ? fa ? 'برای این مچ کوتاه است' : 'Too short for this wrist'
     : fit.status === 'long'
@@ -199,7 +259,7 @@ export function WristFit({ motif, bracelet, calibration, onClose, onApplyWrist }
       </header>
       <div className="wrist-tabs" role="group" aria-label={fa ? 'نما' : 'View'}>
         {(['front', 'side', 'under'] as const).map((v) => <button key={v} aria-pressed={view === v} onClick={() => preset(v)}>{fa ? { front: 'روبرو', side: 'کنار', under: 'زیر' }[v] : { front: 'Front', side: 'Side', under: 'Underside' }[v]}</button>)}
-        <button aria-pressed={compare} onClick={() => setCompare((v) => !v)}>{fa ? 'مقایسه عرض‌ها' : 'Compare widths'}</button>
+        <button data-testid="wrist-compare-toggle" aria-pressed={compare} onClick={() => setCompare((v) => !v)}>{fa ? 'مقایسه عرض‌ها' : 'Compare widths'}</button>
         <button aria-pressed={photo} onClick={() => setPhoto((v) => !v)}>{fa ? 'عکس مچ' : 'Photo'}</button>
       </div>
       {!photo ? <>
@@ -209,18 +269,31 @@ export function WristFit({ motif, bracelet, calibration, onClose, onApplyWrist }
             style={{ touchAction: 'none', cursor: 'grab' }}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer}
             onWheel={onWheel} />
-          <div className="wrist-view-badge">{n(built.meas.widthCm, 1)} × {n(built.meas.lengthCm, 1)} cm</div>
+          <div className="wrist-view-badge" data-testid="wrist-view-badge">{n(active.meas.widthCm, 1)} × {n(active.meas.lengthCm, 1)} cm{preview ? (fa ? ' · پیش‌نمایش' : ' · preview') : ''}</div>
         </div>
-        {compare && <div className="wrist-compare" aria-label={fa ? 'مقایسه عرض' : 'Width comparison'}>
-          {widthOptions.map((w) => <div key={w} className={Math.abs(w - built.meas.widthCm) < 0.05 ? 'on' : ''} style={{ ['--band' as any]: Math.max(3, w * 9) }}><i /><b>{n(w, 1)} cm</b><small>{n(Math.round(w / built.cal.knotW))} {fa ? 'نخ' : 'strings'}</small></div>)}
-          <p>{fa ? 'این‌ها عرض‌های رایج‌اند؛ عرض فعلی مشخص شده است. عرض بند تغییر می‌کند، نه دور مچ.' : 'Common widths; the current width is marked. Width changes the band, not the wrist.'}</p>
+        {compare && <div className="wrist-compare" aria-label={fa ? 'انتخاب عرض' : 'Choose width'} role="radiogroup">
+          {cards.map((c) => <button key={c.strings} type="button" role="radio" aria-checked={selectedStrings === c.strings} data-testid={'wrist-width-'+c.strings} data-signature={motifSignature(c.motif)} data-width={c.widthCm.toFixed(2)} className={selectedStrings === c.strings ? 'on' : ''} disabled={widthBusy !== null} onClick={() => chooseWidth(c.strings)}>
+            {c.thumb ? <img src={c.thumb} alt="" /> : <i style={{ ['--band' as any]: Math.max(3, c.widthCm * 9) }} />}
+            <b>{n(c.widthCm, 1)} cm</b>
+            <small>{n(c.strings)} {fa ? 'نخ پایه' : 'base strings'}</small>
+            {c.details !== undefined && c.sourceDetails ? <em className={c.keepsDetails ? 'ok' : 'warn'}>{c.uncertain ? (fa ? 'جزئیات نامطمئن' : 'details uncertain') : c.keepsDetails ? (fa ? 'همه جزئیات' : 'all details') : (fa ? `${n(c.details)} از ${n(c.sourceDetails)}` : `${n(c.details)} of ${n(c.sourceDetails)}`)}</em> : c.resampled ? <em className="warn">{fa ? 'تغییر اندازه‌شده' : 'resampled'}</em> : null}
+            {c.recommended && <span className="rec">{fa ? 'پیشنهادی' : 'Recommended'}</span>}
+            {widthBusy === c.strings && <span className="mini-spin" aria-label={fa ? 'در حال ساخت' : 'Generating'} />}
+          </button>)}
+          <p>{fa ? 'هر کارت از تصویر اصلی در همان عرض ساخته می‌شود. با انتخاب کارت، پیش‌نمایش عوض می‌شود؛ تا «استفاده از این عرض» را نزنی، پروژه تغییر نمی‌کند.' : 'Each card is generated from the original image at that width. Selecting previews it; the project does not change until you use the width.'}</p>
+        </div>}
+        {preview && <div className="wrist-preview-actions">
+          <span>{fa ? 'پیش‌نمایش' : 'Preview'}: <b>{n(active.meas.widthCm, 1)} cm · {n(active.plan.cols)} {fa ? 'نخ' : 'strings'}</b></span>
+          <Btn small kind="primary" data-testid="wrist-use-width" onClick={() => onApplyWidth?.(preview)}>{fa ? `استفاده از عرض ${n(active.meas.widthCm, 1)} سانتی‌متر` : `Use ${n(active.meas.widthCm, 1)} cm width`}</Btn>
+          <Btn small kind="ghost" data-testid="wrist-keep-width" onClick={() => setPreview(null)}>{fa ? 'بازگشت به عرض فعلی' : 'Keep current width'}</Btn>
         </div>}
         <details className="wrist-pattern"><summary>{fa ? 'نقش روی بند' : 'Pattern wrapped around the band'}</summary><CanvasView canvas={texture} alt={fa ? 'نقش بافته‌شده' : 'Woven pattern'} /><small>{fa ? 'این همان بافت واقعی است که دور مدل می‌پیچد؛ از یک زاویه فقط بخشی از نقش دیده می‌شود.' : 'This is the actual woven texture wrapped around the model; one viewing angle shows only part of the motif.'}</small></details>
-      </> : <PhotoMode {...{ fa, n, photoUrl, loadPhoto, photoRef, photoPoints, setPhotoPoints, photoScaleCm, setPhotoScaleCm, photoRotation, setPhotoRotation, photoPointerDown, photoPointerMove, photoPointerUp, fit, widthCm: built.meas.widthCm, lengthCm: built.meas.lengthCm }} />}
+      </> : <PhotoMode {...{ fa, n, photoUrl, loadPhoto, photoRef, photoPoints, setPhotoPoints, photoScaleCm, setPhotoScaleCm, photoRotation, setPhotoRotation, photoPointerDown, photoPointerMove, photoPointerUp, fit, widthCm: active.meas.widthCm, lengthCm: active.meas.lengthCm }} />}
       <div className="wrist-controls">
         <label className="wrist-range"><span>{fa ? 'دور مچ' : 'Wrist circumference'} <b>{n(wrist, 1)} cm</b></span><input type="range" min={12} max={24} step={0.5} value={wrist} data-testid="wrist-circumference" onChange={(e) => setWrist(Number(e.target.value))} /></label>
         <div className="wrist-two"><label>{fa ? 'عرض مچ (اختیاری)' : 'Wrist width (optional)'}<input type="number" inputMode="decimal" min={3} max={12} step={0.1} value={wristWidth} placeholder="6.0" onChange={(e) => setWristWidth(e.target.value)} /></label><label>{fa ? 'ضخامت مچ (اختیاری)' : 'Wrist thickness (optional)'}<input type="number" inputMode="decimal" min={2} max={10} step={0.1} value={wristThickness} placeholder="4.5" onChange={(e) => setWristThickness(e.target.value)} /></label></div>
         <label className="wrist-range"><span>{fa ? 'شکل مقطع: بیضی ← گردتر' : 'Section shape: ellipse ↔ fuller'}</span><input type="range" min={0} max={1} step={0.05} value={shape} onChange={(e) => setShape(Number(e.target.value))} /></label>
+        <div className="wrist-tone"><span>{fa ? 'رنگ پوست' : 'Skin tone'}</span>{SKIN_TONES.map((c, i) => <button key={c} type="button" style={{ background: c }} aria-label={`${fa ? 'رنگ پوست' : 'Skin tone'} ${i + 1}`} aria-pressed={tone === i} onClick={() => setTone(i)} />)}</div>
         <div className="wrist-zoom"><IconBtn icon="zoomOut" label={fa ? 'کوچک‌تر' : 'Zoom out'} onClick={() => setZoom((z) => Math.max(0.55, z - 0.1))} /><span>{n(Math.round(zoom * 100))}%</span><IconBtn icon="zoomIn" label={fa ? 'بزرگ‌تر' : 'Zoom in'} onClick={() => setZoom((z) => Math.min(2.4, z + 0.1))} /></div>
       </div>
       <div className={`wrist-fit ${fit.status}`} data-testid="wrist-fit" data-gap={fit.gapCm.toFixed(2)} data-status={fit.status}>
@@ -235,7 +308,28 @@ export function WristFit({ motif, bracelet, calibration, onClose, onApplyWrist }
   </div>;
 }
 
-function drawSection(c: HTMLCanvasElement, fit: BraceletFit, baseColor: string, fa: boolean) {
+function motifThumb(m: Motif): string {
+  try {
+    const cell = 4;
+    const c = document.createElement('canvas');
+    c.width = m.w * cell;
+    c.height = m.h * cell;
+    const ctx = c.getContext('2d')!;
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+      ctx.fillStyle = m.palette[m.cells[y * m.w + x]];
+      ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+    return c.toDataURL();
+  } catch { return ''; }
+}
+function motifSignature(m: Motif): string {
+  let h = 2166136261;
+  const s = `${m.w}x${m.h}|${m.palette.join(',')}|${m.cells.join(',')}`;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}
+
+function drawSection(c: HTMLCanvasElement, fit: BraceletFit, baseColor: string, fa: boolean, skin: string) {
   const ctx = c.getContext('2d')!;
   const W = c.width, H = c.height;
   ctx.clearRect(0, 0, W, H);
@@ -254,8 +348,8 @@ function drawSection(c: HTMLCanvasElement, fit: BraceletFit, baseColor: string, 
   };
   // Wrist skin.
   path(fit.wrist);
-  ctx.fillStyle = '#d7a984'; ctx.fill();
-  ctx.strokeStyle = '#9b6f51'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = skin; ctx.fill();
+  ctx.strokeStyle = 'rgba(90,55,40,.45)'; ctx.lineWidth = 1; ctx.stroke();
   // Band arc; the opening is at the bottom of the section (the underside).
   const gapAngle = Math.PI * 2 * (1 - fit.coverage);
   const start = Math.PI * 1.5 + gapAngle / 2;

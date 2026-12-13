@@ -40,6 +40,9 @@ export interface SourceHoles {
 }
 
 export const PRACTICAL_MAX_CM = 4.8;
+/** Below this width a picture-led bracelet loses too much recognizable shape
+ * even when a single detail happens to survive. */
+export const PRACTICAL_MIN_CM = 2.4;
 
 export function dimsForStrings(src: HTMLCanvasElement, p: { frame: { rotate: number } }, orientation: Orientation, strings: number, cellAspect: number) {
   const rad = (p.frame.rotate * Math.PI) / 180;
@@ -114,6 +117,7 @@ export function finishWidthCheck(
   practicalMaxCm = PRACTICAL_MAX_CM,
 ): WidthCheck {
   const practicalMax = Math.max(4, Math.round(practicalMaxCm / knotW));
+  const practicalMin = Math.max(4, Math.round(PRACTICAL_MIN_CM / knotW));
   let recommendedStrings: number | null = null;
   let allDetailsStrings: number | null = null;
   const uncertain = !source.detected || !!source.uncertain;
@@ -121,10 +125,10 @@ export function finishWidthCheck(
     const keeping = options.filter((o) => o.holes >= source.count).sort((a, b) => a.strings - b.strings);
     allDetailsStrings = keeping[0]?.strings ?? null;
     const practicalKeep = options
-      .filter((o) => o.strings <= practicalMax && o.holes >= source.count)
+      .filter((o) => o.strings >= practicalMin && o.strings <= practicalMax && o.holes >= source.count)
       .sort((a, b) => a.strings - b.strings);
-    // Never recommend a width that visibly loses a source detail. If no
-    // practical width keeps all, recommend nothing and name the wider width.
+    // Never recommend a width that visibly loses a source detail, and do not
+    // send a beginner to a technically detail-safe but unusably narrow strip.
     recommendedStrings = practicalKeep[0]?.strings ?? null;
   }
   return {

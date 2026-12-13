@@ -62,7 +62,7 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
   // autosave
   useEffect(() => {
     const tm = setTimeout(() => {
-      if (m !== proj.motif || name !== proj.name) save({ ...proj, motif: m, name, bracelet: { ...proj.bracelet, baseColor: Math.min(proj.bracelet.baseColor, m.palette.length - 1) } });
+      if (m !== proj.motif || name !== proj.name) save({ ...proj, motif: m, name, manualEdited: proj.manualEdited || m !== proj.motif, bracelet: { ...proj.bracelet, baseColor: Math.min(proj.bracelet.baseColor, m.palette.length - 1) } });
     }, 500);
     return () => clearTimeout(tm);
   }, [m, name]);
@@ -288,7 +288,7 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
       {derived && derived.issues.length > 0 && <div className="notice warn">{t('engineIssue')}</div>}
 
       <div className="sticky-actions">
-        <Btn kind="primary" icon="check" onClick={async () => { await save({ ...proj, motif: m, name }); go(`project/${proj.id}`); }} data-testid="editor-done">{t('doneEditing')}</Btn>
+        <Btn kind="primary" icon="check" onClick={async () => { await save({ ...proj, motif: m, name, manualEdited: proj.manualEdited || m !== proj.motif }); go(`project/${proj.id}`); }} data-testid="editor-done">{t('doneEditing')}</Btn>
       </div>
 
       <Sheet open={sheet === 'color'} onClose={() => setSheet(null)} title={t('editColor')}>

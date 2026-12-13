@@ -171,7 +171,7 @@ export function fitBracelet(input: BraceletFitInput): BraceletFit {
  * The wrist is the narrowest point; the forearm widens gradually. There is no
  * hand-side anatomy, only a rounded cuff end. */
 export function armScale(alongCm: number, wristHalfWidth: number): number {
-  const t = alongCm / Math.max(1, wristHalfWidth * 7);
-  if (t >= 0) return 1 + Math.min(0.22, t * 0.22);
-  return 1 + Math.max(-0.1, t * 0.12);
+  const t = alongCm / Math.max(1, wristHalfWidth * 5.2);
+  if (t >= 0) return 1 + Math.min(0.34, t * 0.34);
+  return 1 + Math.max(-0.12, t * 0.14);
 }

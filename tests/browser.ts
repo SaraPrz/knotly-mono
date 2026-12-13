@@ -106,7 +106,7 @@ async function run() {
   const charOptions=[5,7,8,10,12,16].map(s=>widthOption(charFocused,charParams,'horizontal',s,charAspect,null));
   for(const o of charOptions)o.holes=countFeatureMatches(o.motif,charReport.features);
   const charCheck=finishWidthCheck(charOptions,charSource,'photo',cal.knotW,4.8);
-  const firstAll=charOptions.filter(o=>o.holes>=charReport.features.length).sort((a,b)=>a.strings-b.strings)[0];
+  const firstAll=charOptions.filter(o=>o.holes>=charReport.features.length&&o.strings>=8).sort((a,b)=>a.strings-b.strings)[0];
   if(!firstAll||charCheck.recommendedStrings!==firstAll.strings)out.failures.push('width recommendation '+JSON.stringify({rec:charCheck.recommendedStrings,firstAll:firstAll?.strings,holes:charOptions.map(o=>[o.strings,o.holes])}));
   if(charOptions[0].holes>=charReport.features.length)out.failures.push('narrow width unexpectedly retained every source detail');
   // The preview motif must be exactly the named candidate at that width.

@@ -1,5 +1,9 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import {getKV,setKV} from '../core/storage';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import {getKV,setKV,getImage} from '../core/storage';
+import * as ip from '../core/imageproc';
+import {profileSource} from '../core/source-profile';
+import {dimsForStrings,widthOption} from '../core/detail-check';
+import {resampleEdited} from '../core/gridops';
 import { useStore, derive, go, newProject } from './store';
 import { Btn, Header, IconBtn, Seg, Slider, Stepper, Toggle, Sheet, Stat, Badge, BraceletPreview, CanvasView, ColorDot } from './components';
 import { Icon } from './icons';
@@ -28,6 +32,20 @@ function ProjectInner({ proj }: { proj: Project }) {
   const [calOpen, setCalOpen] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
   const [actualOpen, setActualOpen] = useState(false);
+  const [source, setSource] = useState<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setSource(null);
+    if (!proj.imageId) return;
+    getImage(proj.imageId).then(async (img) => {
+      if (!alive || !img) return;
+      try {
+        const canvas = await ip.loadImage(img.blob);
+        if (alive) setSource(canvas);
+      } catch { /* width preview falls back to resampling */ }
+    });
+    return () => { alive = false; };
+  }, [proj.imageId]);
   const [rowsOpen, setRowsOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [showDetails,setShowDetails]=useState(false);
@@ -36,6 +54,42 @@ function ProjectInner({ proj }: { proj: Project }) {
   useEffect(()=>{let active=true;setPrepared([]);getKV<string[]>(materialKey).then(v=>{if(active)setPrepared(v??[]);});return()=>{active=false;};},[materialKey]);
   const tick=(id:string)=>{const next=prepared.includes(id)?prepared.filter(v=>v!==id):[...prepared,id];setPrepared(next);void setKV(materialKey,next);};
   const b = proj.bracelet;
+  const makeProjectWidth = useCallback((strings: number) => {
+    const widthCm = strings * d.cal.knotW;
+    if (source && !proj.manualEdited) {
+      try {
+        const frame = ip.defaultFrame();
+        const prof = profileSource(source);
+        const target = dimsForStrings(source, { frame }, b.orientation, strings, d.aspect);
+        const params = {
+          ...ip.defaultParams(target.w, target.h, d.aspect),
+          frame,
+          colors: Math.max(2, Math.min(5, proj.motif.palette.length)),
+          bgColor: prof.bgColor ?? '#f3ead8',
+          explicitBackground: prof.transparent,
+        };
+        const option = widthOption(source, params, b.orientation, strings, d.aspect, null);
+        return { strings, widthCm, motif: option.motif };
+      } catch { /* fall through to resampling */ }
+    }
+    const A = proj.motif.w / Math.max(1, proj.motif.h);
+    const w = b.orientation === 'vertical' ? strings : Math.max(4, Math.round((A * strings) / d.aspect));
+    const h = b.orientation === 'vertical' ? Math.max(4, Math.round((strings / A) * d.aspect)) : strings;
+    return { strings, widthCm, motif: resampleEdited(proj.motif, w, h), resampled: true };
+  }, [source, proj.manualEdited, proj.motif, b.orientation, d.cal.knotW, d.aspect]);
+  const applyWidth = async (choice: { strings: number; widthCm: number; motif: Project['motif']; resampled?: boolean }) => {
+    const progress = proj.progress.knot > 0 || (proj.progress.action ?? 0) > 0 || proj.progress.done;
+    if (progress && !window.confirm(lang === 'fa' ? 'تغییر عرض، الگو را عوض می‌کند و پیشرفت بافت را از ابتدا شروع می‌کند. ادامه می‌دهید؟' : 'Changing width replaces the pattern and restarts weaving progress. Continue?')) return;
+    await saveProject({
+      ...proj,
+      motif: choice.motif,
+      manualEdited: proj.manualEdited || !!choice.resampled,
+      status: progress ? 'design' : proj.status,
+      bracelet: { ...b, widthRequestCm: choice.widthCm, baseColor: Math.min(b.baseColor, choice.motif.palette.length - 1) },
+      progress: progress ? { knot: 0, action: 0, done: false, seconds: 0, updatedAt: Date.now() } : proj.progress,
+    });
+    setFitOpen(false);
+  };
   const setB = (patch: Partial<BraceletSettings>) => {
     if(proj.progress.knot>0||(proj.progress.action??0)>0||proj.progress.done){
       if(!window.confirm(lang==='fa'?'تغییر تنظیمات بافت را از ابتدا شروع می‌کند. مطمئن هستید؟':'Changing the pattern settings resets weaving progress. Continue?'))return;
@@ -265,7 +319,7 @@ function ProjectInner({ proj }: { proj: Project }) {
       </Sheet>
 
       <CalibrationSheet open={calOpen} onClose={() => setCalOpen(false)} thread={b.thread} />
-      {fitOpen && <WristFit motif={proj.motif} bracelet={b} calibration={settings.calibration} onClose={() => setFitOpen(false)} onApplyWrist={(v) => { setB({ wristCm: v }); setFitOpen(false); }} />}
+      {fitOpen && <WristFit motif={proj.motif} bracelet={b} calibration={settings.calibration} makeWidthChoice={makeProjectWidth} currentStrings={plan.cols} onClose={() => setFitOpen(false)} onApplyWrist={(v) => { setB({ wristCm: v }); setFitOpen(false); }} onApplyWidth={applyWidth} />}
       {actualOpen && <ActualSize motif={proj.motif} bracelet={b} calibration={settings.calibration} onClose={() => setActualOpen(false)} />}
     </div>
   );

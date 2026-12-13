@@ -57,6 +57,85 @@ a separate measured cross-section drawing.
 
 ![Measured cross-section](fit/wrist-section.png)
 
+![Side view](fit/wrist-side.png)
+
+![Underside with closure](fit/wrist-under.png)
+
+![Wide wrist, 20 cm](fit/wrist-20.png)
+
+The arm is a smooth silhouette with soft skin gradients and a deterministic
+grain texture, not a field of visible polygon strips. The forearm extends past
+the framed area so no cut cylinder caps show. Skin tone, section shape and zoom
+are adjustable. The band keeps its real thickness, edge highlight, woven
+texture and closure ties; ties emerge from the band ends and have a light
+underlay so they remain visible on dark base colours.
+
+## Interactive width comparison
+
+The width cards are real radio controls, not static decoration. Each card is
+generated from the source at that base-string count using the same
+`widthOption`/`generateCandidates` path as the Size stage. The card shows a
+generated pattern thumbnail, physical width, base-string count, detail
+preservation and the recommendation. Selecting a card:
+
+- calculates base strings from the calibrated knot width;
+- builds a new composition and plan at that width;
+- updates the woven texture, band width, motif length, fit, coverage and
+  cross-section;
+- keeps the wrist circumference unchanged.
+
+The preview is temporary. Closing the simulator or choosing “Keep current
+width” leaves the project untouched. An explicit “Use this width” action is
+required. In Create, applying sets the base-string count and resets the
+candidate choice to the new width's recommendation. In a saved project,
+applying replaces the motif (regenerating from the saved source when available)
+and asks before resetting weaving progress. Manually edited projects are
+resampled from the edited master instead of being regenerated, and the master is
+retained so returning to a wider grid restores the edit.
+
+## Sizing hierarchy
+
+The Size stage is organised around four decisions:
+
+1. **Who is it for?** Wrist circumference with a small wrist/bracelet diagram;
+   automatic length is the default, custom length is optional.
+2. **Choose width.** Centimetre and base-string inputs stay synchronised;
+   presets, generated previews, detail status and a recommendation use the
+   calibrated knot width.
+3. **Your finished bracelet.** Prominent width × woven length, base strings and
+   working colours, a flat bracelet illustration with width/length arrows and
+   woven-vs-tie legend, then wrist, rows, knots, motif length, closure and fit.
+4. **Threads to cut.** Base and working threads are separate cards with colour,
+   role, quantity and cutting length, followed by total thread and the sample
+   calibration action.
+
+Additional measurements (requested/achievable width, background before/after,
+repeats, closure gap, laid-flat length, thread total) are behind progressive
+disclosure. The recommendation floor is 2.4 cm so a technically detail-safe but
+unusably narrow strip is not suggested; the detail-safe width is still shown.
+
+![Redesigned Size stage](fit/size-stage.png)
+
+## Adaptive resizing
+
+Automatic patterns are regenerated from the original processed source at the
+target grid size; an already-reduced pattern is never used as the next input.
+A candidate chosen at one grid size is not carried into another width: the
+candidate selection resets to that width's recommendation. Repeated sequences
+(16 → 8 → 5 → 12 → 16) therefore return to the same 16-string pattern, which the
+browser regression asserts by signature.
+
+Manually edited patterns keep the original `editedMaster`. Every width uses
+`resampleEdited(master, targetW, targetH)`, never the previous downscale, so
+increasing the width again restores the master's detail. Where a correction
+cannot survive the target grid, the width screen says details are lost and the
+user can review or repair the pattern. The original source image and the master
+are never overwritten by a preview.
+
+The candidate set still provides meaningful alternatives (recommended, easier,
+more faithful, original engine, topology); redundant signatures are removed.
+The practical recommendation ceiling remains 4.8 cm and the floor is 2.4 cm.
+
 Fit states:
 
 | Condition | Meaning |
@@ -166,13 +245,17 @@ stay at the back until the coach reaches the retirement step.
 
 ## Validation and limits
 
-- Node tests cover the section perimeter at 14/16/18/20 cm, short/ok/long fit
-  states, width comparison, the single specification, and the standard/flat
-  edge/interior switch sequences.
-- Browser tests cover the optional fit preview, short/ok states, the measured
-  cross-section, 1:1 screen calibration, a generated A4 PDF, the two-colour
-  practice, standard and Flat Alpha switches, progress restoration and mobile
-  layouts.
+- Node tests (19) cover the section perimeter at 14/16/18/20 cm, short/ok/long
+  fit states, width comparison, the single specification, standard/flat
+  edge/interior switches, and edited-master resampling round trips.
+- Browser tests cover the clickable width cards, temporary versus applied width,
+  width/string synchronisation, preview/result signature equality, the
+  16 → 8 → 5 → 12 → 16 automatic round trip, materials quantities, short/ok
+  states, the measured cross-section, 1:1 screen calibration, a generated A4
+  PDF, the two-colour practice, standard and Flat Alpha switches, progress
+  restoration, Persian/dark/offline and mobile layouts.
+- Screenshots at 14/16/18/20 cm, narrow/wide bands, front/side/underside, skin
+  tones and short/long bracelets were inspected before deployment.
 - No physical bracelet has been woven for this milestone. Thread tension, real
   skin deformation, the exact closure behaviour and the printed template’s
   behaviour on every printer still need real-world checks. The geometric model

@@ -278,6 +278,18 @@ try {
   assert.deepEqual(await gridPixel(page),sessionBaseline);
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByTestId('draft-grid').waitFor({state:'detached'});
+  // A manual edit must survive a width round trip from the original master.
+  await page.getByTestId('stage-1').click();
+  await page.getByTestId('width-12').click();
+  await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  await page.getByTestId('width-8').click();
+  await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  await page.getByTestId('stage-0').click();
+  await page.getByTestId('manual-pattern-active').waitFor();
+  await page.getByTestId('edit-draft-pattern').click();await page.getByTestId('draft-grid').waitFor();
+  assert.deepEqual(await gridPixel(page),charEditedPixel,'manual edits must return after 8→12→8');
+  await page.getByTestId('draft-apply').click();
+  await page.getByTestId('stage-1').click();
   // Draft persistence failure must be visible, then recover on the next save.
   await page.getByTestId('stage-1').click();
   await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:30000});
@@ -389,6 +401,61 @@ try {
       await page.screenshot({path:'.test/browser/switch-flat-interior-en.png',fullPage:true});
     }
   }
+  // Width/string synchronisation and automatic 16→8→5→12→16 round trip.
+  await page.goto(url+'/dist/#/create');
+  await page.getByTestId('draft-restoring').waitFor({state:'detached'});
+  await page.getByTestId('file-input').waitFor({state:'attached'});
+  await page.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
+  await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await page.getByTestId('journey-next').click();
+  await page.getByTestId('size-summary').waitFor();
+  await page.getByTestId('width-cm').fill('3.0');await page.getByTestId('width-cm').press('Enter');
+  await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='10');
+  assert.equal(await page.getByTestId('width-strings').inputValue(),'10');
+  await page.getByTestId('width-strings').fill('12');
+  await page.waitForFunction(()=>Number(document.querySelector('[data-testid=width-cm]')?.value)===3.6);
+  await page.getByTestId('width-strings').fill('16');
+  await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  assert.ok(await page.locator('[data-testid^=size-thread-]').count()>=2,'materials must list base and working threads');
+  assert.equal(await page.getByTestId('size-thread-0').getAttribute('data-count'),'16','base-string quantity comes from the plan');
+  const sig16=await page.getByTestId('current-pattern-signature').getAttribute('data-signature');
+  for(const s of [8,5,12,16]){
+    await page.getByTestId('width-strings').fill(String(s));
+    await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+    await page.waitForTimeout(200);
+  }
+  assert.equal(await page.getByTestId('current-pattern-signature').getAttribute('data-signature'),sig16,'returning to 16 strings must restore the same automatic pattern');
+  // Every wrist width card must be interactive; temporary preview must not mutate the project.
+  await page.getByTestId('journey-next').click();
+  await page.getByTestId('review-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-compare-toggle').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
+  const sigBeforePreview=await page.getByTestId('current-pattern-signature').getAttribute('data-signature');
+  for(const s of [5,6,8,10,12,16]){
+    const card=page.getByTestId('wrist-width-'+s);
+    await card.click();
+    await page.waitForFunction(v=>document.querySelector('[data-testid=wrist-width-'+v+']')?.getAttribute('aria-checked')==='true',s);
+    assert.equal(await page.getByTestId('wrist-use-width').count(),s===16?0:1);
+    assert.ok(Math.abs(Number(await card.getAttribute('data-width'))-s*0.3)<0.001);
+  }
+  if(await page.getByTestId('wrist-keep-width').count())await page.getByTestId('wrist-keep-width').click();
+  await page.locator('.wrist-overlay header button').click();
+  assert.equal(await page.getByTestId('current-pattern-signature').getAttribute('data-signature'),sigBeforePreview,'closing the simulator must preserve the pattern');
+  await page.getByTestId('review-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-compare-toggle').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
+  const card8=page.getByTestId('wrist-width-8');
+  const sig8=await card8.getAttribute('data-signature');
+  await card8.click();
+  await page.getByTestId('wrist-use-width').click();
+  await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByTestId('current-pattern-signature').getAttribute('data-signature'),sig8,'applied width must activate the previewed pattern');
+  await page.getByTestId('stage-1').click();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=width-strings]')?.value==='8');
+  assert.equal(await page.getByTestId('size-thread-0').getAttribute('data-count'),'8','materials follow the applied width');
   await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons.map(({woven,...c})=>c),null,2));
   const svg=m=>'<svg viewBox="0 0 '+m.w+' '+m.h+'" shape-rendering="crispEdges">'+m.cells.map((c,i)=>'<rect x="'+(i%m.w)+'" y="'+Math.floor(i/m.w)+'" width="1" height="1" fill="'+m.palette[c]+'"/>').join('')+'</svg>';
   const cases=result.comparisons.map(c=>{

@@ -325,3 +325,12 @@ test('colour-switch guidance comes from actual thread state, not a generic seque
   const flatEdge = flatPlan.knots.find((k) => k.row === 3 && k.col === 1)!;
   assert.equal(colorSwitchInfo(flatPlan, flatEdge, 'en')!.tuck, false);
 });
+
+test('manual edits are resampled from the original master, not cumulatively degraded', () => {
+  const master = ops.fromAscii(['0000000000000000', '0000110000110000', '0000110000110000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000', '0000000000000000'], { '1': 1 }, ['#f3ead8', '#e8673c'], 0);
+  const down = ops.resampleEdited(master, 8, 8);
+  const up = ops.resampleEdited(master, 16, 16);
+  assert.deepEqual(up.cells, master.cells, 'returning to 16 must restore the edited master, not the 8-wide version');
+  assert.ok(down.cells.length === 64);
+  assert.ok(down.cells.some((v) => v === 1), 'the edited marks survive the downscale');
+});

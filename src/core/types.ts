@@ -139,6 +139,9 @@ export interface Project {
   thumb?: string; // data URL
   builtinId?: string;
   notes?: string;
+  /** True once the user has applied manual cell edits. Automatic width
+   * regeneration must not silently replace those edits. */
+  manualEdited?: boolean;
 }
 
 export interface SavedImage {

@@ -72,43 +72,44 @@ export function drawWristScene(canvas: HTMLCanvasElement, o: WristSceneOptions) 
     faces.push({ p: pts.map(project), depth: meanZ(cam), shade: shadeV, kind, uv, color });
   }
 
-  const skin = o.skin ?? '#d7a984';
+  const skin = o.skin ?? '#d9a985';
   const baseColor = o.baseColor;
 
-  // Forearm / wrist surface. The band sits at y = 0; the arm is slightly
-  // narrower at the wrist and widens toward the forearm.
-  const rings = 26, segs = 54;
-  const yAt = (i: number) => -armLen / 2 + (i / rings) * armLen;
-  const skinPoint = (theta: number, y: number): V => {
-    const s = fit.wrist;
-    const p = superellipsePoint(theta, s);
-    const k = armScale(y, s.a);
-    return { x: p.x * k, y, z: p.z * k };
+  // The arm is drawn as a smooth silhouette with soft gradients instead of a
+  // field of flat-shaded quads. The band remains true 3D geometry on top.
+  const armSamples = 64, thetaSamples = 64, armEnd = 1.5;
+  // Draw the limb longer than the framed area so no cut cap is visible; the
+  // camera scale still uses the shorter visible span, keeping the band size.
+  const drawLen = armLen * 1.8;
+  const armScaleAt = (y: number) => {
+    const over = y < -drawLen / 2 ? -drawLen / 2 - y : y > drawLen / 2 ? y - drawLen / 2 : 0;
+    const cap = over > 0 ? Math.sqrt(Math.max(0, 1 - (over / armEnd) ** 2)) : 1;
+    return armScale(y, fit.wrist.a) * cap;
   };
-  for (let j = 0; j < rings; j++) {
-    const y0 = yAt(j), y1 = yAt(j + 1);
-    for (let i = 0; i < segs; i++) {
-      const t0 = (i / segs) * TAU, t1 = ((i + 1) / segs) * TAU;
-      addFace([skinPoint(t0, y0), skinPoint(t0, y1), skinPoint(t1, y1), skinPoint(t1, y0)], 'skin', undefined, skin);
+  const left: P[] = [], right: P[] = [];
+  for (let j = 0; j <= armSamples; j++) {
+    const y = -drawLen / 2 - armEnd + (j / armSamples) * (drawLen + armEnd * 2);
+    const k = armScaleAt(y);
+    let minX = Infinity, maxX = -Infinity;
+    for (let i = 0; i < thetaSamples; i++) {
+      const p = superellipsePoint((i / thetaSamples) * TAU, fit.wrist);
+      const q = project({ x: p.x * k, y, z: p.z * k });
+      minX = Math.min(minX, q.x);
+      maxX = Math.max(maxX, q.x);
     }
+    const center = project({ x: 0, y, z: 0 });
+    left.push({ x: minX, y: center.y, z: 0 });
+    right.push({ x: maxX, y: center.y, z: 0 });
   }
-  // Flat cuff at the hand side. This is deliberately a forearm section, not a
-  // fabricated hand, so a clean cut end is more honest than modelled fingers.
-  const endY = -armLen / 2;
-  const endCenter: V = { x: 0, y: endY, z: 0 };
-  for (let i = 0; i < segs; i++) {
-    const t0 = (i / segs) * TAU, t1 = ((i + 1) / segs) * TAU;
-    const p0 = skinPoint(t0, endY), p1 = skinPoint(t1, endY);
-    addFace([endCenter, p0, p1], 'skin', undefined, shade(skin, -0.06));
-  }
-  // Flat forearm end cap.
-  const capY = armLen / 2;
-  const capCenter: V = { x: 0, y: capY, z: 0 };
-  for (let i = 0; i < segs; i++) {
-    const t0 = (i / segs) * TAU, t1 = ((i + 1) / segs) * TAU;
-    const p0 = skinPoint(t0, capY), p1 = skinPoint(t1, capY);
-    addFace([capCenter, p1, p0], 'skin', undefined, shade(skin, -0.08));
-  }
+  const armPath = new Path2D();
+  armPath.moveTo(left[0].x, left[0].y);
+  for (let i = 1; i < left.length; i++) armPath.lineTo(left[i].x, left[i].y);
+  for (let i = right.length - 1; i >= 0; i--) armPath.lineTo(right[i].x, right[i].y);
+  armPath.closePath();
+  const armMinX = Math.min(...left.map((p) => p.x));
+  const armMaxX = Math.max(...right.map((p) => p.x));
+  const armTopY = Math.min(...left.map((p) => p.y));
+  const armBottomY = Math.max(...left.map((p) => p.y));
 
   // Band surfaces. Equal-arc sampling keeps the woven texture proportional.
   const innerTable = arcTable(fit.inner);
@@ -168,7 +169,7 @@ export function drawWristScene(canvas: HTMLCanvasElement, o: WristSceneOptions) 
         const a = pointAtArc(fit.inner, innerTable, (start + u0 * fit.coverage) % 1).theta;
         const b = pointAtArc(fit.inner, innerTable, (start + u1 * fit.coverage) % 1).theta;
         const yy = edge ? y1 : y0;
-        addFace([bandPoint(a, yy, false), bandPoint(a, yy, true), bandPoint(b, yy, true), bandPoint(b, yy, false)], 'edge', undefined, shade(baseColor, -0.08));
+        addFace([bandPoint(a, yy, false), bandPoint(a, yy, true), bandPoint(b, yy, true), bandPoint(b, yy, false)], 'edge', undefined, shade(baseColor, edge ? 0.16 : -0.04));
       }
     }
   }
@@ -178,7 +179,7 @@ export function drawWristScene(canvas: HTMLCanvasElement, o: WristSceneOptions) 
     for (let j = 0; j < bandRows; j++) {
       const y0 = -halfW + (j / bandRows) * fit.widthCm;
       const y1 = -halfW + ((j + 1) / bandRows) * fit.widthCm;
-      addFace([bandPoint(theta, y0, false), bandPoint(theta, y1, false), bandPoint(theta, y1, true), bandPoint(theta, y0, true)], 'edge', undefined, shade(baseColor, -0.12));
+      addFace([bandPoint(theta, y0, false), bandPoint(theta, y1, false), bandPoint(theta, y1, true), bandPoint(theta, y0, true)], 'edge', undefined, shade(baseColor, 0.08));
     }
   }
 
@@ -209,10 +210,11 @@ export function drawWristScene(canvas: HTMLCanvasElement, o: WristSceneOptions) 
     }
   }
 
-  // Background.
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#f7f3ea');
-  bg.addColorStop(1, '#d9d2c3');
+  // Background: warm linen with a soft light behind the wrist.
+  const bg = ctx.createRadialGradient(W * 0.42, H * 0.38, 20, W * 0.5, H * 0.55, W * 0.8);
+  bg.addColorStop(0, '#fbf7ef');
+  bg.addColorStop(0.62, '#eee7d9');
+  bg.addColorStop(1, '#d3c9b8');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
   // Soft floor shadow.
@@ -226,6 +228,65 @@ export function drawWristScene(canvas: HTMLCanvasElement, o: WristSceneOptions) 
   ctx.beginPath();
   ctx.arc(0, 0, Math.max(40, fit.outer.a * scale * 1.5), 0, TAU);
   ctx.fill();
+  ctx.restore();
+
+  // Smooth skin silhouette with a soft key light and ambient shading.
+  const skinGrad = ctx.createLinearGradient(armMinX, 0, armMaxX, 0);
+  skinGrad.addColorStop(0, shade(skin, -0.16));
+  skinGrad.addColorStop(0.24, shade(skin, 0.1));
+  skinGrad.addColorStop(0.58, skin);
+  skinGrad.addColorStop(1, shade(skin, -0.2));
+  ctx.fillStyle = skinGrad;
+  ctx.fill(armPath);
+  ctx.save();
+  ctx.clip(armPath);
+  const vertical = ctx.createLinearGradient(0, armTopY, 0, armBottomY);
+  vertical.addColorStop(0, 'rgba(255,255,255,.12)');
+  vertical.addColorStop(0.32, 'rgba(255,255,255,0)');
+  vertical.addColorStop(0.78, 'rgba(70,35,25,0)');
+  vertical.addColorStop(1, 'rgba(70,35,25,.16)');
+  ctx.fillStyle = vertical;
+  ctx.fillRect(armMinX, armTopY, armMaxX - armMinX, armBottomY - armTopY);
+  // Soft wrist crease and band contact shadow.
+  const bandTop = project({ x: 0, y: -halfW, z: 0 }).y;
+  const bandBottom = project({ x: 0, y: halfW, z: 0 }).y;
+  const contact = ctx.createLinearGradient(0, bandTop - 8, 0, bandBottom + 8);
+  contact.addColorStop(0, 'rgba(72,38,26,0)');
+  contact.addColorStop(0.25, 'rgba(72,38,26,.2)');
+  contact.addColorStop(0.75, 'rgba(72,38,26,.2)');
+  contact.addColorStop(1, 'rgba(72,38,26,0)');
+  ctx.fillStyle = contact;
+  ctx.fillRect(armMinX, bandTop - 8, armMaxX - armMinX, bandBottom - bandTop + 16);
+  // A subtle warm highlight down the left third.
+  const hi = ctx.createLinearGradient(armMinX, 0, armMinX + (armMaxX - armMinX) * 0.55, 0);
+  hi.addColorStop(0, 'rgba(255,245,230,.16)');
+  hi.addColorStop(1, 'rgba(255,245,230,0)');
+  ctx.fillStyle = hi;
+  ctx.fillRect(armMinX, armTopY, armMaxX - armMinX, armBottomY - armTopY);
+  ctx.restore();
+  // Soft outline keeps the silhouette readable on the linen background.
+  ctx.strokeStyle = 'rgba(115,72,52,.18)';
+  ctx.lineWidth = 1;
+  ctx.stroke(armPath);
+
+  // Fine skin grain, deterministic so repeated frames do not shimmer.
+  ctx.save();
+  ctx.clip(armPath);
+  const grain = ctx.createPattern(skinGrain(), 'repeat');
+  if (grain) {
+    ctx.globalAlpha = 0.045;
+    ctx.fillStyle = grain;
+    ctx.fillRect(armMinX, armTopY, armMaxX - armMinX, armBottomY - armTopY);
+    ctx.globalAlpha = 1;
+  }
+  // Let the forearm emerge from the linen instead of showing two cut caps.
+  const fade = ctx.createLinearGradient(0, 0, 0, H);
+  fade.addColorStop(0, '#fbf7ef');
+  fade.addColorStop(0.12, 'rgba(251,247,239,0)');
+  fade.addColorStop(0.86, 'rgba(211,201,184,0)');
+  fade.addColorStop(1, '#d3c9b8');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, W, H);
   ctx.restore();
 
   faces.sort((a, b) => a.depth - b.depth);
@@ -274,6 +335,23 @@ function normal(a: P, b: P, c: P): V {
 }
 function meanZ(p: P[]) { return p.reduce((s, v) => s + v.z, 0) / p.length; }
 
+let grainCanvas: HTMLCanvasElement | null = null;
+function skinGrain(): HTMLCanvasElement {
+  if (grainCanvas) return grainCanvas;
+  const c = document.createElement('canvas');
+  c.width = 96; c.height = 96;
+  const ctx = c.getContext('2d')!;
+  let seed = 0x9e3779b9;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 520; i++) {
+    const light = rnd() > 0.5;
+    ctx.fillStyle = light ? 'rgba(255,245,230,.5)' : 'rgba(90,50,35,.35)';
+    ctx.fillRect(rnd() * 96, rnd() * 96, 1, rnd() > 0.85 ? 2 : 1);
+  }
+  grainCanvas = c;
+  return c;
+}
+
 function drawTies(
   ctx: CanvasRenderingContext2D,
   o: WristSceneOptions,
@@ -285,39 +363,46 @@ function drawTies(
 ) {
   const ends = [start, start + fit.coverage];
   const color = o.baseColor;
+  const under = 'rgba(255,246,226,.4)';
   for (let e = 0; e < 2; e++) {
     const theta = pointAtArc(fit.inner, table, ends[e] % 1).theta;
     const p = superellipsePoint(theta, fit.inner);
-    const y = -halfW;
-    const a = project({ x: p.x, y, z: p.z });
-    const b = project({ x: p.x, y: y - 1.4, z: p.z });
-    const c = project({ x: p.x, y: y - 2.7, z: p.z });
     ctx.lineCap = 'round';
     if (o.fit.closureTieCm <= 0) continue;
+    const center = project({ x: p.x, y: 0, z: p.z });
+    ctx.fillStyle = shade(color, 0.08);
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, 5, 3.5, 0, 0, TAU);
+    ctx.fill();
     if (e === 0 && fit.closure === 'loop') {
-      // A loop closure: one loop at the first end, loose ends at the other.
+      const c = project({ x: p.x, y: -2.7, z: p.z });
+      ctx.strokeStyle = under;
+      ctx.lineWidth = Math.max(3.2, o.fit.thicknessCm * 12);
+      ctx.beginPath(); ctx.ellipse(center.x, (center.y + c.y) / 2, 10, Math.max(13, (c.y - center.y) / 2), 0, 0, TAU); ctx.stroke();
       ctx.strokeStyle = color;
-      ctx.lineWidth = Math.max(1.6, o.fit.thicknessCm * 10);
-      ctx.beginPath();
-      ctx.ellipse(a.x, (a.y + c.y) / 2, 9, Math.max(12, (c.y - a.y) / 2), 0, 0, TAU);
-      ctx.stroke();
+      ctx.lineWidth = Math.max(1.8, o.fit.thicknessCm * 9);
+      ctx.beginPath(); ctx.ellipse(center.x, (center.y + c.y) / 2, 9, Math.max(12, (c.y - center.y) / 2), 0, 0, TAU); ctx.stroke();
       continue;
     }
     const strands = fit.closure === 'sliding' ? 2 : 3;
+    const ys = strands === 3 ? [-halfW * 0.55, 0, halfW * 0.55] : [-halfW * 0.3, halfW * 0.3];
     for (let k = 0; k < strands; k++) {
-      const off = (k - (strands - 1) / 2) * 2.2;
-      ctx.strokeStyle = k === Math.floor(strands / 2) ? color : shade(color, -0.12);
-      ctx.lineWidth = Math.max(1.4, o.fit.thicknessCm * 9);
-      ctx.beginPath();
-      ctx.moveTo(a.x + off * 0.3, a.y);
-      ctx.quadraticCurveTo(b.x + off, b.y, c.x + off * 1.6, c.y);
-      ctx.stroke();
+      const y0 = ys[k];
+      const a = project({ x: p.x, y: y0, z: p.z });
+      const b = project({ x: p.x, y: y0 - 1.4, z: p.z });
+      const c = project({ x: p.x, y: y0 - 2.7, z: p.z });
+      const off = (k - (strands - 1) / 2) * 1.6;
+      const w = Math.max(1.6, o.fit.thicknessCm * 9);
+      ctx.strokeStyle = under;
+      ctx.lineWidth = w + 2.2;
+      ctx.beginPath(); ctx.moveTo(a.x + off * 0.3, a.y); ctx.quadraticCurveTo(b.x + off, b.y, c.x + off * 1.6, c.y); ctx.stroke();
+      ctx.strokeStyle = k === Math.floor(strands / 2) ? color : shade(color, -0.1);
+      ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(a.x + off * 0.3, a.y); ctx.quadraticCurveTo(b.x + off, b.y, c.x + off * 1.6, c.y); ctx.stroke();
     }
     if (fit.closure === 'sliding') {
-      ctx.fillStyle = shade(color, 0.08);
-      ctx.beginPath();
-      ctx.ellipse(c.x, c.y, 6, 4, 0, 0, TAU);
-      ctx.fill();
+      ctx.fillStyle = shade(color, 0.1);
+      ctx.beginPath(); ctx.ellipse(center.x, center.y - 2.7, 7, 4.5, 0, 0, TAU); ctx.fill();
     }
   }
 }
