@@ -42,16 +42,27 @@ surface with a real texture — and removes the fabricated hand. It is a
   `min(1, woven / wearable)`. A positive difference is an open closure gap; a
   negative difference is an overlap and is rendered as a raised end rather than
   squeezed into the wrist.
-- The arm is a tapered sweep of the same section. It has flat cut ends, no hand,
-  no fingers and no palm. Skin deformation, band pressure and fabric bending are
-  not simulated.
+- The arm is a smooth swept surface of the same section with a subtle distal
+  fullness, wrist crease and asymmetric soft-tissue volume. It has no hand,
+  fingers or palm. Skin deformation, band pressure and fabric bending are not
+  simulated.
+- **Camera independence:** `wristCamera()` uses only the wrist section, viewport
+  size and explicit zoom/angles. Bracelet width/length never affect camera
+  position, projection or scale. The same wrist at 1.5, 2.4, 3.6 and 4.8 cm has
+  identical projected wrist landmarks; only the band changes.
 
-The renderer is a dependency-free canvas software renderer. Three.js was
-evaluated but rejected for this milestone: it adds a large runtime and WebGL
-context/offline complexity for a single band on a simple section, while the
-software renderer keeps the app bundle and offline cache unchanged. The renderer
-supports front, side and underside presets, drag rotation, wheel/pinch zoom and
-a separate measured cross-section drawing.
+The renderer is a local Three.js WebGL scene, lazy-loaded only when the optional
+wrist preview is opened. Three.js was evaluated against the previous canvas
+renderer; it was adopted for smooth normals, physically based lighting, real
+depth and UV-mapped fabric. The lazy chunk is about 492 KB minified and is
+precached by the service worker, so offline use still works. If WebGL is
+unavailable, the panel states that the 3D preview is unavailable and keeps the
+accurate measured cross-section below; no misleading fallback model is shown.
+
+The renderer uses a warm key/fill/rim rig plus a camera-relative fill, a
+subtle skin bump texture, fabric roughness, band thickness, a contact shadow on
+the arm and closure ties. The forearm extends beyond the framed area so no cut
+cylinder caps show. Skin tone, section shape and zoom are adjustable.
 
 ![Wrist preview](fit/wrist-preview.png)
 
@@ -63,12 +74,11 @@ a separate measured cross-section drawing.
 
 ![Wide wrist, 20 cm](fit/wrist-20.png)
 
-The arm is a smooth silhouette with soft skin gradients and a deterministic
-grain texture, not a field of visible polygon strips. The forearm extends past
-the framed area so no cut cylinder caps show. Skin tone, section shape and zoom
-are adjustable. The band keeps its real thickness, edge highlight, woven
-texture and closure ties; ties emerge from the band ends and have a light
-underlay so they remain visible on dark base colours.
+Same camera and wrist, 1.5 cm vs 4.8 cm band:
+
+![1.5 cm band, unchanged wrist and camera](fit/same-scale-1_5.png)
+
+![4.8 cm band, unchanged wrist and camera](fit/same-scale-4_8.png)
 
 ## Interactive width comparison
 
@@ -243,11 +253,54 @@ stay at the back until the coach reaches the retirement step.
 
 ![Flat Alpha interior switch](fit/switch-flat.png)
 
+## Design system and workflow audit
+
+The redesign keeps the existing cream/linen and deep-green palette but uses it
+with a clearer hierarchy: serif headings only for page-level titles, sans-serif
+for controls and data, one primary action per stage, quieter secondary actions,
+and disclosure for technical settings. Cards are used for grouped decisions,
+not for every paragraph. The bottom navigation, sheets and dialogs keep their
+existing safe-area and RTL behaviour.
+
+Specific problems fixed:
+
+- **Design:** the original photo and generated grid are the focus; “Fine-tune
+  individual knots” is secondary; background, cleanup, colour count and pattern
+  alternatives live under one “Adjust image & style” disclosure.
+- **Size:** four steps (wrist, width, finished bracelet, threads) replace the
+  flat list. Centimetre and base-string controls are synchronised. Requested and
+  achievable values are shown together, and technical measurements are behind
+  “All measurements”.
+- **Review:** the finished width/length, base strings, working colours, fit and
+  difficulty are shown before the large preview. The full measurement table is
+  in a disclosure.
+- **Materials:** thread identity is “Base strings” vs “Working thread”, roles,
+  quantities and cutting lengths are separate, long working threads explain how
+  to join, and the summary counts base strings, working threads and colours
+  separately.
+- **Weaving coach:** the current physical action and its diagram come before the
+  secondary thread card and switch details; the confirmation button remains
+  fixed and progress restoration is unchanged.
+- **Mobile:** the project CTA row no longer squeezes four buttons into vertical
+  letters; primary actions span the row and secondary actions wrap.
+- **Wrist:** camera/wrist geometry is decoupled from bracelet width; the model is
+  a smooth PBR forearm/wrist surface with skin tones, fabric edges, contact
+  shadow and closure ties.
+
+![Design stage](fit/design-stage.png)
+
+![Review stage](fit/review-stage.png)
+
+![Materials stage](fit/materials-stage.png)
+
+![Weaving coach](fit/coach-stage.png)
+
 ## Validation and limits
 
-- Node tests (19) cover the section perimeter at 14/16/18/20 cm, short/ok/long
-  fit states, width comparison, the single specification, standard/flat
-  edge/interior switches, and edited-master resampling round trips.
+- Node tests (20) cover the section perimeter at 14/16/18/20 cm, short/ok/long
+  fit states, camera/projected-wrist invariance across bracelet widths, the
+  single specification, standard/flat edge/interior switches, and edited-master
+  resampling round trips.
 - Browser tests cover the clickable width cards, temporary versus applied width,
   width/string synchronisation, preview/result signature equality, the
   16 → 8 → 5 → 12 → 16 automatic round trip, materials quantities, short/ok

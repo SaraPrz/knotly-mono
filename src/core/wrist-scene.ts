@@ -30,14 +30,40 @@ export interface WristSceneOptions {
 const TAU = Math.PI * 2;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
+export interface WristCamera {
+  scale: number;
+  cx: number;
+  cy: number;
+  armLen: number;
+  yaw: number;
+  pitch: number;
+}
+
+/** Camera framing depends only on the wrist section, viewport and explicit
+ * zoom/angles. Bracelet width and length must never change it. */
+export function wristCamera(fit: BraceletFit, W: number, H: number, zoom = 1, yaw = 0, pitch = -0.14): WristCamera {
+  const armLen = Math.max(11, fit.wrist.a * 6.4);
+  const spanX = fit.outer.a * 2.8;
+  const scale = Math.min((H - 120) / (armLen + 2.4), (W - 150) / spanX) * clamp(zoom, 0.55, 2.4);
+  return { scale, cx: W * 0.52, cy: H * 0.52, armLen, yaw, pitch };
+}
+
+export function projectWorld(cam: WristCamera, v: V): P {
+  const cyaw = Math.cos(cam.yaw), syaw = Math.sin(cam.yaw);
+  const cpitch = Math.cos(cam.pitch), spitch = Math.sin(cam.pitch);
+  const x = v.x * cyaw - v.z * syaw;
+  const z0 = v.x * syaw + v.z * cyaw;
+  const y = v.y * cpitch - z0 * spitch;
+  const z = v.y * spitch + z0 * cpitch;
+  return { x: cam.cx + x * cam.scale, y: cam.cy - y * cam.scale, z };
+}
+
 export function drawWristScene(canvas: HTMLCanvasElement, o: WristSceneOptions) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const W = canvas.width, H = canvas.height;
   const fit = o.fit;
-  const zoom = clamp(o.zoom ?? 1, 0.55, 2.4);
-  const armLen = Math.max(11, fit.widthCm * 2 + 7);
-  const halfW = fit.widthCm / 2;
+  const camera = wristCamera(fit, W, H, o.zoom ?? 1, o.yaw, o.pitch);
   const yaw = o.yaw, pitch = o.pitch;
   const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
   const cpitch = Math.cos(pitch), spitch = Math.sin(pitch);
@@ -46,13 +72,14 @@ export function drawWristScene(canvas: HTMLCanvasElement, o: WristSceneOptions) 
     const z0 = v.x * syaw + v.z * cyaw;
     return { x, y: v.y * cpitch - z0 * spitch, z: v.y * spitch + z0 * cpitch };
   };
-  const spanX = Math.max(fit.outer.a * 2.8, fit.widthCm * 0.8 + 3.2);
-  const scale = Math.min((H - 120) / (armLen + 2.4), (W - 150) / spanX) * zoom;
-  const cx = W * 0.52, cy = H * 0.52;
+  const armLen = camera.armLen;
+  const scale = camera.scale;
+  const cx = camera.cx, cy = camera.cy;
   const project = (v: V): P => {
     const r = rotate(v);
     return { x: cx + r.x * scale, y: cy - r.y * scale, z: r.z };
   };
+  const halfW = fit.widthCm / 2;
   const faces: Face[] = [];
   const light: V = { x: 0.38, y: 0.55, z: 0.74 };
   const lightLen = Math.hypot(light.x, light.y, light.z);

@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { useStore } from './store';
 import { Btn, IconBtn, CanvasView } from './components';
 import { buildBracelet } from '../core/bracelet-spec';
 import { fitBracelet, superellipsePoint, type BraceletFit } from '../core/wrist-geometry';
-import { drawWristScene } from '../core/wrist-scene';
 import { renderBracelet } from '../core/render';
 import type { BraceletSettings, Calibration, Motif, ThreadSize } from '../core/types';
+
+const WristScene3D = React.lazy(() => import('./WristScene3D').then((m) => ({ default: m.WristScene3D })));
 
 type View = 'front' | 'side' | 'under';
 const VIEWS: Record<View, { yaw: number; pitch: number }> = {
@@ -64,7 +65,7 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
   const [photoRotation, setPhotoRotation] = useState(0);
   const [photoOffset, setPhotoOffset] = useState({ x: 0, y: 0 });
   const [photoPoints, setPhotoPoints] = useState<[number, number, number, number]>([0.2, 0.7, 0.8, 0.7]);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [webglFailed, setWebglFailed] = useState(false);
   const sectionRef = useRef<HTMLCanvasElement>(null);
   const photoRef = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; yaw: number; pitch: number } | null>(null);
@@ -107,12 +108,6 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
   }, [active, bracelet.closure, bracelet.baseColor]);
 
   useEffect(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-    drawWristScene(c, { fit, texture, yaw, pitch, zoom, skin: SKIN_TONES[tone], baseColor: activeBase });
-  }, [fit, texture, yaw, pitch, zoom, activeBase, tone]);
-
-  useEffect(() => {
     const c = sectionRef.current;
     if (!c) return;
     drawSection(c, fit, activeBase, fa, SKIN_TONES[tone]);
@@ -146,7 +141,7 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
   }, [compare, widthChoices, makeWidthChoice]);
 
   const preset = (v: View) => { setView(v); setYaw(VIEWS[v].yaw); setPitch(VIEWS[v].pitch); setZoom(1); };
-  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1) {
       drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw, pitch };
@@ -157,7 +152,7 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
       drag.current = null;
     }
   };
-  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!pointers.current.has(e.pointerId)) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch.current && pointers.current.size === 2) {
@@ -170,12 +165,12 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
     setYaw(drag.current.yaw + (e.clientX - drag.current.x) * 0.011);
     setPitch(Math.max(-1.05, Math.min(1.05, drag.current.pitch + (e.clientY - drag.current.y) * 0.008)));
   };
-  const endPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const endPointer = (e: React.PointerEvent<HTMLElement>) => {
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
     if (drag.current?.id === e.pointerId) drag.current = null;
   };
-  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+  const onWheel = (e: React.WheelEvent<HTMLElement>) => {
     e.preventDefault();
     setZoom((z) => Math.max(0.55, Math.min(2.4, z * (e.deltaY < 0 ? 1.08 : 0.92))));
   };
@@ -263,12 +258,8 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
         <button aria-pressed={photo} onClick={() => setPhoto((v) => !v)}>{fa ? 'عکس مچ' : 'Photo'}</button>
       </div>
       {!photo ? <>
-        <div className="wrist-stage">
-          <canvas ref={canvasRef} width={900} height={720} data-testid="wrist-canvas" role="img"
-            aria-label={fa ? 'دستبند روی مدل مچ با ابعاد واقعی' : 'Bracelet on a wrist model at physical scale'}
-            style={{ touchAction: 'none', cursor: 'grab' }}
-            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer}
-            onWheel={onWheel} />
+        <div className="wrist-stage" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer} onWheel={onWheel} style={{ touchAction: 'none', cursor: 'grab' }}>
+          {webglFailed ? <p className="wrist-note">{fa ? 'پیش‌نمایش سه‌بعدی در این مرورگر در دسترس نیست؛ از برش مقطع پایین استفاده کن.' : 'The 3D preview is unavailable in this browser; use the measured cross-section below.'}</p> : <Suspense fallback={<div className="wrist-three-loading"><div className="spinner" role="status" /></div>}><WristScene3D fit={fit} texture={texture} yaw={yaw} pitch={pitch} zoom={zoom} skin={SKIN_TONES[tone]} baseColor={activeBase} onFail={() => setWebglFailed(true)} /></Suspense>}
           <div className="wrist-view-badge" data-testid="wrist-view-badge">{n(active.meas.widthCm, 1)} × {n(active.meas.lengthCm, 1)} cm{preview ? (fa ? ' · پیش‌نمایش' : ' · preview') : ''}</div>
         </div>
         {compare && <div className="wrist-compare" aria-label={fa ? 'انتخاب عرض' : 'Choose width'} role="radiogroup">

@@ -7,6 +7,7 @@ import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION, motifToWeave, we
 import { measure } from '../src/core/calc';
 import { buildBracelet } from '../src/core/bracelet-spec';
 import { fitBracelet, solveSection, sectionPerimeter } from '../src/core/wrist-geometry';
+import { wristCamera, projectWorld } from '../src/core/wrist-scene';
 import { LIBRARY } from '../src/core/library';
 import * as ops from '../src/core/gridops';
 import { holeIsIntact } from '../src/core/topology';
@@ -265,6 +266,29 @@ test('wrist sections match the requested circumference and fit states are honest
   assert.ok(wide.widthCm > narrow.widthCm);
   const measured = fitBracelet({ wristCm: 16, widthCm: 3.6, wovenCm: 14.5, closure: 'braids', wristWidthCm: 6, wristThicknessCm: 4.5 });
   assert.ok(Math.abs(measured.ratio - 0.75) < 1e-6);
+});
+
+test('bracelet width never moves the wrist camera or projected wrist landmarks', () => {
+  for (const wristCm of [14, 16, 18, 20]) {
+    const fits = [1.5, 2.4, 3.6, 4.8].map((widthCm) => fitBracelet({ wristCm, widthCm, wovenCm: 14.5, closure: 'braids' }));
+    const cameras = fits.map((fit) => wristCamera(fit, 900, 720, 1, 0.35, -0.14));
+    for (const cam of cameras.slice(1)) {
+      assert.ok(Math.abs(cam.scale - cameras[0].scale) < 1e-9, `camera scale changed at ${wristCm} cm`);
+      assert.ok(Math.abs(cam.cx - cameras[0].cx) < 1e-9);
+      assert.ok(Math.abs(cam.cy - cameras[0].cy) < 1e-9);
+      assert.ok(Math.abs(cam.armLen - cameras[0].armLen) < 1e-9);
+    }
+    const landmarks = fits.map((fit, i) => [
+      projectWorld(cameras[i], { x: fit.wrist.a, y: 0, z: 0 }),
+      projectWorld(cameras[i], { x: 0, y: 0, z: fit.wrist.b }),
+    ]);
+    for (const pair of landmarks.slice(1)) {
+      assert.ok(Math.abs(pair[0].x - landmarks[0][0].x) < 1e-9);
+      assert.ok(Math.abs(pair[0].y - landmarks[0][0].y) < 1e-9);
+      assert.ok(Math.abs(pair[1].x - landmarks[0][1].x) < 1e-9);
+      assert.ok(Math.abs(pair[1].y - landmarks[0][1].y) < 1e-9);
+    }
+  }
 });
 
 test('one bracelet spec derives width, length, background and closure from the same plan', () => {

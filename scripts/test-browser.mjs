@@ -54,7 +54,7 @@ try {
     try { if ((await fetch(url + '/.test/browser/index.html')).ok) break; } catch {}
     await new Promise(r => setTimeout(r, 200));
   }
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -82,6 +82,7 @@ try {
   assert.equal(await page.locator('.mono-result').getAttribute('data-processing'),'worker');
   assert.equal(await page.getByTestId('width-24').count(),0);
   await checkViewport(page);await page.screenshot({path:'.test/browser/journey-design-en.png',fullPage:true});
+  await page.locator('[data-testid=design-adjust] summary').click();
   await page.getByTestId('edit-subject').click();
   await page.getByTestId('mask-canvas').waitFor();await page.getByTestId('auto-mask').click();await page.getByTestId('mask-undo').click();await page.getByTestId('apply-mask').click();
   await page.getByTestId('background-111111').click();
