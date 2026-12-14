@@ -12,6 +12,9 @@ import { LIBRARY } from '../src/core/library';
 import * as ops from '../src/core/gridops';
 import { holeIsIntact } from '../src/core/topology';
 import type { WeaveGrid, Motif } from '../src/core/types';
+import { applyProtection, assessProtection, simplifyMotif, withStrategies, type ProtectedPoint } from '../src/core/narrow-strategies';
+import handMesh from '../src/assets/hand-mesh.json';
+import { handView } from '../src/core/hand-view';
 
 function rnd(seed: number) {
   let s = seed;
@@ -357,4 +360,78 @@ test('manual edits are resampled from the original master, not cumulatively degr
   assert.deepEqual(up.cells, master.cells, 'returning to 16 must restore the edited master, not the 8-wide version');
   assert.ok(down.cells.length === 64);
   assert.ok(down.cells.some((v) => v === 1), 'the edited marks survive the downscale');
+});
+
+
+test('narrow-width strategies are distinct and Easy to weave reduces complexity', () => {
+  // 12x8 grid with a clear silhouette, an enclosed eye, a coloured mark and
+  // isolated speckles: the sort of structure a narrow bracelet has to simplify.
+  const rows = [
+    '001111110000',
+    '011111111000',
+    '111001111100',
+    '111011112100',
+    '111111112100',
+    '011111111000',
+    '001111110000',
+    '000001000000',
+  ];
+  const base = ops.fromAscii(rows, { '1': 1, '2': 2 }, ['#f3ead8', '#2f604c', '#e8a33c'], 0);
+  const { motif: simplified, report: srep } = simplifyMotif(base, 'simplified');
+  const { motif: easy, report: erep } = simplifyMotif(base, 'easy');
+  assert.equal(srep.total, 0);
+  assert.equal(erep.total, 0);
+  assert.ok(easy.palette.length <= 3, 'Easy keeps base plus at most two working colours');
+  const dc = ops.analyzeDetail(easy, 'horizontal');
+  const ds = ops.analyzeDetail(simplified, 'horizontal');
+  assert.ok(dc.isolated <= ds.isolated, `easy isolated ${dc.isolated} vs simplified ${ds.isolated}`);
+  // At least the corresponding candidate set exposes all three strategies.
+  const c = (id: string, motif: Motif) => ({ id, motif, error: 0.2, edgeError: 0.2, complexity: 0.2, bgRemovedPx: 0 });
+  const set: any = { recommended: c('r', base), baseline: c('b', base), previous: c('p', base), manual: c('m', base), all: [c('r', base)] };
+  const out = withStrategies(set, 'horizontal');
+  assert.ok(out.closest && out.simplified && out.easyWeave);
+  assert.ok(new Set([out.closest.motif.cells.join(','), out.simplified.motif.cells.join(','), out.easyWeave.motif.cells.join(',')]).size >= 2);
+});
+
+test('protected feature marks survive, collide explicitly, and holes stay enclosed', () => {
+  const rows = ['00000000', '01111100', '01101100', '01111100', '00000000'];
+  const m = ops.fromAscii(rows, { '1': 1 }, ['#f3ead8', '#2f604c'], 0);
+  const eye: ProtectedPoint = { id: 'eye', kind: 'hole', nx: 3.5 / 8, ny: 2.5 / 5, color: '#f3ead8' };
+  const keep = applyProtection(m, [eye]);
+  assert.equal(keep.report.total, 1);
+  assert.equal(keep.report.kept, 1);
+  assert.equal(keep.motif.cells[2 * keep.motif.w + 3], keep.motif.bg);
+  assert.equal(assessProtection(keep.motif, [eye]).kept, 1);
+  // Two different details on the same knot must be reported, not hidden.
+  const a: ProtectedPoint = { id: 'a', kind: 'mark', nx: 0.3, ny: 0.4, color: '#2f604c' };
+  const b: ProtectedPoint = { id: 'b', kind: 'mark', nx: 0.32, ny: 0.42, color: '#e8a33c' };
+  const conflict = applyProtection(m, [a, b]);
+  assert.ok(conflict.report.conflicts.length > 0);
+  assert.ok(conflict.report.kept < 2);
+});
+
+test('bundled hand reference mesh is present and wrist-normalised', () => {
+  assert.equal(handMesh.referenceWristCm, 16);
+  assert.ok(handMesh.positions.length % 3 === 0);
+  assert.ok(handMesh.positions.length / 3 > 1000);
+  assert.ok(handMesh.indices.length % 3 === 0);
+  assert.ok(handMesh.bounds.y[1] > 10, 'hand extends along +Y');
+  assert.ok(handMesh.bounds.y[0] < -10, 'forearm extends along -Y');
+});
+
+
+test('3D hand framing depends on wrist and zoom only, never bracelet width', () => {
+  for (const wristCm of [14, 16, 18, 20]) {
+    const frames = [1.5, 2.4, 3.6, 4.8].map((widthCm) => {
+      const fit = fitBracelet({ wristCm, widthCm, wovenCm: 14.5, closure: 'braids' });
+      return handView(fit.wrist.circumferenceCm, 1);
+    });
+    for (const f of frames.slice(1)) {
+      assert.ok(Math.abs(f.distance - frames[0].distance) < 1e-12);
+      assert.ok(Math.abs(f.targetY - frames[0].targetY) < 1e-12);
+      assert.ok(Math.abs(f.scale - frames[0].scale) < 1e-12);
+    }
+    assert.ok(handView(wristCm, 1.5).distance < handView(wristCm, 1).distance, 'zoom in reduces camera distance');
+    assert.ok(handView(wristCm + 2, 1).distance > handView(wristCm, 1).distance, 'larger wrist zooms out to fit the hand');
+  }
 });

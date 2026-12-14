@@ -17,6 +17,8 @@ import { generateCandidates, type CandidateSet } from '../core/candidates';
 import * as draftStore from '../core/draft';
 import { countFeatureMatches, finishWidthCheck, widthOption, PRACTICAL_MAX_CM, type CandidateKey, type WidthCheck } from '../core/detail-check';
 import { analyzeSourceDetails } from '../core/source-details';
+import { assessProtection, type PatternStrategy, type ProtectedPoint } from '../core/narrow-strategies';
+import { FeatureProtection, type DetectedFeature } from './FeatureProtection';
 import { analyzeDetail } from '../core/gridops';
 import { DEFAULT_CALIBRATION, defaultBracelet, effectiveCal, wovenLength } from '../core/compose';
 import { buildBracelet } from '../core/bracelet-spec';
@@ -26,6 +28,10 @@ import { THREAD_COLORS, colorName } from '../core/color';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif';
 type PickedKey = Exclude<CandidateKey, 'edited'>;
+type StrategyChoice = PatternStrategy | 'recommended';
+function strategyKeyFor(s: StrategyChoice): PickedKey {
+  return s === 'closest' ? 'closest' : s === 'simplified' ? 'simplified' : s === 'easy' ? 'easyWeave' : 'recommended';
+}
 function motifHash(m: Motif): string {
   let h = 2166136261;
   const s = `${m.w}x${m.h}|${m.palette.join(',')}|${m.cells.join(',')}`;
@@ -54,6 +60,8 @@ export function Create() {
   const pickedRef = useRef<PickedKey>('recommended');
   pickedRef.current = picked;
   const [editedMaster,setEditedMaster]=useState<Motif|null>(draft.current.editedMaster??null);
+  const [strategy,setStrategy]=useState<StrategyChoice>(draft.current.strategy ?? 'recommended');
+  const [protectedPoints,setProtectedPoints]=useState<ProtectedPoint[]>(draft.current.protectedPoints ?? []);
   const [editingPattern,setEditingPattern]=useState(false);
   const [fitOpen,setFitOpen]=useState(false);
   const [actualOpen,setActualOpen]=useState(false);
@@ -70,6 +78,10 @@ export function Create() {
   const [baseThread,setBaseThread]=useState<string|null>(draft.current.baseThreadColor??null);
   const [focusApplied,setFocusApplied]=useState(false);
   const focusPreview=useMemo(()=>src?focusSubject(src):null,[src]);
+  const detectedFeatures=useMemo<DetectedFeature[]>(()=>{
+    if(!src||!profile)return [];
+    try{const r=analyzeSourceDetails(src,p,profile);return r.detected?r.features.map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):[];}catch{return [];}
+  },[src,p,profile]);
   const [sourceOriginal,setSourceOriginal]=useState<HTMLCanvasElement|null>(draft.current.sourceOriginal??null);
   const [editSubject,setEditSubject]=useState(false);
   const [subjectMask,setSubjectMask]=useState<HTMLCanvasElement|null>(draft.current.subjectMask??null);
@@ -116,6 +128,8 @@ export function Create() {
         setBaseThread(d.state.baseThread);
         setFocusApplied(d.state.focusApplied);
         setEditedMaster(d.state.editedMaster);
+        setStrategy(d.state.strategy ?? 'recommended');
+        setProtectedPoints(d.state.protectedPoints ?? []);
         setP(d.state.params);
         if (d.sourceOriginal ?? d.src) setProfile(profileSource((d.sourceOriginal ?? d.src)!));
         setStage(d.state.stage);
@@ -132,16 +146,16 @@ export function Create() {
     const t = setTimeout(() => {
       const revision = draftStore.nextSaveRevision();
       void draftStore.saveDraft({
-        state: { stage, imgName, imageId, orientation, strings, widthRequestCm, lenAuto, len, wrist, layout, manualLength, baseThread, focusApplied, params: p, editedMaster },
+        state: { stage, imgName, imageId, orientation, strings, widthRequestCm, lenAuto, len, wrist, layout, manualLength, baseThread, focusApplied, params: p, editedMaster, strategy, protectedPoints },
         src, sourceOriginal, subjectMask,
       }, revision).then(ok => setDraftSaveError(!ok)).catch(() => setDraftSaveError(true));
     }, 250);
     return () => clearTimeout(t);
-  }, [src, sourceOriginal, subjectMask, stage, imgName, imageId, orientation, strings, widthRequestCm, lenAuto, len, wrist, layout, manualLength, baseThread, focusApplied, p, editedMaster]);
+  }, [src, sourceOriginal, subjectMask, stage, imgName, imageId, orientation, strings, widthRequestCm, lenAuto, len, wrist, layout, manualLength, baseThread, focusApplied, p, editedMaster, strategy, protectedPoints]);
 
   // Keep draft between navigations.
   useEffect(() => {
-    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, widthRequestCm, lenAuto, len, wrist, layout, manualLength, baseThreadColor:baseThread, editedMaster, params: p };
+    draft.current = { ...draft.current, src, sourceOriginal, subjectMask, imgName, imageId, orientation, strings, widthRequestCm, lenAuto, len, wrist, layout, manualLength, baseThreadColor:baseThread, editedMaster, params: p, strategy, protectedPoints };
   });
 
   const rotatedRatio = (image: HTMLCanvasElement, degrees: number) => {
@@ -167,7 +181,8 @@ export function Create() {
   const editedMotif=useMemo(()=>editedMaster?resampleEdited(editedMaster,dims.w,dims.h):null,[editedMaster,dims.w,dims.h]);
   // A candidate chosen at one grid size must not silently carry into another.
   // Width changes should use the new width's own recommendation.
-  useEffect(()=>{setPicked('recommended');},[dims.w,dims.h,orientation]);
+  useEffect(()=>{setPicked(strategyKeyFor(strategy));},[dims.w,dims.h,orientation]);
+  useEffect(()=>{setPicked(strategyKeyFor(strategy));},[strategy]);
   const result=useMemo(()=>editedMotif?{id:'edited',motif:editedMotif,error:0,edgeError:0,complexity:0,bgRemovedPx:0}:choices?.[picked]??choices?.recommended??null,[editedMotif,choices,picked]);
   // Debounced worker, terminated on every parameter change (no stale results).
   useEffect(() => {
@@ -181,10 +196,10 @@ export function Create() {
       setChoices(r);setProcessingMode(mode);setBusy(false);
       // Keep the user's chosen candidate across width changes. If that key is
       // unavailable at the new width, fall back to the new recommendation.
-      if(!(r as any)[pickedRef.current])setPicked('recommended');
+      if(!(r as any)[pickedRef.current])setPicked(strategyKeyFor(strategy));
     };
     const fail=()=>{if(!cancelled){setConversionError(true);setBusy(false);}};
-    const fallback=()=>{try{accept(generateCandidates(src,params,orientation),'fallback');}catch{fail();}};
+    const fallback=()=>{try{accept(generateCandidates(src,params,orientation,protectedPoints),'fallback');}catch{fail();}};
     const tm=setTimeout(()=>{
       if(typeof Worker==='undefined'||typeof OffscreenCanvas==='undefined'){fallback();return;}
       try{
@@ -192,14 +207,14 @@ export function Create() {
         worker=new Worker(new URL('./pattern-worker.js',document.baseURI),{type:'module'});
         worker.onmessage=(e)=>{worker?.terminate();if(e.data.error)fallback();else accept(e.data.result,'worker');};
         worker.onerror=()=>{worker?.terminate();if(!cancelled)fallback();};
-        worker.postMessage({image,params,orientation},[image.data.buffer]);
+        worker.postMessage({image,params,orientation,protectedPoints},[image.data.buffer]);
       }catch{worker?.terminate();fallback();}
     },120);
     return ()=>{cancelled=true;clearTimeout(tm);worker?.terminate();};
-  }, [src,p,dims.w,dims.h,cellAspect,orientation,editedMaster]);
+  }, [src,p,dims.w,dims.h,cellAspect,orientation,editedMaster,protectedPoints,strategy]);
 
   const prepareSource=(c:HTMLCanvasElement)=>{
-    const profile=profileSource(c);setEditedMaster(null);setEditingPattern(false);setProfile(profile);setStage(0);setWidthText(null);setManualLength(null);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
+    const profile=profileSource(c);setEditedMaster(null);setProtectedPoints([]);setStrategy('recommended');setEditingPattern(false);setProfile(profile);setStage(0);setWidthText(null);setManualLength(null);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
     setStrings(profile.twoTone?16:18);
     // Reversible crop for confidently detected simple artwork; never alter the source.
     const focused=focusSubject(c);if(focused){setSrc(focused);setFocusApplied(true);}
@@ -292,6 +307,21 @@ export function Create() {
   }, [result, orientation, cellAspect]);
 
   const detail = result ? analyzeDetail(result.motif, orientation) : null;
+  const protection = useMemo(() => result ? assessProtection(result.motif, protectedPoints) : null, [result, protectedPoints]);
+  const strategyOptions = useMemo(() => {
+    if (!choices) return [];
+    const report = (c: any) => c ? analyzeDetail(c.motif, orientation) : null;
+    return ([
+      ['closest', 'closest', lang==='fa'?'نزدیک‌ترین به اصل':'Closest to original', lang==='fa'?'بیشترین شباهت به تصویر؛ ریزترین جزئیات ممکن را نگه می‌دارد.':'Keeps the most source detail and colour regions at this width.'],
+      ['simplified', 'simplified', lang==='fa'?'ساده‌شده':'Simplified', lang==='fa'?'نویز و لکه‌های تک‌گرهی را حذف می‌کند و شکل‌ها و طرح کلی را نگه می‌دارد.':'Removes resolution noise and isolated knots while keeping major shapes and openings.'],
+      ['easy', 'easyWeave', lang==='fa'?'آسان برای بافت':'Easy to weave', lang==='fa'?'رنگ‌های کمتر و تغییر رنگ‌های روان‌تر؛ سریع‌تر بافته می‌شود.':'Fewer working colours and smoother runs; fewer colour switches to weave.'],
+    ] as const).map(([value, key, title, hint]) => {
+      const c = (choices as any)[key];
+      const d = report(c);
+      return { value, key, title, hint, motif: c?.motif as Motif | undefined, changes: d?.changesPerRow ?? 0, colors: c?.motif.palette.length ?? 0 };
+    });
+  }, [choices, orientation, lang]);
+  const selectStrategy = (value: StrategyChoice) => { setStrategy(value); setPicked(strategyKeyFor(value)); };
 
   const wristWidthChoices = useMemo(() => widthCheck?.options.map((o) => ({
     strings: o.strings,
@@ -306,10 +336,10 @@ export function Create() {
   const makeWidthChoice = useCallback((s: number) => {
     if (!src) return null;
     try {
-      const o = widthOption(src, p, orientation, s, cellAspect, editedMaster);
+      const o = widthOption(src, p, orientation, s, cellAspect, editedMaster, strategy, protectedPoints);
       return { strings: s, widthCm: s * cal.knotW, motif: o.motif, resampled: !!editedMaster };
     } catch { return null; }
-  }, [src, p, orientation, cellAspect, editedMaster, cal.knotW]);
+  }, [src, p, orientation, cellAspect, editedMaster, cal.knotW, strategy, protectedPoints]);
 
   // Compare several real widths. Feature counts come from the source only;
   // the preview uses the same candidate key that selecting the width activates.
@@ -332,7 +362,7 @@ export function Create() {
         for (const s of list) {
           await tick();
           if (token !== widthCheckToken.current) return;
-          opts.push(widthOption(src, p, orientation, s, cellAspect, editedMaster));
+          opts.push(widthOption(src, p, orientation, s, cellAspect, editedMaster, strategy, protectedPoints));
         }
         if (token !== widthCheckToken.current) return;
         for (const o of opts) o.holes = report.detected ? countFeatureMatches(o.motif, report.features) : 0;
@@ -344,7 +374,7 @@ export function Create() {
         if (token === widthCheckToken.current) setWidthCheckBusy(false);
       }
     })();
-  }, [src, p, orientation, cellAspect, editedMaster, profile, cal.knotW]);
+  }, [src, p, orientation, cellAspect, editedMaster, profile, cal.knotW, strategy, protectedPoints]);
 
   useEffect(() => {
     if (!src || busy || conversionError) {
@@ -437,7 +467,16 @@ export function Create() {
     setCreating(true);
     try {
     const name = imgName || t('untitled');
-    const proj = newProject(name, result.motif, { imageId, ...(editedMaster ? { manualEdited: true } : {}) }, bracelet);
+    const savedStrategy: 'recommended' | PatternStrategy = picked === 'closest' ? 'closest' : picked === 'simplified' ? 'simplified' : picked === 'easyWeave' ? 'easy' : strategy;
+    const proj = newProject(name, result.motif, {
+      imageId,
+      ...(editedMaster ? { manualEdited: true } : {}),
+      sourceConversion: {
+        orientation, strategy: savedStrategy, selectedCandidate: picked, protectedPoints,
+        editedMaster: editedMaster ?? null, params: p,
+        source: { width: src?.width ?? 0, height: src?.height ?? 0 }, savedAt: Date.now(),
+      },
+    }, bracelet);
     const savedP = await saveProject(proj);
     try { await draftStore.clearDraft(); } catch { /* the saved project is what matters */ }
     draft.current = {};
@@ -512,6 +551,27 @@ export function Create() {
       {stage===0&&<>
         <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۱ از ۳ · طرح':'01 / 03 · DESIGN'}</span><h2>{lang==='fa'?'اول طرح را درست کنیم':'Choose a design you recognize'}</h2><p>{lang==='fa'?'شکل و رنگ را بررسی کن. اندازه را در مرحله بعد انتخاب می‌کنیم.':'Check the shape and colours. Choose the size in the next step.'}</p></div>
         <div className="journey-compare"><figure><figcaption>{lang==='fa'?'عکس اصلی':'Original photo'}</figcaption><div className={'journey-image'+(profile?.transparent?' checker':'')}><CanvasView canvas={sourceOriginal??src} alt={t('original')}/></div></figure><figure><figcaption>{lang==='fa'?'الگوی قابل بافت':'Knot pattern'}</figcaption><div className="journey-image pixel" dir="ltr">{busy?<div className="spinner" role="status"/>:<CanvasView canvas={pixelCanvas} alt={t('pixelPattern')}/>}</div></figure></div>
+        {!editedMaster&&result&&!busy&&<section className="strategy-picker" data-testid="strategy-picker" aria-label={lang==='fa'?'روش ساده‌سازی':'Pattern strategy'}>
+          <div className="strategy-head"><h3>{lang==='fa'?'طرح باریک را چطور ساده کنیم؟':'How should this narrow pattern simplify?'}</h3><small>{lang==='fa'?'هر سه روش واقعاً از تصویر ساخته می‌شوند و خروجی متفاوتی دارند.':'All three are generated from the source and produce real, different grids.'}</small></div>
+          <div className="strategy-options" role="group">
+            {strategyOptions.map((o) => <button key={o.value} type="button" role="radio" aria-checked={strategy===o.value} aria-pressed={strategy===o.value} className={'strategy-option '+(strategy===o.value?'on':'')} data-testid={'strategy-'+o.value} onClick={()=>selectStrategy(o.value)}>
+              <span className="strategy-art" dir="ltr">{o.motif?<MiniPattern motif={o.motif} aspect={cellAspect}/>:<span className="mini-spin" aria-hidden="true"/>}</span>
+              <b>{o.title}</b>
+              <small>{o.hint}</small>
+              {o.motif&&<em>{n(o.motif.palette.length)} {lang==='fa'?'رنگ':'colors'} · {n(o.changes,1)} {lang==='fa'?'تغییر/رج':'changes/row'}</em>}
+            </button>)}
+          </div>
+          {protection&&protection.total>0&&<div className={`protection-status ${protection.kept===protection.total?'ok':'warn'}`} role="status" data-testid="protection-status">
+            {protection.kept===protection.total
+              ? (lang==='fa'?`همه ${n(protection.total)} جزئیات محافظت‌شده در این عرض نمایش داده می‌شوند.`:`All ${n(protection.total)} protected ${protection.total===1?'detail is':'details are'} visible in this width.`)
+              : (lang==='fa'?`در این عرض ${n(protection.kept)} از ${n(protection.total)} جزئیات محافظت‌شده جا می‌شود؛ دو جزئیات روی یک گره افتاده‌اند یا حفره بسته نشده است. عرض بیشتری را امتحان کن یا یکی از محافظت‌ها را بردار.`:`At this width only ${n(protection.kept)} of ${n(protection.total)} protected details fit: two details land on the same knot or an opening cannot stay enclosed. Try a wider bracelet or remove one protection.`)}
+            {protection.kept<protection.total&&lang!=='fa'&&protection.conflicts.length>0&&<ul>{protection.conflicts.map((c)=><li key={c}>{c}</li>)}</ul>}
+          </div>}
+          {src&&profile&&<details className="protect-details" data-testid="protect-details"><summary>{lang==='fa'?'محافظت از جزئیات مهم (اختیاری)':'Protect important details (optional)'}</summary>
+            <p className="muted small">{lang==='fa'?'اگر چشم، نشانه یا حفره‌ای برایت مهم است، همان را علامت بزن تا در عرض‌های باریک‌تر یک گره برایش رزرو شود.':'If an eye, symbol or opening matters to you, mark it so a knot is reserved for it at narrower widths.'}</p>
+            <FeatureProtection src={src} params={{...p,w:dims.w,h:dims.h}} orientation={orientation} cellAspect={cellAspect} points={protectedPoints} detected={detectedFeatures} onChange={setProtectedPoints} fa={lang==='fa'} />
+          </details>}
+        </section>}
         {conversionError&&<p role="alert">{lang==='fa'?'تبدیل تصویر ناموفق بود. تصویر یا تنظیمات را عوض کن.':'Conversion failed. Try another image or adjust settings.'}</p>}
         {result&&!busy&&<div className="draft-edit-cta"><Btn block kind="soft" data-testid="edit-draft-pattern" onClick={()=>setEditingPattern(true)}>{lang==='fa'?'اصلاح دستی خانه‌های الگو':'Fine-tune individual knots'}</Btn><small>{lang==='fa'?'اگر چشم یا خطی درست نیفتاد، همان خانه‌ها را اصلاح کن.':'If an eye or line is off, fix just those squares.'}</small></div>}
         {editedMaster?<div className="studio-tip" data-testid="manual-pattern-active"><b>{lang==='fa'?'طرح دستی تو فعال است':'Your edited pattern is active'}</b><p>{lang==='fa'?'تبدیل خودکار دیگر اصلاحاتت را بازنویسی نمی‌کند.':'Automatic conversion will not overwrite your edits.'}</p><Btn small kind="ghost" data-testid="reset-edited-pattern" onClick={()=>{if(window.confirm(lang==='fa'?'اصلاحات دستی حذف و تصویر دوباره تبدیل شود؟':'Discard edits and regenerate from the photo?')){setEditedMaster(null);setBusy(true);setChoices(null);}}}>{lang==='fa'?'بازگشت به تبدیل خودکار':'Regenerate from photo'}</Btn></div>:<details className="design-adjust" data-testid="design-adjust">

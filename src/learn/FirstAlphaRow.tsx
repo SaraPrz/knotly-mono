@@ -1,13 +1,25 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Header, Btn } from '../ui/components';
 import { KnotAnim } from '../ui/KnotAnim';
 import { useStore, go, newProject } from '../ui/store';
 import { fromAscii } from '../core/gridops';
+import { getKV, setKV } from '../core/storage';
 
 export function FirstAlphaRow() {
   const { lang, t, n, saveProject } = useStore();
   const fa = lang === 'fa';
   const [step, setStep] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    getKV<number>('first-alpha-row-v1').then((v) => { if (alive) setStep(Math.max(0, Math.min(5, v ?? 0))); });
+    return () => { alive = false; };
+  }, []);
+  const move = (v: number) => {
+    setPlaying(false);
+    setReplay((r) => r + 1);
+    setStep(v);
+    void setKV('first-alpha-row-v1', v);
+  };
   const [playing, setPlaying] = useState(false);
   const [replay, setReplay] = useState(0);
   const [creating, setCreating] = useState(false);
@@ -55,7 +67,7 @@ export function FirstAlphaRow() {
           <h2>{fa ? 'حالا با مربی بباف' : 'Now weave it with the coach'}</h2>
           <p className="lead">{fa ? 'نمونه پنج نخ پایه بساز. مربی هر نیم‌گره، جهت حرکت و جای نخ را نشان می‌دهد و پیشرفت را ذخیره می‌کند.' : 'Create the five-base-string sampler. The coach shows each half-hitch, the direction and where the thread ends, and saves your progress.'}</p>
           <Btn block kind="primary" data-testid="alpha-first-sampler" disabled={creating} onClick={practice}>{fa ? 'ساخت پروژه تمرینی ۵ نخ پایه' : 'Create a 5-base-string practice project'}</Btn>
-          <Btn onClick={() => { setStep(0); setPlaying(false); }}>{fa ? 'مرور مراحل' : 'Review the setup'}</Btn>
+          <Btn onClick={() => move(0)}>{fa ? 'مرور مراحل' : 'Review the setup'}</Btn>
         </> : <>
         <small className="muted">{fa ? 'مرحله' : 'Step'} {n(step + 1)} / {n(total)}</small>
         <h2>{steps[step].title}</h2>
@@ -64,8 +76,8 @@ export function FirstAlphaRow() {
         {step >= 2 && <Btn small onClick={() => { setReplay((r) => r + 1); setPlaying(true); }}>{fa ? 'نمایش حرکت نیم‌گره' : 'Watch the half-hitch path'}</Btn>}
         {step === 2 && <div className="studio-tip">{fa ? 'دو نیم‌گره = یک گره کامل. بعد از نیم‌گره اول، هنوز گره کامل نشده است.' : 'Two half-hitches = one full knot. After the first half-hitch, the knot is not complete yet.'}</div>}
         <div className="mono-lesson-nav">
-          <Btn disabled={step === 0} onClick={() => { setPlaying(false); setStep(step - 1); setReplay((r) => r + 1); }}>{t('back')}</Btn>
-          <Btn kind="primary" data-testid="alpha-first-row-next" onClick={() => { setPlaying(false); setStep(Math.min(total, step + 1)); setReplay((r) => r + 1); }}>{step >= total - 1 ? (fa ? 'پایان مراحل' : 'Finish setup') : (fa ? 'انجام دادم' : 'I did it')}</Btn>
+          <Btn disabled={step === 0} onClick={() => move(step - 1)}>{t('back')}</Btn>
+          <Btn kind="primary" data-testid="alpha-first-row-next" onClick={() => move(Math.min(total, step + 1))}>{step >= total - 1 ? (fa ? 'پایان مراحل' : 'Finish setup') : (fa ? 'انجام دادم' : 'I did it')}</Btn>
         </div>
         </>}
       </section>

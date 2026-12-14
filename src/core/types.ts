@@ -142,6 +142,31 @@ export interface Project {
   /** True once the user has applied manual cell edits. Automatic width
    * regeneration must not silently replace those edits. */
   manualEdited?: boolean;
+  /** Original conversion settings, strategy, protected details and edited
+   * master. Optional for backward compatibility with earlier projects. */
+  sourceConversion?: SourceConversion;
+}
+
+export interface ProtectedPointData {
+  id: string;
+  kind: 'hole' | 'mark';
+  nx: number;
+  ny: number;
+  color: string;
+  label?: string;
+}
+
+/** Immutable conversion provenance saved with a generated project. Optional
+ * so projects created before this field still load unchanged. */
+export interface SourceConversion {
+  orientation: Orientation;
+  strategy: 'recommended' | 'closest' | 'simplified' | 'easy';
+  selectedCandidate?: string;
+  protectedPoints: ProtectedPointData[];
+  editedMaster: Motif | null;
+  params: unknown;
+  source: { width: number; height: number };
+  savedAt: number;
 }
 
 export interface SavedImage {

@@ -7,10 +7,11 @@ import { binaryShapes, type ShapeReference } from './binary-shape';
 import {optimizeRows} from './row-optimize';
 import {maskedPatterns} from './masked-pattern';
 import {topologyPatterns, holeIsIntact, type TopologyResult} from './topology';
+import { withStrategies, type PatternStrategy, type ProtectedPoint } from './narrow-strategies';
 import type { Motif, Orientation } from './types';
 
-export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number };
-export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; previous: Candidate; topology?: Candidate; sourceDetailCount?: number; sourceFeatures?: {kind:'hole'|'mark'|'thin';nx:number;ny:number;color:string}[]; all: Candidate[]; backgroundWarning?: string };
+export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number; strategy?: PatternStrategy };
+export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; previous: Candidate; topology?: Candidate; closest?: Candidate; simplified?: Candidate; easyWeave?: Candidate; sourceDetailCount?: number; sourceFeatures?: {kind:'hole'|'mark'|'thin';nx:number;ny:number;color:string}[]; all: Candidate[]; backgroundWarning?: string };
 type Reference = ShapeReference & {bgRemovedPx:number};
 function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
   const c=drawFramed(src,p.frame,p.w*4,p.h*4,p.cellAspect);
@@ -120,7 +121,7 @@ function strictlyKeeps(c:Candidate,topo:TopologyResult):boolean{
   }
   return false;
 }
-export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orientation:Orientation):CandidateSet {
+export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orientation:Orientation,protectedPoints:ProtectedPoint[]=[]):CandidateSet {
   if(p.explicitBackground){
     const masked=maskedPatterns(src,p),r=reference(masked.prepared,{...p,bgMode:'none'});
     const all:Candidate[]=masked.patterns.map(c=>({...c,...evaluate(c.motif,r,orientation)}));
@@ -163,7 +164,7 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     const protectedCandidate=topology&&signature(topology.motif)!==signature(recommended.motif)&&(topology.featureLoss??0)<(recommended.featureLoss??0)
       ?topology
       :protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
-    return {recommended,easy,detail,protected:protectedCandidate,topology,baseline:all[0],manual:all[0],previous,sourceDetailCount:!sourceHasAlpha(src)&&topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all,backgroundWarning:masked.warning};
+    return withStrategies({recommended,easy,detail,protected:protectedCandidate,topology,baseline:all[0],manual:all[0],previous,sourceDetailCount:!sourceHasAlpha(src)&&topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all,backgroundWarning:masked.warning},orientation,protectedPoints);
   }
   const r=reference(src,p);
   const variants:[string,ConvertParams][]=[
@@ -227,5 +228,5 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
   const protectedCandidate=topology&&signature(topology.motif)!==signature(recommended.motif)&&(topology.featureLoss??0)<(recommended.featureLoss??0)
     ?topology
     :protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
-  return {recommended,easy,detail,baseline,manual:all[0],protected:protectedCandidate,previous,topology,sourceDetailCount:topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all};
+  return withStrategies({recommended,easy,detail,baseline,manual:all[0],protected:protectedCandidate,previous,topology,sourceDetailCount:topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all},orientation,protectedPoints);
 }

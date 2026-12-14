@@ -6,10 +6,11 @@ import { drawFramed } from './imageproc';
 import { analyzeDetail, resampleEdited } from './gridops';
 import { hexToLab, labDist, rgbToOklab, hexDist } from './color';
 import { holeIsIntact } from './topology';
+import { applyProtection, type PatternStrategy, type ProtectedPoint } from './narrow-strategies';
 import type { SourceFeature } from './source-details';
 import type { Motif, Orientation } from './types';
 
-export type CandidateKey = 'recommended' | 'easy' | 'detail' | 'protected' | 'manual' | 'baseline' | 'topology' | 'edited';
+export type CandidateKey = 'recommended' | 'easy' | 'detail' | 'protected' | 'manual' | 'baseline' | 'topology' | 'closest' | 'simplified' | 'easyWeave' | 'edited';
 
 export interface WidthOption {
   strings: number;
@@ -64,20 +65,24 @@ export function widthOption(
   strings: number,
   cellAspect: number,
   edited: Motif | null,
+  strategy: PatternStrategy | 'recommended' = 'recommended',
+  protectedPoints: ProtectedPoint[] = [],
 ): WidthOption {
   const { w, h } = dimsForStrings(src, p, orientation, strings, cellAspect);
   let motif: Motif;
   let candidateKey: CandidateKey;
   if (edited) {
-    motif = resampleEdited(edited, w, h);
+    const resampled = resampleEdited(edited, w, h);
+    motif = protectedPoints.length ? applyProtection(resampled, protectedPoints).motif : resampled;
     candidateKey = 'edited';
   } else {
-    const set = generateCandidates(src, { ...p, w, h, cellAspect }, orientation);
-    // Use the ranked winner for this width. For flat artwork that ranking
-    // already prioritises feature preservation; for busy illustrations the
-    // winner keeps the overall shape. Selecting the card activates this key.
-    motif = set.recommended.motif;
-    candidateKey = 'recommended';
+    const set = generateCandidates(src, { ...p, w, h, cellAspect }, orientation, protectedPoints);
+    // Use the selected strategy's candidate for this width so selecting a
+    // width card activates exactly what was previewed.
+    const key: CandidateKey = strategy === 'closest' ? 'closest' : strategy === 'simplified' ? 'simplified' : strategy === 'easy' ? 'easyWeave' : 'recommended';
+    const chosen = set[key] ?? set.recommended;
+    motif = chosen.motif;
+    candidateKey = set[key] ? key : 'recommended';
   }
   const detail = analyzeDetail(motif, orientation);
   return {

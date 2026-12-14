@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Header, Btn, Seg } from '../ui/components';
 import { useStore, go, newProject } from '../ui/store';
 import { fromAscii } from '../core/gridops';
+import { getKV, setKV } from '../core/storage';
 
 /** Hands-on two-colour Alpha sampler with a real edge switch and interior
  * switches. Standard Alpha and Flat Alpha produce different coach steps from
@@ -10,6 +11,12 @@ export function TwoColorSwitch() {
   const { lang, n, saveProject } = useStore();
   const fa = lang === 'fa';
   const [step, setStep] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    getKV<number>('two-color-switch-v1').then((v) => { if (alive) setStep(Math.max(0, Math.min(6, v ?? 0))); });
+    return () => { alive = false; };
+  }, []);
+  const move = (v: number) => { setStep(v); void setKV('two-color-switch-v1', v); };
   const [technique, setTechnique] = useState<'standard' | 'flat'>('standard');
   const [creating, setCreating] = useState(false);
   const total = 6;
@@ -77,7 +84,7 @@ export function TwoColorSwitch() {
         <Seg value={technique} onChange={(v) => setTechnique(v as 'standard' | 'flat')} options={[{ v: 'standard', l: fa ? 'آلفای معمولی' : 'Standard Alpha' }, { v: 'flat', l: fa ? 'آلفای تخت' : 'Flat Alpha' }]} label={fa ? 'روش' : 'Technique'} />
         <div className="studio-tip">{technique === 'flat' ? (fa ? 'آلفای تخت: در تعویض داخلی، نخ قبلی بین دو نیم‌گره گیر می‌کند؛ در لبه‌ها تعویض ساده است.' : 'Flat Alpha: on an interior switch the old thread is trapped between the two half-hitches; edge switches stay ordinary.') : (fa ? 'آلفای معمولی: نخ قبلی کنار پایه گذاشته می‌شود یا پشت کار می‌رود؛ نخ جدید هر دو نیم‌گره را می‌زند.' : 'Standard Alpha: the old thread is laid beside the base or dropped behind; the new thread ties both half-hitches.')}</div>
         <Btn block kind="primary" data-testid="two-color-sampler" disabled={creating} onClick={practice}>{fa ? 'ساخت پروژه تمرینی دو رنگ' : 'Create the two-colour practice project'}</Btn>
-        <Btn onClick={() => setStep(0)}>{fa ? 'مرور مراحل' : 'Review the setup'}</Btn>
+        <Btn data-testid="two-color-review" onClick={() => move(0)}>{fa ? 'مرور مراحل' : 'Review the setup'}</Btn>
       </> : <>
         <small className="muted">{fa ? 'مرحله' : 'Step'} {n(step + 1)} / {n(total)}</small>
         <h2>{steps[step].title}</h2>
@@ -85,8 +92,8 @@ export function TwoColorSwitch() {
         {step === 2 && <div className="studio-tip">{fa ? 'در تعویض لبه، نخ قبلی را از مسیر گره خارج کن؛ «تاک» مخصوص تعویض داخلی آلفای تخت است.' : 'At an edge switch, move the old thread out of the knot path; the tuck belongs to interior Flat Alpha switches.'}</div>}
         {step === 3 && <div className="studio-tip">{fa ? 'اگر رنگ قدیمی روی نمای رو دیده شد، آن گره با نخ قدیمی زده شده؛ همان گره را باز کن.' : 'If the old colour shows on the front, that knot was tied with the old thread; undo that knot.'}</div>}
         <div className="mono-lesson-nav">
-          <Btn disabled={step === 0} onClick={() => setStep(step - 1)}>{fa ? 'قبلی' : 'Back'}</Btn>
-          <Btn kind="primary" data-testid="two-color-next" onClick={() => setStep(Math.min(total, step + 1))}>{step >= total - 1 ? (fa ? 'پایان مراحل' : 'Finish setup') : (fa ? 'انجام دادم' : 'I did it')}</Btn>
+          <Btn disabled={step === 0} onClick={() => move(step - 1)}>{fa ? 'قبلی' : 'Back'}</Btn>
+          <Btn kind="primary" data-testid="two-color-next" onClick={() => move(Math.min(total, step + 1))}>{step >= total - 1 ? (fa ? 'پایان مراحل' : 'Finish setup') : (fa ? 'انجام دادم' : 'I did it')}</Btn>
         </div>
       </>}
     </section>

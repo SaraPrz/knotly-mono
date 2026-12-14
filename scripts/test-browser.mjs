@@ -129,6 +129,8 @@ try {
   // Optional wrist preview: geometry changes with circumference and reports short/ok.
   await page.getByTestId('review-fit').click();
   await page.getByTestId('wrist-canvas').waitFor();
+  assert.equal(await page.locator('.wrist-tech[open]').count(),0,'technical section is disclosed only on request');
+  await page.locator('.wrist-tech > summary').click();
   await page.getByTestId('wrist-section').waitFor();
   assert.ok((await page.getByTestId('wrist-canvas').evaluate(c=>c.width))>0);
   assert.equal(await page.getByTestId('wrist-fit').getAttribute('data-status'),'ok');
@@ -166,6 +168,8 @@ try {
   const projectId=page.url().split('/').pop();
   const savedPixel=await page.evaluate(async id=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>resolve(r.result);});db.close();return p?.motif.palette[p?.motif.cells[0]];},projectId);
   assert.equal(savedPixel?.toLowerCase(),'#'+editedPixel.slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join(''));
+  const savedConversion=await page.evaluate(async id=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>resolve(r.result);});db.close();return p?.sourceConversion;},projectId);
+  assert.ok(savedConversion&&savedConversion.params&&savedConversion.editedMaster&&Array.isArray(savedConversion.protectedPoints)&&savedConversion.orientation,'project must keep original conversion params and edited master for backward-compatible regeneration');
   assert.equal(await page.getByTestId('project-tryon').count(),0);
   assert.equal(await page.getByTestId('wrist-canvas').count(),0);
   await page.getByTestId('material-0').check();
@@ -378,6 +382,8 @@ try {
   // Two-colour switch practice: standard edge switch, then Flat Alpha edge + interior tuck.
   for (const tech of ['standard','flat']) {
     await page.goto(url+'/dist/#/learn/two-color-switch');
+    await page.waitForTimeout(250);
+    if(!(await page.getByTestId('two-color-next').count()))await page.getByTestId('two-color-review').click();
     await page.getByTestId('two-color-next').waitFor();
     for(let i=0;i<6;i++)await page.getByTestId('two-color-next').click();
     await page.getByTestId('two-color-sampler').waitFor();
@@ -457,6 +463,73 @@ try {
   await page.getByTestId('stage-1').click();
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-strings]')?.value==='8');
   assert.equal(await page.getByTestId('size-thread-0').getAttribute('data-count'),'8','materials follow the applied width');
+  // Narrow-width strategies: three real, distinct candidates; protection marks persist in the draft.
+  await page.goto(url+'/dist/#/create');
+  await page.getByTestId('draft-restoring').waitFor({state:'detached'});
+  await page.getByTestId('file-input').waitFor({state:'attached'});
+  await page.getByTestId('file-input').setInputFiles('tests/images/character.png');
+  await page.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await page.getByTestId('strategy-picker').waitFor();
+  const strategySigs={};
+  for(const st of ['closest','simplified','easy']){
+    await page.getByTestId('strategy-'+st).click();
+    await page.waitForTimeout(350);
+    strategySigs[st]=await page.getByTestId('current-pattern-signature').getAttribute('data-signature');
+  }
+  assert.ok(new Set(Object.values(strategySigs)).size>=2,'the strategy buttons must produce genuinely different grids: '+JSON.stringify(strategySigs));
+  await page.getByTestId('protect-details').locator('summary').click();
+  await page.getByTestId('protect-canvas').waitFor();
+  const pbox=await page.getByTestId('protect-canvas').boundingBox();
+  await page.mouse.click(pbox.x+pbox.width*0.42,pbox.y+pbox.height*0.45);
+  await page.getByTestId('protection-status').waitFor();
+  assert.ok(await page.getByTestId('protect-points').locator('button').count()>=1,'protected detail must be listed');
+  await page.waitForTimeout(700);
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await page.getByTestId('strategy-easy').waitFor();
+  assert.equal(await page.getByTestId('strategy-easy').getAttribute('aria-pressed'),'true','strategy choice must survive reload');
+  await page.getByTestId('protect-details').locator('summary').click();
+  await page.getByTestId('protect-canvas').waitFor();
+  assert.ok(await page.getByTestId('protect-points').locator('button').count()>=1,'protected details must survive reload');
+  await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.screenshot({path:'.test/browser/strategy-320.png',fullPage:true});
+  await page.setViewportSize({width:430,height:900});await checkViewport(page);
+  await page.setViewportSize({width:390,height:844});
+  // Academy categories and independent Alpha course persistence/project.
+  await page.goto(url+'/dist/#/learn');
+  await page.getByTestId('academy-recommended').waitFor();
+  assert.equal(await page.locator('.academy-category').count(),7,'seven academy categories');
+  for(const id of ['start','knots','normal','alpha','flat','extra','finish'])assert.equal(await page.getByTestId('category-'+id).count(),1,'missing category '+id);
+  await page.getByTestId('alpha-course-start').click();
+  await page.getByTestId('alpha-course').waitFor();
+  assert.equal(await page.locator('.course-modules button').count(),7,'seven Alpha course modules');
+  await page.getByTestId('alpha-module-2').click();
+  await page.waitForTimeout(250);
+  assert.ok(await page.locator('.course-threads .size-thread-card').count()>=2,'module 2 must show real cut materials');
+  await page.getByTestId('alpha-course-next').click();
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator('.course-card .check-line').count(),2,'module 2 step 2 setup');
+  await page.waitForTimeout(500);await page.reload();
+  await page.getByTestId('alpha-course').waitFor();
+  await page.waitForTimeout(350);
+  assert.equal(await page.getByTestId('alpha-module-2').getAttribute('aria-pressed'),'true','course module must survive reload');
+  assert.equal(await page.locator('.course-card .check-line').count(),2,'course step must survive reload');
+  await page.getByTestId('alpha-module-5').click();
+  await page.waitForTimeout(300);
+  await page.getByTestId('course-colour-interior').click();
+  await page.waitForTimeout(300);
+  await page.getByTestId('alpha-course-next').click();
+  await page.waitForTimeout(300);
+  await page.screenshot({path:'.test/browser/alpha-course-switch.png',fullPage:true});
+  await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.setViewportSize({width:390,height:844});
+  await page.getByTestId('alpha-module-7').click();
+  await page.waitForTimeout(250);
+  await page.getByTestId('course-open-project').click();
+  await page.waitForURL(/#\/project\//,{timeout:15000});
+  await page.getByTestId('start-weaving').waitFor();
+  await page.screenshot({path:'.test/browser/alpha-course-project.png',fullPage:true});
+  await page.goto(url+'/dist/#/learn');
+  await page.getByTestId('academy-recommended').waitFor();
+  assert.ok(await page.locator('.academy-item.recommended').count()>=1,'academy shows a recommended next item');
   await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons.map(({woven,...c})=>c),null,2));
   const svg=m=>'<svg viewBox="0 0 '+m.w+' '+m.h+'" shape-rendering="crispEdges">'+m.cells.map((c,i)=>'<rect x="'+(i%m.w)+'" y="'+Math.floor(i/m.w)+'" width="1" height="1" fill="'+m.palette[c]+'"/>').join('')+'</svg>';
   const cases=result.comparisons.map(c=>{

@@ -4,6 +4,7 @@
 import * as db from './storage';
 import { defaultFrame, defaultParams, loadImage, type ConvertParams } from './imageproc';
 import type { Motif, Orientation } from './types';
+import type { PatternStrategy, ProtectedPoint } from './narrow-strategies';
 
 const KEY = 'create-draft';
 const VERSION = 1;
@@ -24,6 +25,8 @@ export interface DraftState {
   focusApplied: boolean;
   params: ConvertParams;
   editedMaster: Motif | null;
+  strategy?: PatternStrategy | 'recommended';
+  protectedPoints?: ProtectedPoint[];
 }
 
 interface StoredDraft extends DraftState {
@@ -70,6 +73,8 @@ export async function loadDraft(): Promise<LoadedDraft | null> {
     if (!src) return null;
     const stage = (d.stage === 1 || d.stage === 2 ? d.stage : 0) as DraftState['stage'];
     const motif = d.editedMaster && validMotif(d.editedMaster) ? d.editedMaster : null;
+    const strategy = d.strategy === 'closest' || d.strategy === 'simplified' || d.strategy === 'easy' ? d.strategy : 'recommended';
+    const protectedPoints = validProtected(d.protectedPoints) ? d.protectedPoints : [];
     // Merge with current defaults so a draft written by an older build keeps
     // working when new conversion fields are added.
     const params = { ...defaultParams(24, 16, 1), ...d.params, frame: { ...defaultFrame(), ...(d.params as any).frame } };
@@ -89,6 +94,8 @@ export async function loadDraft(): Promise<LoadedDraft | null> {
         focusApplied: !!d.focusApplied,
         params,
         editedMaster: motif,
+        strategy,
+        protectedPoints,
       },
       src,
       sourceOriginal: sourceOriginal ?? src,
@@ -152,6 +159,12 @@ export function saveDraft(input: SaveDraftInput, revision: number): Promise<bool
 export function clearDraft(): Promise<void> {
   latestRevision++;
   return enqueueWrite(async () => { await db.deleteKV(KEY); });
+}
+
+function validProtected(v: unknown): v is ProtectedPoint[] {
+  return Array.isArray(v) && v.every((p) => p && typeof p === 'object' &&
+    ((p as any).kind === 'hole' || (p as any).kind === 'mark') &&
+    Number.isFinite((p as any).nx) && Number.isFinite((p as any).ny) && typeof (p as any).color === 'string');
 }
 
 function validMotif(m: Motif): boolean {

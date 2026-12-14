@@ -61,14 +61,18 @@ function ProjectInner({ proj }: { proj: Project }) {
         const frame = ip.defaultFrame();
         const prof = profileSource(source);
         const target = dimsForStrings(source, { frame }, b.orientation, strings, d.aspect);
+        const saved = proj.sourceConversion;
+        const savedParams = saved && saved.params && typeof saved.params === 'object' ? saved.params as Record<string, unknown> : null;
         const params = {
           ...ip.defaultParams(target.w, target.h, d.aspect),
           frame,
           colors: Math.max(2, Math.min(5, proj.motif.palette.length)),
           bgColor: prof.bgColor ?? '#f3ead8',
           explicitBackground: prof.transparent,
+          ...(savedParams ?? {}),
+          w: target.w, h: target.h, cellAspect: d.aspect,
         };
-        const option = widthOption(source, params, b.orientation, strings, d.aspect, null);
+        const option = widthOption(source, params, b.orientation, strings, d.aspect, null, saved?.strategy ?? 'recommended', saved?.protectedPoints ?? []);
         return { strings, widthCm, motif: option.motif };
       } catch { /* fall through to resampling */ }
     }
@@ -76,7 +80,7 @@ function ProjectInner({ proj }: { proj: Project }) {
     const w = b.orientation === 'vertical' ? strings : Math.max(4, Math.round((A * strings) / d.aspect));
     const h = b.orientation === 'vertical' ? Math.max(4, Math.round((strings / A) * d.aspect)) : strings;
     return { strings, widthCm, motif: resampleEdited(proj.motif, w, h), resampled: true };
-  }, [source, proj.manualEdited, proj.motif, b.orientation, d.cal.knotW, d.aspect]);
+  }, [source, proj.manualEdited, proj.motif, proj.sourceConversion, b.orientation, d.cal.knotW, d.aspect]);
   const applyWidth = async (choice: { strings: number; widthCm: number; motif: Project['motif']; resampled?: boolean }) => {
     const progress = proj.progress.knot > 0 || (proj.progress.action ?? 0) > 0 || proj.progress.done;
     if (progress && !window.confirm(lang === 'fa' ? 'تغییر عرض، الگو را عوض می‌کند و پیشرفت بافت را از ابتدا شروع می‌کند. ادامه می‌دهید؟' : 'Changing width replaces the pattern and restarts weaving progress. Continue?')) return;

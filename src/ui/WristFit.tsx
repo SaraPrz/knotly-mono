@@ -10,7 +10,7 @@ const WristScene3D = React.lazy(() => import('./WristScene3D').then((m) => ({ de
 
 type View = 'front' | 'side' | 'under';
 const VIEWS: Record<View, { yaw: number; pitch: number }> = {
-  front: { yaw: 0, pitch: -0.14 },
+  front: { yaw: -Math.PI / 2, pitch: -0.14 },
   side: { yaw: Math.PI / 2, pitch: -0.1 },
   under: { yaw: Math.PI, pitch: -0.2 },
 };
@@ -249,7 +249,7 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
   return <div className="wrist-overlay" role="dialog" aria-modal="true" aria-label={fa ? 'پیش‌نمایش روی مچ' : 'Preview on a wrist'}>
     <div className="wrist-sheet">
       <header>
-        <div><h2>{fa ? 'روی مچ چه شکلی است؟' : 'How it sits on a wrist'}</h2><small>{fa ? 'مدل پارامتریک ساعد و مچ، نه عکس واقعی' : 'Parametric forearm/wrist model, not a photograph'}</small></div>
+        <div><h2>{fa ? 'روی مچ چه شکلی است؟' : 'How it sits on a wrist'}</h2><small>{fa ? 'مدل آناتومیک مرجع دست، هم‌مقیاس با دور مچ شما؛ نه اسکن یا عکس واقعی' : 'Reference anatomical hand model, scaled to your wrist; not a scan or photograph'}</small></div>
         <Btn small kind="ghost" onClick={onClose}>{fa ? 'بستن' : 'Close'}</Btn>
       </header>
       <div className="wrist-tabs" role="group" aria-label={fa ? 'نما' : 'View'}>
@@ -282,17 +282,19 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
       </> : <PhotoMode {...{ fa, n, photoUrl, loadPhoto, photoRef, photoPoints, setPhotoPoints, photoScaleCm, setPhotoScaleCm, photoRotation, setPhotoRotation, photoPointerDown, photoPointerMove, photoPointerUp, fit, widthCm: active.meas.widthCm, lengthCm: active.meas.lengthCm }} />}
       <div className="wrist-controls">
         <label className="wrist-range"><span>{fa ? 'دور مچ' : 'Wrist circumference'} <b>{n(wrist, 1)} cm</b></span><input type="range" min={12} max={24} step={0.5} value={wrist} data-testid="wrist-circumference" onChange={(e) => setWrist(Number(e.target.value))} /></label>
-        <div className="wrist-two"><label>{fa ? 'عرض مچ (اختیاری)' : 'Wrist width (optional)'}<input type="number" inputMode="decimal" min={3} max={12} step={0.1} value={wristWidth} placeholder="6.0" onChange={(e) => setWristWidth(e.target.value)} /></label><label>{fa ? 'ضخامت مچ (اختیاری)' : 'Wrist thickness (optional)'}<input type="number" inputMode="decimal" min={2} max={10} step={0.1} value={wristThickness} placeholder="4.5" onChange={(e) => setWristThickness(e.target.value)} /></label></div>
-        <label className="wrist-range"><span>{fa ? 'شکل مقطع: بیضی ← گردتر' : 'Section shape: ellipse ↔ fuller'}</span><input type="range" min={0} max={1} step={0.05} value={shape} onChange={(e) => setShape(Number(e.target.value))} /></label>
-        <div className="wrist-tone"><span>{fa ? 'رنگ پوست' : 'Skin tone'}</span>{SKIN_TONES.map((c, i) => <button key={c} type="button" style={{ background: c }} aria-label={`${fa ? 'رنگ پوست' : 'Skin tone'} ${i + 1}`} aria-pressed={tone === i} onClick={() => setTone(i)} />)}</div>
-        <div className="wrist-zoom"><IconBtn icon="zoomOut" label={fa ? 'کوچک‌تر' : 'Zoom out'} onClick={() => setZoom((z) => Math.max(0.55, z - 0.1))} /><span>{n(Math.round(zoom * 100))}%</span><IconBtn icon="zoomIn" label={fa ? 'بزرگ‌تر' : 'Zoom in'} onClick={() => setZoom((z) => Math.min(2.4, z + 0.1))} /></div>
+        <div className="wrist-tone"><span>{fa ? 'رنگ پوست (اختیاری)' : 'Skin tone (optional)'}</span>{SKIN_TONES.map((c, i) => <button key={c} type="button" style={{ background: c }} aria-label={`${fa ? 'رنگ پوست' : 'Skin tone'} ${i + 1}`} aria-pressed={tone === i} onClick={() => setTone(i)} />)}</div>
+        <details className="wrist-tech"><summary>{fa ? 'تنظیم دقیق و جزئیات فنی' : 'Fine-tune & technical details'}</summary>
+          <div className="wrist-two"><label>{fa ? 'عرض مچ (اختیاری)' : 'Wrist width (optional)'}<input type="number" inputMode="decimal" min={3} max={12} step={0.1} value={wristWidth} placeholder="6.0" onChange={(e) => setWristWidth(e.target.value)} /></label><label>{fa ? 'ضخامت مچ (اختیاری)' : 'Wrist thickness (optional)'}<input type="number" inputMode="decimal" min={2} max={10} step={0.1} value={wristThickness} placeholder="4.5" onChange={(e) => setWristThickness(e.target.value)} /></label></div>
+          <label className="wrist-range"><span>{fa ? 'شکل مقطع: بیضی ← گردتر' : 'Section shape: ellipse ↔ fuller'}</span><input type="range" min={0} max={1} step={0.05} value={shape} onChange={(e) => setShape(Number(e.target.value))} /></label>
+          <div className="wrist-zoom"><IconBtn icon="zoomOut" label={fa ? 'کوچک‌تر' : 'Zoom out'} onClick={() => setZoom((z) => Math.max(0.55, z - 0.1))} /><span>{n(Math.round(zoom * 100))}%</span><IconBtn icon="zoomIn" label={fa ? 'بزرگ‌تر' : 'Zoom in'} onClick={() => setZoom((z) => Math.min(2.4, z + 0.1))} /></div>
+          <div className="wrist-section-wrap"><h3>{fa ? 'برش مقطع مچ' : 'Measured cross-section'}</h3><canvas ref={sectionRef} width={420} height={280} data-testid="wrist-section" /><p>{fa ? 'دور مچ، ضخامت بند و فاصله بسته شدن با یک مقیاس. این برش، تناسب واقعی را نشان می‌دهد؛ شکل پوست و فشار بند شبیه‌سازی نشده است.' : 'Wrist, band thickness and closure gap on one scale. This is a measured section; skin deformation and band pressure are not simulated.'}</p></div>
+        </details>
       </div>
       <div className={`wrist-fit ${fit.status}`} data-testid="wrist-fit" data-gap={fit.gapCm.toFixed(2)} data-status={fit.status}>
         <div><b>{status}</b><span>{fa ? 'طول بافت' : 'Woven'}: {n(fit.wovenCm, 1)} cm · {fa ? 'دور قابل پوشیدن' : 'Wearable'}: {n(fit.wearableCircumferenceCm, 1)} cm</span></div>
         <div><span>{fa ? 'فاصله بسته شدن' : 'Closure gap'}: <b>{n(Math.abs(fit.gapCm), 1)} cm {fit.gapCm < 0 ? (fa ? 'همپوشانی' : 'overlap') : ''}</b></span><span>{fa ? 'پوشش' : 'Coverage'}: <b>{n(fit.coverage * 100, 0)}%</b></span></div>
         {fit.status !== 'ok' && <small>{fit.status === 'short' ? (fa ? 'بستن این فاصله با بندها ممکن نیست؛ طول بافت را بیشتر کن.' : 'The ties cannot bridge this gap; make the woven part longer.') : (fa ? 'بافت از دور مچ بلندتر است؛ انتهای اضافه روی هم می‌افتد.' : 'The woven part is longer than the wrist; the end overlaps.')}</small>}
       </div>
-      <div className="wrist-section-wrap"><h3>{fa ? 'برش مقطع مچ' : 'Measured cross-section'}</h3><canvas ref={sectionRef} width={420} height={280} data-testid="wrist-section" /><p>{fa ? 'دور مچ، ضخامت بند و فاصله بسته شدن با یک مقیاس. این برش، تناسب واقعی را نشان می‌دهد؛ شکل پوست و فشار بند شبیه‌سازی نشده است.' : 'Wrist, band thickness and closure gap on one scale. This is a measured section; skin deformation and band pressure are not simulated.'}</p></div>
       {onApplyWrist && Math.abs(wrist - bracelet.wristCm) > 0.01 && <Btn block kind="primary" onClick={() => onApplyWrist(wrist)}>{fa ? `استفاده از دور مچ ${n(wrist, 1)} سانتی‌متر` : `Use ${n(wrist, 1)} cm wrist`}</Btn>}
       <p className="wrist-note">{fa ? 'این پیش‌نمایش هندسی است. کشش نخ، ضخامت واقعی و شکل مچ شما می‌تواند نتیجه را تغییر دهد. برای دقت بیشتر، نمونه بباف و کالیبره کن.' : 'This is a geometric preview. Thread tension, real thickness and your wrist shape can change the result. Weave a sample and calibrate for accuracy.'}</p>
     </div>
