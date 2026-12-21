@@ -139,10 +139,63 @@ The mesh deformation is now localized in `src/core/hand-geometry.ts`:
 
 ## Remaining limitations
 
-- The anatomical hand remains a uniform mesh scaled by wrist circumference;
-  it does not reshape finger length or wrist cross-section individually.
+- At this refinement pass the anatomical hand still used a radial scale; it
+  was replaced by the smooth radial-offset profile documented below.
 - Thread lengths are estimates from default/sample calibration; joining
   guidance is instructional and not physically validated.
 - Legacy lesson body screens are still text + SVG; landing/path structure is
   new, lesson bodies themselves were not rewritten.
 - No security-audit or physical-weaving validation claim is made.
+
+## Follow-up: smooth anatomical wrist-offset profile, dark-mode tokens and simulator refinement
+
+The narrow-plateau radial scale above produced a visible localized bulge at
+22 cm. It is replaced in `src/core/hand-geometry.ts` by a smooth radial tissue
+**offset** solved against the reference mesh:
+
+- `axialWristWeight(y)`: full offset at the wrist, gradual forearm taper over
+  20 cm with 42% residual thickness, palm share up to 52% between +4.6 and
+  +7.2 cm, zero before the fingers. Vertices move only radially in X/Z; local
+  mesh bumps keep absolute size; axial Y is untouched.
+- `wristOffsetCm()` bisects one offset until the deformed wrist-ring hull
+  perimeter equals the requested circumference. Exact hulls at 14/16/18/20/22/24 cm
+  are 14.000/16.000/18.000/20.000/22.000/24.000 cm; offsets 0.360–1.982 cm;
+  ring width × depth 4.09×4.71 → 7.21×7.93 cm. Hand/finger lengths, pose, wrist
+  position and camera framing stay fixed; fingers/distal palm are byte-identical.
+- Bracelet profiles still sample the deformed mesh row-by-row with coverage
+  correction; no clipping for 2.4/3.6/4.8 cm bands across 14–24 cm wrists.
+- Semantic tokens (`--wrist-stage-*`, `--wrist-ok-*`, `--wrist-warn-*`,
+  `--wrist-error-*` + existing `--card/--bg2/--ink/--ink2/--line/--accent`)
+  theme the entire simulator for light/dark, including warning/success/error
+  fit cards, technical disclosures, inputs, sliders, tabs, compare cards and
+  fallback notes. Contrast audit over 12 combinations (light/dark × EN/FA ×
+  ok/short/long): fit text ≥10.34:1, secondary copy ≥5.55:1, all audited
+  controls ≥4.5:1.
+- Bidi isolation (`dir="ltr"`, `<bdi>`, LRI/PDI in canvas) keeps measurements
+  like `22.0 cm` and badges in correct order in Persian RTL; mobile tabs wrap
+  so all controls stay visible.
+- Simulator page refined with a sticky compact header, grouped controls card,
+  prominent stage, optional technical disclosure and consistent hierarchy,
+  without redirecting unrelated screens.
+- Also fixed an intermittent Create transition where the automatic width
+  recommendation could disable Review mid-click and drop the tap; Next remains
+  disabled until width comparison/recommendation settles.
+
+Before/after screenshots: `docs/ux/wrist-before-22-fa-dark.png`,
+`wrist-after-22-fa-dark.png`, `wrist-before-22-lump.png`,
+`wrist-after-22-lump.png`, `wrist-before-dark-warning.png`,
+`wrist-after-dark-warning-fa.png`, `wrist-after-dark-warning-en.png`,
+`wrist-after-22-light-en.png`, `wrist-after-section-fa.png`. Full 14–24 cm
+front/side/underside matrices for WebGL and Canvas2D:
+`wrist-offset-3d-matrix.png`, `wrist-offset-2d-matrix.png`.
+
+Validation: `npm run typecheck`; `npm test` — 29/29 passed (new smooth-profile,
+exact perimeters 14–24 cm, untouched fingers, axial bounds, band curvature and
+no-clipping tests); full Playwright suite exit 0 (183 compare cases, no
+failures) including 2D fallback with WebGL disabled, 3D wrist views, drafts,
+projects, academy, dark/RTL and offline; contrast audit 12/12; real mobile and
+desktop screenshots inspected in light/dark and EN/FA RTL.
+
+Remaining limitations: generic reference mesh, not a scan; no anatomical,
+clinical or physical-weaving validation; real skin compression, fabric bending
+and pressure are not simulated; no security-audit claim.

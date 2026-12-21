@@ -33,21 +33,31 @@ ring, but the reduced vertex ring's true convex-hull perimeter is about
 finger length, nails and pose are estimates from the reference model, not
 measurements of the user.
 
-## Localized wrist deformation
+## Anatomical wrist thickness profile
 
-Wrist circumference does **not** uniformly scale the hand. `handMeshData()` in
-`src/core/hand-geometry.ts` applies a radial-only deformation around the wrist
-axis:
+Wrist circumference does **not** uniformly scale the hand, and it no longer
+scales a narrow wrist slice. `handMeshData()` in `src/core/hand-geometry.ts`
+divides the request into a smooth radial tissue **offset** solved against the
+reference mesh:
 
-- Full radial scaling through ±1.1 cm of the wrist.
-- Smoothstep blend into the palm from +1.1 cm to +4.2 cm, and into the forearm
-  from -1.1 cm to -6.0 cm.
-- Axial Y coordinates are never modified: hand length, finger lengths, pose and
-  wrist position remain identical for every wrist circumference.
-- Vertices beyond the blend regions are identical to the reference mesh.
-- At 14/16/18/20 cm the deformed wrist hull perimeter measures exactly 14/16/18/20 cm;
-  wrist width × depth grows 4.04×4.74 → 5.77×6.78 cm while the hand height stays
-  12.81 cm and the fingertips stay at 17.03 cm.
+- `axialWristWeight(y)` applies the full offset at the wrist (y = 0), tapers
+  gradually toward the elbow over 20 cm of forearm (carrying 42% residual
+  thickness so the forearm-to-wrist taper stays continuous), shares a smooth
+  52% maximum offset with the palm between +4.6 and +7.2 cm, and fades to zero
+  before the fingers.
+- `wristOffsetCm(wristCm)` solves the single radial offset by bisection so the
+  deformed wrist-ring convex-hull perimeter equals the requested circumference
+  exactly. Offsets at 14/16/18/20/22/24 cm are 0.360 / 0.686 / 1.011 / 1.335 /
+  1.659 / 1.982 cm, giving wrist ring width × depth 4.09×4.71 / 4.71×5.36 /
+  5.33×6.00 / 5.94×6.64 / 6.58×7.29 / 7.21×7.93 cm.
+- Each vertex moves only in X/Z along its radial direction by
+  `offset × axialWristWeight(y)`; local mesh detail keeps its absolute size
+  instead of being multiplied. Axial Y coordinates are never modified: hand
+  length, finger lengths, pose and wrist position remain identical for every
+  wrist circumference. Fingers and finger bases beyond +7.2 cm are identical to
+  the reference mesh.
+- This replaced the earlier narrow-plateau radial scale, which produced a
+  visible localized bulge at 22 cm.
 
 The camera uses one fixed physical viewport and target for every wrist and
 bracelet. With identical zoom, the hand stays the same screen size and position
@@ -67,9 +77,10 @@ changes only when the user explicitly zooms.
 - Changing bracelet width never rebuilds or moves the hand or camera. Changing
   wrist circumference never alters physical bracelet width, knot width,
   base-string count or band axial width (auto-fit changes woven length only).
-  Tests cover localized deformation, exact wrist perimeters, unchanged
-  hand/finger vertices, unchanged camera framing, band curvature growth and
-  no-clipping coverage for 2.4/3.6/4.8 cm bands on 14/16/18/20 cm wrists.
+  Tests cover the smooth axial offset profile, exact wrist hull perimeters at
+  14/16/18/20/22/24 cm, untouched hand/finger vertices, unchanged axial bounds
+  and camera framing, band curvature growth and no-clipping coverage for
+  2.4/3.6/4.8 cm bands across those wrist sizes.
 - Both the WebGL renderer and the Canvas2D fallback use the same deformed mesh,
   band profiles and fixed camera. The 2D fallback recomputes normals from the
   deformed positions.
@@ -87,7 +98,7 @@ front/side/underside views, width previews, wrist circumference, zoom and skin
 tone remain functional. A short status note explains the 2D mode; it is not
 presented as a WebGL render.
 
-## UI
+## UI and theming
 
 Main controls: large hand preview, front/side/underside presets, drag rotation,
 pinch/wheel zoom, width comparison, wrist circumference, optional skin tone and
@@ -95,13 +106,23 @@ an explicit apply-width action. Wrist width/thickness, section shape, zoom
 controls and the measured cross-section are inside the optional "Fine-tune &
 technical details" disclosure. The approximate photo mode is unchanged.
 
+The simulator uses semantic theme tokens (`--wrist-stage-*`, `--wrist-ok-*`,
+`--wrist-warn-*`, `--wrist-error-*`, plus `--card`, `--bg2`, `--ink`, `--ink2`,
+`--line`, `--accent`, `--accent-ink`) for both light and dark themes instead of
+fixed light colors. Fit states (ok / short / long), technical disclosures,
+inputs, sliders, selected tabs and warning cards were audited in light and dark,
+English LTR and Persian RTL. Measurements in badges, readouts, fit cards and
+the cross-section canvas are direction-isolated so values and units stay in
+LTR order inside RTL layouts. Mobile tabs wrap so every control remains
+visible.
+
 ## Limits
 
 This is a geometric reference preview, not a scan, clinical/anatomical
 validation or a physical weaving validation. Skin deformation, soft-tissue
 compression, fabric bending, friction and real tension are not simulated. The
 mesh is a generic adult-proportioned right hand/forearm; it does not adapt
-finger length or wrist shape to an individual, except through uniform scaling
-by wrist circumference. WebGL2 gives the smooth PBR view; without it the
-Canvas2D fallback uses flat-shaded triangles and is visibly more faceted. The
-optional photo overlay cannot recover perspective or full wrist geometry.
+finger length or wrist shape to an individual, except through the radial
+thickness profile described above. WebGL2 gives the smooth PBR view; without it
+the Canvas2D fallback uses flat-shaded triangles and is visibly more faceted.
+The optional photo overlay cannot recover perspective or full wrist geometry.

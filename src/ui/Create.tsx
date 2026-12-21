@@ -98,6 +98,7 @@ export function Create() {
   const hydrated = useRef(false);
   const [widthCheck, setWidthCheck] = useState<WidthCheck | null>(null);
   const [widthCheckBusy, setWidthCheckBusy] = useState(false);
+  const [autoWidthPending, setAutoWidthPending] = useState(false);
   const stringsRef = useRef(strings);
   stringsRef.current = strings;
   // New uploads get one automatic recommended-width choice; restored drafts
@@ -225,7 +226,7 @@ export function Create() {
   }, [src,p,dims.w,dims.h,cellAspect,orientation,editedMaster,protectedPoints,strategy]);
 
   const prepareSource=(c:HTMLCanvasElement)=>{
-    const profile=profileSource(c);widthAutoRef.current=true;setEditedMaster(null);setProtectedPoints([]);setStrategy('recommended');setPrepChecks([]);setEditingPattern(false);setProfile(profile);setStage(0);setWidthText(null);setManualLength(null);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
+    const profile=profileSource(c);widthAutoRef.current=true;setAutoWidthPending(true);setEditedMaster(null);setProtectedPoints([]);setStrategy('recommended');setPrepChecks([]);setEditingPattern(false);setProfile(profile);setStage(0);setWidthText(null);setManualLength(null);setBaseThread(null);setFocusApplied(false);setPreviewMode('woven');setShowAdjust(false);setShowAll(false);setLayout('single');setLenAuto(true);
     setStrings(profile.twoTone?16:18);
     // Reversible crop for confidently detected simple artwork; never alter the source.
     const focused=focusSubject(c);if(focused){setSrc(focused);setFocusApplied(true);}
@@ -393,7 +394,11 @@ export function Create() {
         const source = { count: report.features.length, detected: report.detected, uncertain: report.uncertain };
         setWidthCheck(finishWidthCheck(opts, source, editedMaster ? 'edited' : 'photo', cal.knotW, PRACTICAL_MAX_CM));
       } catch {
-        if (token === widthCheckToken.current) setWidthCheck(null);
+        if (token === widthCheckToken.current) {
+          setWidthCheck(null);
+          widthAutoRef.current = false;
+          setAutoWidthPending(false);
+        }
       } finally {
         if (token === widthCheckToken.current) setWidthCheckBusy(false);
       }
@@ -404,6 +409,8 @@ export function Create() {
     if (!src || conversionError) {
       setWidthCheck(null);
       setWidthCheckBusy(false);
+      widthAutoRef.current = false;
+      setAutoWidthPending(false);
       return;
     }
     // Keep the completed width comparison available in Review so the wrist
@@ -419,9 +426,13 @@ export function Create() {
   useEffect(() => {
     if (!widthAutoRef.current || widthCheckBusy || !widthCheck) return;
     widthAutoRef.current = false;
+    setAutoWidthPending(false);
     const rec = widthCheck.recommendedStrings;
-    if (rec && !widthCheck.uncertain) {
+    if (rec && !widthCheck.uncertain && rec !== stringsRef.current) {
       setWidthText(null);
+      // Mark busy in the same update so the Next button never re-enables for
+      // a frame between choosing the recommended width and starting conversion.
+      setBusy(true);
       setStrings(rec);
       setWidthRequestCm(rec * cal.knotW);
       setPicked(strategyKeyFor(strategy));
@@ -482,6 +493,7 @@ export function Create() {
 
   const chooseWidthStrings = (s: number, candidateKey?: string) => {
     widthAutoRef.current = false;
+    setAutoWidthPending(false);
     setWidthText(null);
     setStrings(s);
     setWidthRequestCm(s * cal.knotW);
@@ -712,7 +724,7 @@ export function Create() {
           <details className="size-custom" data-testid="size-custom">
             <summary>{lang==='fa'?'عرض دلخواه، مقایسه کامل و اندازه‌های فنی':'Custom width, full comparison & technical fit'}</summary>
             <div className="width-sync">
-              <label>{lang==='fa'?'عرض (سانتی‌متر)':'Width (cm)'}<div className="width-number"><button type="button" aria-label={lang==='fa'?'عرض کمتر':'Decrease width'} disabled={strings<=4} onClick={()=>chooseWidthStrings(Math.max(4,strings-1))}>−</button><input id="bracelet-width-cm" data-testid="width-cm" type="number" inputMode="decimal" min={4*cal.knotW} max={40*cal.knotW} step="any" value={widthText??Number((strings*cal.knotW).toFixed(2))} onChange={e=>setWidthText(e.target.value)} onBlur={()=>{const v=Number(widthText);if(widthText!==null&&widthText.trim()&&Number.isFinite(v)&&v>0){widthAutoRef.current=false;setWidthRequestCm(v);setStrings(stringsForWidth(v,cal.knotW));}setWidthText(null);}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/><button type="button" aria-label={lang==='fa'?'عرض بیشتر':'Increase width'} disabled={strings>=40} onClick={()=>chooseWidthStrings(Math.min(40,strings+1))}>+</button></div></label>
+              <label>{lang==='fa'?'عرض (سانتی‌متر)':'Width (cm)'}<div className="width-number"><button type="button" aria-label={lang==='fa'?'عرض کمتر':'Decrease width'} disabled={strings<=4} onClick={()=>chooseWidthStrings(Math.max(4,strings-1))}>−</button><input id="bracelet-width-cm" data-testid="width-cm" type="number" inputMode="decimal" min={4*cal.knotW} max={40*cal.knotW} step="any" value={widthText??Number((strings*cal.knotW).toFixed(2))} onChange={e=>setWidthText(e.target.value)} onBlur={()=>{const v=Number(widthText);if(widthText!==null&&widthText.trim()&&Number.isFinite(v)&&v>0){widthAutoRef.current=false;setAutoWidthPending(false);setWidthRequestCm(v);setStrings(stringsForWidth(v,cal.knotW));}setWidthText(null);}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/><button type="button" aria-label={lang==='fa'?'عرض بیشتر':'Increase width'} disabled={strings>=40} onClick={()=>chooseWidthStrings(Math.min(40,strings+1))}>+</button></div></label>
               <label>{lang==='fa'?'تعداد نخ پایه':'Base strings'}<input data-testid="width-strings" type="number" inputMode="numeric" min={4} max={40} value={strings} onChange={e=>{const v=Math.max(4,Math.min(40,Math.round(Number(e.target.value)||4)));chooseWidthStrings(v);}}/></label>
             </div>
             <div className="journey-widths">{[{n:8,l:lang==='fa'?'باریک':'Slim'},{n:12,l:lang==='fa'?'متوسط':'Medium'},{n:16,l:lang==='fa'?'پهن':'Wide'},{n:24,l:lang==='fa'?'خیلی پهن':'Cuff width'}].map(v=><button type="button" key={v.n} aria-pressed={strings===v.n} data-testid={'width-'+v.n} onClick={()=>chooseWidthStrings(v.n)}><b>{n(v.n*cal.knotW,1)} {t('cm')}</b><span>{v.l}</span><small>{n(v.n)} {t('baseStrings')}</small><i style={{width:v.n/24*100+'%'}}/></button>)}</div>
@@ -985,7 +997,7 @@ export function Create() {
       <CalibrationSheet open={calOpen} onClose={()=>setCalOpen(false)} thread="standard" />
       <div className="sticky-actions journey-actions">
         <Btn kind="ghost" onClick={()=>stage===0?go(''):changeStage((stage-1) as 0|1|2|3|4)}>{t('back')}</Btn>
-        {stage<4?<Btn kind="primary" disabled={!result||busy} data-testid="journey-next" onClick={()=>changeStage((stage+1) as 1|2|3|4)}>{stage===0?(lang==='fa'?'انتخاب اندازه':'Choose size'):stage===1?(lang==='fa'?'بررسی دستبند':'Review bracelet'):stage===2?(lang==='fa'?'آماده‌سازی نخ‌ها':'Prepare materials'):(lang==='fa'?'شروع بافت':'Start weaving')}</Btn>:<><Btn kind="soft" data-testid="generate-save" disabled={!result||busy||creating} onClick={() => generate(false)}>{lang==='fa'?'فقط ذخیره':'Save only'}</Btn><Btn kind="primary" icon="sparkle" data-testid="generate" disabled={!result||busy||creating} onClick={() => generate(true)}>{lang==='fa'?'ذخیره و شروع بافت':'Save & start weaving'}</Btn></>}
+        {stage<4?<Btn kind="primary" disabled={!result||busy||(stage===1&&(widthCheckBusy||autoWidthPending))} data-testid="journey-next" onClick={()=>changeStage((stage+1) as 1|2|3|4)}>{stage===0?(lang==='fa'?'انتخاب اندازه':'Choose size'):stage===1?(lang==='fa'?'بررسی دستبند':'Review bracelet'):stage===2?(lang==='fa'?'آماده‌سازی نخ‌ها':'Prepare materials'):(lang==='fa'?'شروع بافت':'Start weaving')}</Btn>:<><Btn kind="soft" data-testid="generate-save" disabled={!result||busy||creating} onClick={() => generate(false)}>{lang==='fa'?'فقط ذخیره':'Save only'}</Btn><Btn kind="primary" icon="sparkle" data-testid="generate" disabled={!result||busy||creating} onClick={() => generate(true)}>{lang==='fa'?'ذخیره و شروع بافت':'Save & start weaving'}</Btn></>}
       </div>
     </div>
   );

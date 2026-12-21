@@ -12,11 +12,14 @@ MakeHuman Community `hm08` base mesh:
   then scaled using the extraction script's sparse-ring perimeter estimate (the
   asset records 16.0 cm). The true convex-hull perimeter of that reduced wrist
   ring is ~11.8 cm; `HAND_MESH_WRIST_CM` measures it at runtime.
-- Runtime deformation: wrist circumference scales only the radial wrist
-  cross-section around the wrist axis (full deformation through ±1.1 cm,
-  smoothstep blends into the palm to +4.2 cm and forearm to -6.0 cm). The
-  hand, fingers and forearm beyond those blends keep their original vertices:
-  hand/finger lengths, pose, wrist axial position and camera framing are fixed.
+- Runtime deformation: wrist circumference adds a smooth radial tissue offset
+  around the wrist axis (full offset at the wrist, tapering over 20 cm of
+  forearm with 42% residual thickness, shared up to 52% with the palm from
+  +4.6 to +7.2 cm, zero at the fingers). The offset is solved by bisection so
+  the deformed wrist hull perimeter equals the requested circumference. Axial
+  coordinates are untouched, so hand/finger lengths, pose, wrist position and
+  camera framing are fixed; fingers and finger bases keep their original
+  vertices.
 - No separate textures are bundled; the renderer uses a procedural skin
   material.
 

@@ -9,15 +9,22 @@ export const TAU = Math.PI * 2;
 export const HAND_PROFILE_ROWS = 16;
 export const HAND_BAND_SEGS = 140;
 
-/** Radial-only anatomical wrist deformation.
- * - Full deformation through the wrist band region (±1.1 cm).
- * - Smooth blend into the forearm (out to -6 cm) and palm (out to +4.2 cm).
- * - Hand, fingers, palm beyond the blend and the whole forearm beyond the blend
- *   keep their original vertices: hand length, finger lengths, pose and wrist
- *   axial position never change with wrist circumference. */
-export const WRIST_PLATEAU_CM = 1.1;
-export const HAND_PALM_BLEND_CM = 4.2;
-export const HAND_FOREARM_BLEND_CM = 6.0;
+/** Anatomical thickness-profile model.
+ *
+ * Instead of scaling the whole mesh (uniform zoom) or scaling a narrow wrist
+ * slice (which amplifies sparse-mesh bumps into lumps), wrist circumference adds
+ * a smooth radial tissue offset:
+ *   - full near the wrist;
+ *   - tapering gently down the forearm (residual thickness carried toward the
+ *     elbow so the forearm-to-wrist taper stays continuous);
+ *   - shared partially with the palm, then fading to zero before the fingers.
+ * Vertices move only in the X/Z cross-section along their radial direction;
+ * axial Y (hand/finger length, pose, wrist position) is never changed. Local
+ * mesh bumps keep their original absolute size instead of being multiplied. */
+export const HAND_PALM_JOIN_CM = 4.6;
+export const HAND_PALM_END_CM = 7.2;
+export const HAND_FOREARM_TAPER_CM = 20;
+export const HAND_FOREARM_RESIDUAL = 0.42;
 
 const RAW = handData.positions;
 
@@ -36,49 +43,20 @@ export function smoothstep01(t: number): number {
   return x * x * (3 - 2 * x);
 }
 
-/** 1 inside the wrist, smoothly falling to 0 in palm/forearm. */
-export function wristDeformationWeight(y: number): number {
-  if (Math.abs(y) <= WRIST_PLATEAU_CM) return 1;
-  if (y > 0) {
-    if (y >= HAND_PALM_BLEND_CM) return 0;
-    return 1 - smoothstep01((y - WRIST_PLATEAU_CM) / (HAND_PALM_BLEND_CM - WRIST_PLATEAU_CM));
+/** Fraction of the wrist tissue offset applied at axial position y (cm). */
+export function axialWristWeight(y: number): number {
+  if (y >= 0) {
+    if (y >= HAND_PALM_END_CM) return 0; // fingers and finger bases stay untouched
+    if (y <= HAND_PALM_JOIN_CM) return 1 - 0.48 * smoothstep01(y / HAND_PALM_JOIN_CM);
+    return 0.52 * (1 - smoothstep01((y - HAND_PALM_JOIN_CM) / (HAND_PALM_END_CM - HAND_PALM_JOIN_CM)));
   }
-  if (y <= -HAND_FOREARM_BLEND_CM) return 0;
-  return 1 - smoothstep01((-y - WRIST_PLATEAU_CM) / (HAND_FOREARM_BLEND_CM - WRIST_PLATEAU_CM));
+  const t = Math.min(1, -y / HAND_FOREARM_TAPER_CM);
+  return HAND_FOREARM_RESIDUAL + (1 - HAND_FOREARM_RESIDUAL) * (1 - smoothstep01(t));
 }
 
-export interface HandGeometryData {
-  positions: number[];
-  indices: number[];
-  scale: number; // radial wrist circumference factor (not a whole-hand scale)
-}
-
-/** Anatomically deformed reference mesh: radial cross-section scaling around
- * the wrist axis, blended smoothly into untouched palm/fingers and forearm. */
-export function handMeshData(wristCm: number): HandGeometryData {
-  const scale = handScaleFor(wristCm);
-  const k = scale - 1;
-  const { cx, cz } = WRIST_AXIS;
-  const positions = new Array<number>(RAW.length);
-  for (let i = 0; i < RAW.length; i += 3) {
-    const x = RAW[i], y = RAW[i + 1], z = RAW[i + 2];
-    const w = wristDeformationWeight(y) * k;
-    const f = 1 + w;
-    positions[i] = cx + (x - cx) * f;
-    positions[i + 1] = y; // axial coordinate untouched: hand/finger lengths and wrist position preserved
-    positions[i + 2] = cz + (z - cz) * f;
-  }
-  return { positions, indices: handData.indices.slice(), scale };
-}
-
-/** Convex-hull perimeter of the wrist ring for measurement/verification. */
-export function measureWristHullCm(positions: number[], halfSliceCm = 1.0): number {
-  const pts: [number, number][] = [];
-  for (let i = 0; i < positions.length; i += 3) {
-    if (Math.abs(positions[i + 1]) <= halfSliceCm) pts.push([positions[i], positions[i + 2]]);
-  }
-  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const uniq = pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+function hullPerimeter(points: [number, number][]): number {
+  points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const uniq = points.filter((p, i) => i === 0 || p[0] !== points[i - 1][0] || p[1] !== points[i - 1][1]);
   if (uniq.length < 3) return 0;
   const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
     (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
@@ -100,6 +78,81 @@ export function measureWristHullCm(positions: number[], halfSliceCm = 1.0): numb
     perimeter += Math.hypot(a[0] - b[0], a[1] - b[1]);
   }
   return perimeter;
+}
+
+/** Convex-hull perimeter of the wrist ring for measurement/verification. */
+export function measureWristHullCm(positions: number[], halfSliceCm = 1.0): number {
+  const pts: [number, number][] = [];
+  for (let i = 0; i < positions.length; i += 3) {
+    if (Math.abs(positions[i + 1]) <= halfSliceCm) pts.push([positions[i], positions[i + 2]]);
+  }
+  return hullPerimeter(pts);
+}
+
+// Precompute raw radial ring used by the offset solver.
+const RING: { x: number; z: number; ux: number; uz: number; s: number }[] = [];
+for (let i = 0; i < RAW.length; i += 3) {
+  const x = RAW[i], y = RAW[i + 1], z = RAW[i + 2];
+  if (Math.abs(y) > 1.0) continue;
+  const dx = x - WRIST_AXIS.cx, dz = z - WRIST_AXIS.cz;
+  const r = Math.hypot(dx, dz) || 1;
+  RING.push({ x, z, ux: dx / r, uz: dz / r, s: axialWristWeight(y) });
+}
+
+function ringPerimeterAtOffset(offsetCm: number): number {
+  return hullPerimeter(RING.map((p) => [p.x + p.ux * p.s * offsetCm, p.z + p.uz * p.s * offsetCm] as [number, number]));
+}
+
+const offsetCache = new Map<string, number>();
+
+/** Radial tissue offset (cm) solved so the deformed wrist-ring hull perimeter
+ * matches the requested circumference exactly. */
+export function wristOffsetCm(wristCm: number): number {
+  const target = Math.max(6, Math.min(32, wristCm));
+  const key = target.toFixed(4);
+  const cached = offsetCache.get(key);
+  if (cached !== undefined) return cached;
+  let lo = -0.8, hi = 0.5;
+  while (ringPerimeterAtOffset(hi) < target && hi < 6) hi = hi * 1.8 + 0.5;
+  while (ringPerimeterAtOffset(lo) > target && lo > -4) lo = lo * 1.8 - 0.5;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (ringPerimeterAtOffset(mid) < target) lo = mid; else hi = mid;
+  }
+  const solved = (lo + hi) / 2;
+  offsetCache.set(key, solved);
+  return solved;
+}
+
+export interface HandGeometryData {
+  positions: number[];
+  indices: number[];
+  scale: number; // circumference ratio metadata (not a whole-hand transform)
+  offsetCm: number; // radial wrist tissue offset after solving
+}
+
+/** Anatomically profiled reference mesh: radial wrist/forearm/palm offset with
+ * axial coordinates untouched. */
+export function handMeshData(wristCm: number): HandGeometryData {
+  const offset = wristOffsetCm(wristCm);
+  const { cx, cz } = WRIST_AXIS;
+  const positions = new Array<number>(RAW.length);
+  for (let i = 0; i < RAW.length; i += 3) {
+    const x = RAW[i], y = RAW[i + 1], z = RAW[i + 2];
+    const w = axialWristWeight(y);
+    if (w === 0 || offset === 0) {
+      positions[i] = x; positions[i + 1] = y; positions[i + 2] = z;
+      continue;
+    }
+    const dx = x - cx, dz = z - cz;
+    const r = Math.hypot(dx, dz);
+    if (r < 1e-6) { positions[i] = x; positions[i + 1] = y; positions[i + 2] = z; continue; }
+    const add = offset * w;
+    positions[i] = x + (dx / r) * add;
+    positions[i + 1] = y; // axial coordinate untouched: hand/finger lengths, pose, wrist position preserved
+    positions[i + 2] = z + (dz / r) * add;
+  }
+  return { positions, indices: handData.indices.slice(), scale: handScaleFor(wristCm), offsetCm: offset };
 }
 
 export interface ProfileRow {

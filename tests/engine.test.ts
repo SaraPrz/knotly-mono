@@ -16,7 +16,7 @@ import type { WeaveGrid, Motif } from '../src/core/types';
 import { applyProtection, assessProtection, simplifyMotif, withStrategies, type ProtectedPoint } from '../src/core/narrow-strategies';
 import handMesh from '../src/assets/hand-mesh.json';
 import { handView, HAND_MESH_WRIST_CM, HAND_REFERENCE_WRIST_CM } from '../src/core/hand-view';
-import { handBandProfiles, handMeshData, measureWristHullCm, wristDeformationWeight, HAND_PALM_BLEND_CM, HAND_FOREARM_BLEND_CM, WRIST_PLATEAU_CM, WRIST_AXIS } from '../src/core/hand-geometry';
+import { handBandProfiles, handMeshData, measureWristHullCm, axialWristWeight, wristOffsetCm, HAND_PALM_END_CM, WRIST_AXIS } from '../src/core/hand-geometry';
 import handRaw from '../src/assets/hand-mesh.json';
 
 function rnd(seed: number) {
@@ -519,64 +519,73 @@ test('long working threads report estimated need and practical starting pieces',
 });
 
 
-test('wrist circumference deforms only the wrist cross-section: hand/fingers, lengths and pose stay fixed', () => {
+test('wrist circumference uses a smooth anatomical offset profile with fixed hand/finger geometry', () => {
   const raw = handRaw.positions;
-  const base = handMeshData(16).positions;
   const measuredBase = measureWristHullCm(raw, 1.0);
   assert.ok(Math.abs(measuredBase - HAND_MESH_WRIST_CM) < 1e-9, 'base hull measurement matches reference');
-  // Blend weights: full at wrist plateau, zero beyond palm/forearm blends, smooth between.
-  assert.equal(wristDeformationWeight(0), 1);
-  assert.equal(wristDeformationWeight(WRIST_PLATEAU_CM), 1);
-  assert.equal(wristDeformationWeight(-WRIST_PLATEAU_CM), 1);
-  assert.equal(wristDeformationWeight(HAND_PALM_BLEND_CM), 0);
-  assert.equal(wristDeformationWeight(-HAND_FOREARM_BLEND_CM), 0);
-  let prevPalm = 1, prevFore = 1;
-  for (let y = WRIST_PLATEAU_CM; y <= HAND_PALM_BLEND_CM + 0.1; y += 0.1) {
-    const w = wristDeformationWeight(y);
-    assert.ok(w <= prevPalm + 1e-9 && w >= -1e-9, 'palm blend monotonic');
+  // Offset profile: full at wrist, partial in palm then zero before fingers; smooth residual taper down forearm.
+  assert.equal(axialWristWeight(0), 1);
+  assert.equal(axialWristWeight(HAND_PALM_END_CM), 0);
+  assert.equal(axialWristWeight(10), 0);
+  assert.ok(axialWristWeight(-6) > axialWristWeight(-10) && axialWristWeight(-10) > axialWristWeight(-20), 'forearm taper decreases gradually');
+  assert.ok(axialWristWeight(-20) >= 0.4, 'forearm keeps a smooth residual thickness');
+  let prevPalm = 1, prevFore = 1, prevY = 0;
+  for (let y = 0; y <= HAND_PALM_END_CM + 0.1; y += 0.05) {
+    const w = axialWristWeight(y);
+    assert.ok(w <= prevPalm + 1e-9 && w >= -1e-9, 'palm profile monotonic');
+    assert.ok(Math.abs(w - prevPalm) < 0.03, 'palm profile continuous');
     prevPalm = w;
   }
-  for (let y = -WRIST_PLATEAU_CM; y >= -HAND_FOREARM_BLEND_CM - 0.1; y -= 0.1) {
-    const w = wristDeformationWeight(y);
-    assert.ok(w <= prevFore + 1e-9 && w >= -1e-9, 'forearm blend monotonic');
+  for (let y = 0; y >= -24; y -= 0.05) {
+    const w = axialWristWeight(y);
+    assert.ok(w <= prevFore + 1e-9 && w >= 0.4 - 1e-9, 'forearm profile monotonic');
+    assert.ok(Math.abs(w - prevFore) < 0.02, 'forearm profile continuous');
     prevFore = w;
   }
   const axialBounds = new Set<string>();
-  const sliceWidths: number[] = [];
-  for (const wristCm of [14, 16, 18, 20]) {
+  const wristWidths: number[] = [];
+  const palmWidths: number[] = [];
+  for (const wristCm of [14, 16, 18, 20, 22, 24]) {
     const m = handMeshData(wristCm);
+    const offset = wristOffsetCm(wristCm);
+    assert.ok(offset > 0, 'tested wrists are larger than the base reference perimeter');
     assert.ok(Math.abs(measureWristHullCm(m.positions, 1.0) - wristCm) < 0.02, `deformed wrist hull ${wristCm} cm`);
-    let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity;
+    let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity, palmMinX = Infinity, palmMaxX = -Infinity;
     for (let i = 0; i < m.positions.length; i += 3) {
       const x = m.positions[i], y = m.positions[i + 1], z = m.positions[i + 2];
       assert.equal(y, raw[i + 1], 'axial coordinate (hand/finger length, wrist position) must never change');
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-      // Beyond the blends the mesh must be byte-for-byte identical to the reference hand/forearm.
-      if (y >= HAND_PALM_BLEND_CM || y <= -HAND_FOREARM_BLEND_CM) {
-        assert.ok(Math.abs(x - raw[i]) < 1e-9 && Math.abs(z - raw[i + 2]) < 1e-9, 'untouched palm/fingers/forearm');
+      // Fingers and distal palm are byte-for-byte identical to the reference mesh.
+      if (y >= HAND_PALM_END_CM) {
+        assert.ok(Math.abs(x - raw[i]) < 1e-9 && Math.abs(z - raw[i + 2]) < 1e-9, 'fingers/distal palm untouched');
+      } else if (y > 0) {
+        // Palm is widened partially (not as much as wrist) to keep a natural taper.
+        const r0 = Math.hypot(raw[i] - WRIST_AXIS.cx, raw[i + 2] - WRIST_AXIS.cz);
+        const r1 = Math.hypot(x - WRIST_AXIS.cx, z - WRIST_AXIS.cz);
+        const expectedAdd = offset * axialWristWeight(y);
+        assert.ok(Math.abs((r1 - r0) - expectedAdd) < 1e-6 && expectedAdd > 0 && expectedAdd < offset, 'palm gets a smooth partial offset');
       }
       if (Math.abs(y) <= 1.0) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); }
+      if (Math.abs(y - 4.5) <= 0.8) { palmMinX = Math.min(palmMinX, x); palmMaxX = Math.max(palmMaxX, x); }
     }
     axialBounds.add(`${minY}/${maxY}`);
-    sliceWidths.push(maxX - minX);
+    wristWidths.push(maxX - minX);
+    palmWidths.push(palmMaxX - palmMinX);
   }
-  assert.equal(axialBounds.size, 1, 'hand length and axial bounds identical for every wrist');
-  for (let i = 1; i < sliceWidths.length; i++) assert.ok(sliceWidths[i] > sliceWidths[i - 1], 'wrist thickness grows with circumference');
-  // Smooth radial blend: no vertex outside the wrist is displaced by the full wrist factor.
-  for (const wristCm of [14, 20]) {
+  assert.equal(axialBounds.size, 1, 'hand length/pose axial bounds identical for every wrist');
+  for (let i = 1; i < wristWidths.length; i++) assert.ok(wristWidths[i] > wristWidths[i - 1], 'wrist thickness grows with circumference');
+  for (let i = 1; i < palmWidths.length; i++) assert.ok(palmWidths[i] > palmWidths[i - 1], 'palm widens smoothly with wrist');
+  // No full-hand scaling: fingers stay untouched for every tested wrist.
+  for (const wristCm of [14, 16, 18, 20, 22, 24]) {
     const m = handMeshData(wristCm);
-    const k = handView(wristCm, 1).scale - 1;
     for (let i = 0; i < raw.length; i += 3) {
-      const y = raw[i + 1];
-      const w = wristDeformationWeight(y);
-      const ex = WRIST_AXIS.cx + (raw[i] - WRIST_AXIS.cx) * (1 + k * w);
-      const ez = WRIST_AXIS.cz + (raw[i + 2] - WRIST_AXIS.cz) * (1 + k * w);
-      assert.ok(Math.abs(m.positions[i] - ex) < 1e-9 && Math.abs(m.positions[i + 2] - ez) < 1e-9 && Math.abs(m.positions[i + 1] - y) < 1e-12);
+      if (raw[i + 1] < HAND_PALM_END_CM) continue;
+      assert.ok(Math.abs(m.positions[i] - raw[i]) < 1e-9 && Math.abs(m.positions[i + 2] - raw[i + 2]) < 1e-9);
     }
   }
   // Bracelet band curvature follows the deformed wrist; axial width stays physical.
   for (const widthCm of [2.4, 3.6, 4.8]) {
-    const axes = [14, 16, 18, 20].map((wristCm) => {
+    const axes = [14, 16, 18, 20, 22, 24].map((wristCm) => {
       const fit = fitBracelet({ wristCm, widthCm, wovenCm: 14.5, closure: 'braids' });
       const rows = handBandProfiles(fit, wristCm);
       const mid = rows[Math.round(rows.length / 2)];
@@ -589,7 +598,7 @@ test('wrist circumference deforms only the wrist cross-section: hand/fingers, le
 
 
 test('deformed wrist stays inside the bracelet band for every tested width (no clipping)', () => {
-  for (const wristCm of [14, 16, 18, 20]) {
+  for (const wristCm of [14, 16, 18, 20, 22, 24]) {
     const mesh = handMeshData(wristCm).positions;
     for (const widthCm of [2.4, 3.6, 4.8]) {
       const fit = fitBracelet({ wristCm, widthCm, wovenCm: 14.5, closure: 'braids' });
