@@ -169,7 +169,7 @@ The narrow-plateau radial scale above produced a visible localized bulge at
   theme the entire simulator for light/dark, including warning/success/error
   fit cards, technical disclosures, inputs, sliders, tabs, compare cards and
   fallback notes. Contrast audit over 12 combinations (light/dark × EN/FA ×
-  ok/short/long): fit text ≥10.34:1, secondary copy ≥5.55:1, all audited
+  ok/short/long): fit text ≥9.12:1, secondary copy ≥5.55:1, all audited
   controls ≥4.5:1.
 - Bidi isolation (`dir="ltr"`, `<bdi>`, LRI/PDI in canvas) keeps measurements
   like `22.0 cm` and badges in correct order in Persian RTL; mobile tabs wrap
