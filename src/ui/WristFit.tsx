@@ -4,9 +4,19 @@ import { Btn, IconBtn, CanvasView } from './components';
 import { buildBracelet } from '../core/bracelet-spec';
 import { fitBracelet, superellipsePoint, type BraceletFit } from '../core/wrist-geometry';
 import { renderBracelet } from '../core/render';
+import { WristFallback } from './WristFallback';
 import type { BraceletSettings, Calibration, Motif, ThreadSize } from '../core/types';
 
 const WristScene3D = React.lazy(() => import('./WristScene3D').then((m) => ({ default: m.WristScene3D })));
+
+/** If the WebGL scene or its lazy chunk throws, render the Canvas2D fallback
+ * instead of crashing the simulator overlay. */
+class SceneBoundary extends React.Component<{ fallback: React.ReactNode; onError: () => void; children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onError(); }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
 
 type View = 'front' | 'side' | 'under';
 const VIEWS: Record<View, { yaw: number; pitch: number }> = {
@@ -66,6 +76,13 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
   const [photoOffset, setPhotoOffset] = useState({ x: 0, y: 0 });
   const [photoPoints, setPhotoPoints] = useState<[number, number, number, number]>([0.2, 0.7, 0.8, 0.7]);
   const [webglFailed, setWebglFailed] = useState(false);
+  const [sceneStatus, setSceneStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  useEffect(() => {
+    if (sceneStatus !== 'loading') return;
+    const timer = setTimeout(() => setSceneStatus('failed'), 5000);
+    return () => clearTimeout(timer);
+  }, [sceneStatus]);
+  const use2d = webglFailed || sceneStatus === 'failed';
   const sectionRef = useRef<HTMLCanvasElement>(null);
   const photoRef = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; yaw: number; pitch: number } | null>(null);
@@ -258,10 +275,11 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
         <button aria-pressed={photo} onClick={() => setPhoto((v) => !v)}>{fa ? 'عکس مچ' : 'Photo'}</button>
       </div>
       {!photo ? <>
-        <div className="wrist-stage" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer} onWheel={onWheel} style={{ touchAction: 'none', cursor: 'grab' }}>
-          {webglFailed ? <p className="wrist-note">{fa ? 'پیش‌نمایش سه‌بعدی در این مرورگر در دسترس نیست؛ از برش مقطع پایین استفاده کن.' : 'The 3D preview is unavailable in this browser; use the measured cross-section below.'}</p> : <Suspense fallback={<div className="wrist-three-loading"><div className="spinner" role="status" /></div>}><WristScene3D fit={fit} texture={texture} yaw={yaw} pitch={pitch} zoom={zoom} skin={SKIN_TONES[tone]} baseColor={activeBase} onFail={() => setWebglFailed(true)} /></Suspense>}
+        <div className="wrist-stage" data-render-mode={use2d ? '2d' : '3d'} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer} onWheel={onWheel} style={{ touchAction: 'none', cursor: 'grab' }}>
+          {use2d ? <WristFallback fit={fit} texture={texture} yaw={yaw} pitch={pitch} zoom={zoom} skin={SKIN_TONES[tone]} baseColor={activeBase} /> : <SceneBoundary onError={() => setSceneStatus('failed')} fallback={<WristFallback fit={fit} texture={texture} yaw={yaw} pitch={pitch} zoom={zoom} skin={SKIN_TONES[tone]} baseColor={activeBase} />}><Suspense fallback={<div className="wrist-three-loading"><div className="spinner" role="status" /></div>}><WristScene3D fit={fit} texture={texture} yaw={yaw} pitch={pitch} zoom={zoom} skin={SKIN_TONES[tone]} baseColor={activeBase} onFail={() => setSceneStatus('failed')} onReady={() => setSceneStatus('ready')} /></Suspense></SceneBoundary>}
           <div className="wrist-view-badge" data-testid="wrist-view-badge">{n(active.meas.widthCm, 1)} × {n(active.meas.lengthCm, 1)} cm{preview ? (fa ? ' · پیش‌نمایش' : ' · preview') : ''}</div>
         </div>
+        {use2d && <p className="wrist-fallback-note" role="status" data-testid="wrist-fallback-note">{fa ? 'نمایش سه‌بعدی در این دستگاه ممکن نیست؛ پیش‌نمایش دوبعدی هندسی با همان مدل دست و بند فعال است. چرخش، نماها و دور مچ کار می‌کنند.' : '3D is unavailable on this device, so a 2D geometric preview of the same hand and band is shown. Drag, views and wrist size still work.'}</p>}
         {compare && <div className="wrist-compare" aria-label={fa ? 'انتخاب عرض' : 'Choose width'} role="radiogroup">
           {cards.map((c) => <button key={c.strings} type="button" role="radio" aria-checked={selectedStrings === c.strings} data-testid={'wrist-width-'+c.strings} data-signature={motifSignature(c.motif)} data-width={c.widthCm.toFixed(2)} className={selectedStrings === c.strings ? 'on' : ''} disabled={widthBusy !== null} onClick={() => chooseWidth(c.strings)}>
             {c.thumb ? <img src={c.thumb} alt="" /> : <i style={{ ['--band' as any]: Math.max(3, c.widthCm * 9) }} />}

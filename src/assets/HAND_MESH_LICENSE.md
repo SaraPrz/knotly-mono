@@ -9,8 +9,11 @@ MakeHuman Community `hm08` base mesh:
   header of `base.obj` and the repository root).
 - Extraction: body faces only, right forearm and hand, transformed so the wrist
   centre is at the origin and the limb runs along +Y (hand up, forearm down),
-  then uniformly scaled so the measured wrist perimeter is 16.0 cm. The JS
-  renderer scales the result to the user's wrist circumference.
+  then uniformly scaled using the extraction script's sparse-ring perimeter
+  estimate (the asset records 16.0 cm). The true convex-hull perimeter of that
+  reduced wrist ring is ~11.8 cm, so the renderer measures the hull at runtime
+  (`HAND_MESH_WRIST_CM` in `src/core/hand-view.ts`) and uniformly rescales the
+  mesh to the user's requested wrist circumference.
 - No separate textures are bundled; the renderer uses a procedural skin
   material.
 

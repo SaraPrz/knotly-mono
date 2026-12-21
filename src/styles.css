@@ -549,3 +549,9 @@ html[data-theme=dark] .academy-title em.diff.beginner{background:#183a29;color:#
 .course-switch-compare{border:1px solid var(--line);border-radius:10px;background:var(--bg2);padding:4px;overflow:hidden}.course-switch-compare svg{display:block;width:100%;height:auto}
 .course-foot{display:grid;gap:6px;justify-items:start;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 @media(max-width:430px){.academy-item{align-items:flex-start;padding:9px;gap:8px}.academy-art{width:28px;height:28px;font-size:.72rem}.academy-title b{font-size:.84rem}.course-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.course-designs{grid-template-columns:1fr}.course-plan{display:grid;grid-template-columns:1fr}.course-pattern{width:128px}.course-colour-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* 2D anatomical fallback for the wrist simulator */
+.wrist-fallback{width:100%;max-height:62dvh;overflow:hidden}
+.wrist-fallback canvas{display:block;width:100%;height:auto;max-height:62dvh;object-fit:contain}
+.wrist-fallback-note{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg2);color:var(--ink2);font-size:.78rem;line-height:1.5}
+@media(max-width:620px){.wrist-fallback canvas{max-height:46dvh}}
+body:not(:has(.wrist-fallback)) .wrist-three-loading{min-height:280px}

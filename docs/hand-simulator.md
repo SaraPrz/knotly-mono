@@ -27,25 +27,41 @@ Approaches considered before choosing this one:
    Three.js. Chosen.
 
 The mesh was transformed so the wrist centre is at the origin, the hand points
-along +Y and the forearm along -Y, and it was uniformly normalised to a 16.0 cm
-wrist perimeter. In the renderer it is uniformly scaled by
-`user wrist circumference / 16.0 cm`. Hand proportions, finger length, nails
-and pose are therefore estimated from the reference model, not measured from
-the user.
+along +Y and the forearm along -Y. It was nominally normalised to a 16 cm wrist
+ring, but the reduced vertex ring's true convex-hull perimeter is about
+11.8 cm; `src/core/hand-view.ts` measures that hull and uniformly rescales the
+mesh to the user's requested wrist circumference. Hand proportions, finger
+length, nails and pose are estimates from the reference model, not measurements
+of the user.
 
 ## Bracelet geometry and invariance
 
-- The bracelet band samples the scaled mesh's radial profile row by row across
-  its width, then adds ease and fabric thickness. Wide cuffs follow the
-  forearm/palm contour instead of intersecting or floating.
+- The bracelet band samples a smooth per-row cross-section from the scaled mesh
+  over the band's axial width (`src/core/hand-geometry.ts`). It uses bounding
+  extents of the wrist ring (not radial-bin sampling, which produced spikes),
+  smooths the centre/axes along the forearm, expands the ellipse until every
+  nearby mesh vertex is covered, and then adds ease and fabric thickness. This
+  prevents both skin clipping and protruding flaps on wide cuffs.
 - Closure ties start from the band ends and follow the wrist surface.
 - The hand mesh, camera, lighting and background depend only on wrist
   circumference, zoom and view angles. Changing bracelet width or length
   rebuilds only the band group. Pure framing lives in `src/core/hand-view.ts`
   and is covered by Node tests (`3D hand framing depends on wrist and zoom
-  only`).
+  only`). Browser regression checks also hash the hand region of the WebGL
+  canvas before and after width changes.
 - The band is built from the same woven texture, physical width/length and
   closure gap as the 2D measured cross-section and actual-size preview.
+
+## WebGL failure and functional 2D fallback
+
+If WebGL2 context creation fails, the Three.js lazy chunk throws, WebGL context
+is lost, or the scene does not become ready within 5 seconds, `WristFit` shows
+`WristFallback` (`src/ui/WristFallback.tsx`, `src/core/hand-canvas.ts`). It is a
+Canvas2D painter's-algorithm renderer for the same anatomical mesh, band
+cross-section and woven texture, with the same camera framing. Drag rotation,
+front/side/underside views, width previews, wrist circumference, zoom and skin
+tone remain functional. A short status note explains the 2D mode; it is not
+presented as a WebGL render.
 
 ## UI
 
@@ -62,5 +78,6 @@ validation or a physical weaving validation. Skin deformation, soft-tissue
 compression, fabric bending, friction and real tension are not simulated. The
 mesh is a generic adult-proportioned right hand/forearm; it does not adapt
 finger length or wrist shape to an individual, except through uniform scaling
-by wrist circumference. WebGL is required for the 3D view; without it the app
-shows an honest message and keeps the measured cross-section available.
+by wrist circumference. WebGL2 gives the smooth PBR view; without it the
+Canvas2D fallback uses flat-shaded triangles and is visibly more faceted. The
+optional photo overlay cannot recover perspective or full wrist geometry.

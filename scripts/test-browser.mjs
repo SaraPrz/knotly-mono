@@ -143,6 +143,15 @@ try {
   await page.getByTestId('wrist-section').waitFor();
   await page.getByTestId('wrist-section').screenshot({path:'.test/browser/wrist-section-canvas.png'});
   await page.screenshot({path:'.test/browser/wrist-section-en.png',fullPage:true});
+  // 3D must actually draw the hand/wrist/band (not just create a context), and stay visible at every tested wrist.
+  const glPaint=async()=>page.getByTestId('wrist-canvas').evaluate(c=>{const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return 0;const px=new Uint8Array(4);let sum=0;for(const [fx,fy] of [[0.5,0.35],[0.5,0.5],[0.5,0.62],[0.42,0.55]]){gl.readPixels(Math.floor(c.width*fx),Math.floor(c.height*(1-fy)),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);sum+=px[0]+px[1]+px[2]+px[3];}return sum;});
+  assert.equal(await page.locator('.wrist-stage').getAttribute('data-render-mode'),'3d');
+  for(const wrist of [14,16,18,20]){
+    await page.getByTestId('wrist-circumference').fill(String(wrist));
+    await page.waitForTimeout(350);
+    assert.ok((await glPaint())>0,`3D hand/wrist must render visibly at ${wrist} cm`);
+    await page.locator('.wrist-stage').screenshot({path:`.test/browser/wrist-${wrist}-rendered.png`});
+  }
   await page.getByRole('button',{name:'Close',exact:true}).click();
   // Actual-size screen: calibrated pixels per centimetre drive the canvas size.
   await page.getByTestId('review-actual-size').click();
@@ -439,10 +448,14 @@ try {
   await page.getByTestId('wrist-compare-toggle').click();
   await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
   const sigBeforePreview=await page.getByTestId('current-pattern-signature').getAttribute('data-signature');
+  const handTopHash=async()=>page.getByTestId('wrist-canvas').evaluate(c=>{const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return 'no-gl';const h=Math.floor(c.height*0.4),y=Math.floor(c.height*0.58),buf=new Uint8Array(c.width*h*4);gl.readPixels(0,y,c.width,h,gl.RGBA,gl.UNSIGNED_BYTE,buf);let hash=2166136261;for(let i=0;i<buf.length;i+=53)hash=Math.imul(hash^buf[i],16777619)>>>0;return String(hash);});
+  const hash48=await handTopHash();
   for(const s of [5,6,8,10,12,16]){
     const card=page.getByTestId('wrist-width-'+s);
     await card.click();
     await page.waitForFunction(v=>document.querySelector('[data-testid=wrist-width-'+v+']')?.getAttribute('aria-checked')==='true',s);
+    await page.waitForTimeout(180);
+    if(s===5||s===16)assert.equal(await handTopHash(),hash48,`changing bracelet width to ${s} strings must not move/redraw the hand or camera`);
     assert.equal(await page.getByTestId('wrist-use-width').count(),s===16?0:1);
     assert.ok(Math.abs(Number(await card.getAttribute('data-width'))-s*0.3)<0.001);
   }
@@ -530,6 +543,44 @@ try {
   await page.goto(url+'/dist/#/learn');
   await page.getByTestId('academy-recommended').waitFor();
   assert.ok(await page.locator('.academy-item.recommended').count()>=1,'academy shows a recommended next item');
+  // Functional 2D fallback when WebGL is unavailable: still renders hand/wrist/band and responds to drag/views/wrist.
+  const fbCtx=await browser.newContext({viewport:{width:390,height:844}});
+  const fbPage=await fbCtx.newPage();
+  const fbErrors=[];fbPage.on('pageerror',e=>fbErrors.push(e.message));
+  await fbPage.addInitScript(()=>{const orig=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){if(type==='webgl'||type==='webgl2'||type==='experimental-webgl')return null;return orig.call(this,type,...args);};});
+  await fbPage.goto(url+'/dist/#/create');
+  await fbPage.getByTestId('draft-restoring').waitFor({state:'detached'});
+  await fbPage.getByTestId('file-input').waitFor({state:'attached'});
+  await fbPage.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
+  await fbPage.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await fbPage.getByTestId('journey-next').click();
+  await fbPage.getByTestId('size-summary').waitFor();await fbPage.waitForTimeout(400);
+  await fbPage.getByTestId('journey-next').click();
+  await fbPage.getByTestId('review-fit').click();
+  await fbPage.getByTestId('wrist-fallback').waitFor({timeout:30000});
+  assert.equal(await fbPage.locator('.wrist-stage').getAttribute('data-render-mode'),'2d');
+  await fbPage.getByTestId('wrist-fallback-note').waitFor();
+  const fallbackOpaque=async()=>fbPage.getByTestId('wrist-fallback').evaluate(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=160)if(d[i]>10)n++;return n;});
+  assert.ok((await fallbackOpaque())>100,'2D fallback must actually draw the hand');
+  for(const wrist of [14,16,18,20]){
+    await fbPage.getByTestId('wrist-circumference').fill(String(wrist));
+    await fbPage.waitForTimeout(350);
+    assert.ok((await fallbackOpaque())>100,`2D fallback must stay visible at ${wrist} cm`);
+    await fbPage.locator('.wrist-stage').screenshot({path:`.test/browser/wrist-fallback-${wrist}.png`});
+  }
+  const beforeDrag=await fbPage.getByTestId('wrist-fallback').evaluate(c=>c.toDataURL());
+  const dragBox=await fbPage.locator('.wrist-stage').boundingBox();
+  await fbPage.mouse.move(dragBox.x+dragBox.width*0.55,dragBox.y+dragBox.height*0.45);
+  await fbPage.mouse.down();await fbPage.mouse.move(dragBox.x+dragBox.width*0.72,dragBox.y+dragBox.height*0.52,{steps:6});await fbPage.mouse.up();
+  await fbPage.waitForTimeout(300);
+  const afterDrag=await fbPage.getByTestId('wrist-fallback').evaluate(c=>c.toDataURL());
+  assert.notEqual(afterDrag,beforeDrag,'2D fallback must respond to drag rotation');
+  assert.ok((await fallbackOpaque())>100);
+  await fbPage.getByRole('button',{name:'Side',exact:true}).click();await fbPage.waitForTimeout(300);
+  assert.ok((await fallbackOpaque())>100,'2D fallback side view visible');
+  await fbPage.setViewportSize({width:320,height:680});await checkViewport(fbPage);await fbPage.screenshot({path:'.test/browser/wrist-fallback-320.png',fullPage:true});
+  assert.deepEqual(fbErrors,[]);
+  await fbCtx.close();
   await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons.map(({woven,...c})=>c),null,2));
   const svg=m=>'<svg viewBox="0 0 '+m.w+' '+m.h+'" shape-rendering="crispEdges">'+m.cells.map((c,i)=>'<rect x="'+(i%m.w)+'" y="'+Math.floor(i/m.w)+'" width="1" height="1" fill="'+m.palette[c]+'"/>').join('')+'</svg>';
   const cases=result.comparisons.map(c=>{

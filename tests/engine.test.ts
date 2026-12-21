@@ -14,7 +14,8 @@ import { holeIsIntact } from '../src/core/topology';
 import type { WeaveGrid, Motif } from '../src/core/types';
 import { applyProtection, assessProtection, simplifyMotif, withStrategies, type ProtectedPoint } from '../src/core/narrow-strategies';
 import handMesh from '../src/assets/hand-mesh.json';
-import { handView } from '../src/core/hand-view';
+import { handView, HAND_MESH_WRIST_CM, HAND_REFERENCE_WRIST_CM } from '../src/core/hand-view';
+import { handBandProfiles, handMeshData } from '../src/core/hand-geometry';
 
 function rnd(seed: number) {
   let s = seed;
@@ -433,5 +434,33 @@ test('3D hand framing depends on wrist and zoom only, never bracelet width', () 
     }
     assert.ok(handView(wristCm, 1.5).distance < handView(wristCm, 1).distance, 'zoom in reduces camera distance');
     assert.ok(handView(wristCm + 2, 1).distance > handView(wristCm, 1).distance, 'larger wrist zooms out to fit the hand');
+  }
+});
+
+
+test('anatomical hand scale matches the user wrist and band profile follows it without spikes or clipping', () => {
+  assert.ok(HAND_MESH_WRIST_CM > 9 && HAND_MESH_WRIST_CM < 15, `measured mesh wrist ${HAND_MESH_WRIST_CM} cm`);
+  assert.notEqual(HAND_MESH_WRIST_CM, HAND_REFERENCE_WRIST_CM, 'runtime scale must correct the sparse-ring reference perimeter');
+  for (const wristCm of [14, 16, 18, 20]) {
+    const view = handView(wristCm, 1);
+    assert.ok(Math.abs(view.scale * HAND_MESH_WRIST_CM - wristCm) < 1e-9, 'rendered wrist follows requested circumference');
+    const mesh = handMeshData(wristCm);
+    assert.ok(mesh.positions.length > 5000);
+    assert.equal(mesh.indices.length % 3, 0);
+  }
+  for (const widthCm of [1.5, 4.8]) {
+    const fit = fitBracelet({ wristCm: 16, widthCm, wovenCm: 14.5, closure: 'braids' });
+    const rows = handBandProfiles(fit, 16);
+    assert.equal(rows.length, 17);
+    const base = rows[8];
+    const maxA = Math.max(...rows.map((r) => r.a)), maxB = Math.max(...rows.map((r) => r.b));
+    assert.ok(maxA < base.a * 2.1 && maxB < base.b * 2.1, `band profile spike at width ${widthCm}`);
+    for (let j = 0; j < rows.length; j++) {
+      assert.ok(rows[j].a > 0.5 && rows[j].b > 0.5);
+      if (j > 0) {
+        assert.ok(Math.abs(rows[j].a - rows[j - 1].a) < 1.2, 'profile changes smoothly between rows');
+        assert.ok(Math.abs(rows[j].b - rows[j - 1].b) < 1.2);
+      }
+    }
   }
 });
