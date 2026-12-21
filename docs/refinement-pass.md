@@ -96,6 +96,35 @@ Screenshots: `docs/ux/refine-learn-390.png`,
 
 Screenshots: `docs/ux/refine-coach-390.png`, `refine-coach-320.png`.
 
+## Follow-up: localized anatomical wrist deformation (supersedes uniform scaling)
+
+The fixed camera alone still made changing wrist circumference look like
+zooming the whole hand in/out, because the entire mesh was uniformly scaled.
+The mesh deformation is now localized in `src/core/hand-geometry.ts`:
+
+- Radial-only scaling around the wrist axis; full through ±1.1 cm, smoothstep
+  blend into palm (+1.1 → +4.2 cm) and forearm (−1.1 → −6.0 cm).
+- Axial coordinates untouched: hand length, finger lengths, pose and wrist
+  position are identical for every wrist circumference; vertices beyond the
+  blend regions are unchanged.
+- Measured deformation at 14/16/18/20 cm: wrist hull perimeter = 14.00 / 16.00 /
+  18.00 / 20.00 cm; wrist ring width × depth = 4.04×4.74 / 4.61×5.42 /
+  5.19×6.10 / 5.77×6.78 cm; hand height stays 12.81 cm and fingertips at
+  17.03 cm for all four.
+- Camera frame fixed at base-hand cm, independent of wrist and bracelet;
+  explicit zoom is the only thing that changes camera distance.
+- Bracelet band profiles sample the deformed mesh row-by-row and adapt curvature;
+  physical band width stays fixed, and every deformed vertex near the band is
+  covered by the band ellipse for 2.4/3.6/4.8 cm widths (no-clipping test).
+- WebGL and Canvas2D both use the same deformed mesh and band profiles; 2D
+  normals are recomputed from the deformed positions.
+- Rendered verification with a 3.6 cm bracelet, identical camera/zoom:
+  top-of-hand/finger region diff between 14 cm and 20 cm is 0 pixels; palm row
+  width is 75 px for all four; fingertips stay at y = 90 px; band width grows
+  66 → 71 px as the wrist widens. Contact sheet:
+  `docs/ux/localized-wrist-matrix.png`; per-size renders:
+  `docs/ux/localized-{3d,2d}-wrist{14,16,18,20}.png`.
+
 ## Validation
 
 - `npm run typecheck` passed.

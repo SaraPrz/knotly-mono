@@ -16,7 +16,8 @@ import type { WeaveGrid, Motif } from '../src/core/types';
 import { applyProtection, assessProtection, simplifyMotif, withStrategies, type ProtectedPoint } from '../src/core/narrow-strategies';
 import handMesh from '../src/assets/hand-mesh.json';
 import { handView, HAND_MESH_WRIST_CM, HAND_REFERENCE_WRIST_CM } from '../src/core/hand-view';
-import { handBandProfiles, handMeshData } from '../src/core/hand-geometry';
+import { handBandProfiles, handMeshData, measureWristHullCm, wristDeformationWeight, HAND_PALM_BLEND_CM, HAND_FOREARM_BLEND_CM, WRIST_PLATEAU_CM, WRIST_AXIS } from '../src/core/hand-geometry';
+import handRaw from '../src/assets/hand-mesh.json';
 
 function rnd(seed: number) {
   let s = seed;
@@ -436,7 +437,7 @@ test('3D hand framing uses one fixed viewing scale across wrist sizes and widths
     }
     assert.ok(handView(wristCm, 1.5).distance < handView(wristCm, 1).distance, 'zoom in reduces camera distance');
   }
-  assert.ok(handView(18, 1).scale > handView(16, 1).scale && handView(14, 1).scale < handView(16, 1).scale, 'hand grows/shrinks with wrist');
+  assert.ok(handView(18, 1).scale > handView(16, 1).scale && handView(14, 1).scale < handView(16, 1).scale, 'wrist deformation factor grows with wrist');
 });
 
 
@@ -514,5 +515,94 @@ test('long working threads report estimated need and practical starting pieces',
     assert.ok(t.practicalStartCm >= t.lengthCm / t.pieces - 1e-9, 'practical pieces cover estimated need');
     if (t.role === 'leading') assert.ok(t.practicalStartCm <= MAX_WORKING_PIECE_CM, 'practical start is a manageable single piece');
     else { assert.equal(t.pieces, 1); assert.equal(t.practicalStartCm, t.lengthCm); }
+  }
+});
+
+
+test('wrist circumference deforms only the wrist cross-section: hand/fingers, lengths and pose stay fixed', () => {
+  const raw = handRaw.positions;
+  const base = handMeshData(16).positions;
+  const measuredBase = measureWristHullCm(raw, 1.0);
+  assert.ok(Math.abs(measuredBase - HAND_MESH_WRIST_CM) < 1e-9, 'base hull measurement matches reference');
+  // Blend weights: full at wrist plateau, zero beyond palm/forearm blends, smooth between.
+  assert.equal(wristDeformationWeight(0), 1);
+  assert.equal(wristDeformationWeight(WRIST_PLATEAU_CM), 1);
+  assert.equal(wristDeformationWeight(-WRIST_PLATEAU_CM), 1);
+  assert.equal(wristDeformationWeight(HAND_PALM_BLEND_CM), 0);
+  assert.equal(wristDeformationWeight(-HAND_FOREARM_BLEND_CM), 0);
+  let prevPalm = 1, prevFore = 1;
+  for (let y = WRIST_PLATEAU_CM; y <= HAND_PALM_BLEND_CM + 0.1; y += 0.1) {
+    const w = wristDeformationWeight(y);
+    assert.ok(w <= prevPalm + 1e-9 && w >= -1e-9, 'palm blend monotonic');
+    prevPalm = w;
+  }
+  for (let y = -WRIST_PLATEAU_CM; y >= -HAND_FOREARM_BLEND_CM - 0.1; y -= 0.1) {
+    const w = wristDeformationWeight(y);
+    assert.ok(w <= prevFore + 1e-9 && w >= -1e-9, 'forearm blend monotonic');
+    prevFore = w;
+  }
+  const axialBounds = new Set<string>();
+  const sliceWidths: number[] = [];
+  for (const wristCm of [14, 16, 18, 20]) {
+    const m = handMeshData(wristCm);
+    assert.ok(Math.abs(measureWristHullCm(m.positions, 1.0) - wristCm) < 0.02, `deformed wrist hull ${wristCm} cm`);
+    let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity;
+    for (let i = 0; i < m.positions.length; i += 3) {
+      const x = m.positions[i], y = m.positions[i + 1], z = m.positions[i + 2];
+      assert.equal(y, raw[i + 1], 'axial coordinate (hand/finger length, wrist position) must never change');
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      // Beyond the blends the mesh must be byte-for-byte identical to the reference hand/forearm.
+      if (y >= HAND_PALM_BLEND_CM || y <= -HAND_FOREARM_BLEND_CM) {
+        assert.ok(Math.abs(x - raw[i]) < 1e-9 && Math.abs(z - raw[i + 2]) < 1e-9, 'untouched palm/fingers/forearm');
+      }
+      if (Math.abs(y) <= 1.0) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); }
+    }
+    axialBounds.add(`${minY}/${maxY}`);
+    sliceWidths.push(maxX - minX);
+  }
+  assert.equal(axialBounds.size, 1, 'hand length and axial bounds identical for every wrist');
+  for (let i = 1; i < sliceWidths.length; i++) assert.ok(sliceWidths[i] > sliceWidths[i - 1], 'wrist thickness grows with circumference');
+  // Smooth radial blend: no vertex outside the wrist is displaced by the full wrist factor.
+  for (const wristCm of [14, 20]) {
+    const m = handMeshData(wristCm);
+    const k = handView(wristCm, 1).scale - 1;
+    for (let i = 0; i < raw.length; i += 3) {
+      const y = raw[i + 1];
+      const w = wristDeformationWeight(y);
+      const ex = WRIST_AXIS.cx + (raw[i] - WRIST_AXIS.cx) * (1 + k * w);
+      const ez = WRIST_AXIS.cz + (raw[i + 2] - WRIST_AXIS.cz) * (1 + k * w);
+      assert.ok(Math.abs(m.positions[i] - ex) < 1e-9 && Math.abs(m.positions[i + 2] - ez) < 1e-9 && Math.abs(m.positions[i + 1] - y) < 1e-12);
+    }
+  }
+  // Bracelet band curvature follows the deformed wrist; axial width stays physical.
+  for (const widthCm of [2.4, 3.6, 4.8]) {
+    const axes = [14, 16, 18, 20].map((wristCm) => {
+      const fit = fitBracelet({ wristCm, widthCm, wovenCm: 14.5, closure: 'braids' });
+      const rows = handBandProfiles(fit, wristCm);
+      const mid = rows[Math.round(rows.length / 2)];
+      assert.ok(Math.abs((rows[rows.length - 1].y - rows[0].y) - widthCm) < 1e-9);
+      return mid.a;
+    });
+    for (let i = 1; i < axes.length; i++) assert.ok(axes[i] > axes[i - 1], 'band curvature widens with wrist');
+  }
+});
+
+
+test('deformed wrist stays inside the bracelet band for every tested width (no clipping)', () => {
+  for (const wristCm of [14, 16, 18, 20]) {
+    const mesh = handMeshData(wristCm).positions;
+    for (const widthCm of [2.4, 3.6, 4.8]) {
+      const fit = fitBracelet({ wristCm, widthCm, wovenCm: 14.5, closure: 'braids' });
+      const rows = handBandProfiles(fit, wristCm);
+      for (const row of rows) {
+        for (let i = 0; i < mesh.length; i += 3) {
+          const y = mesh[i + 1];
+          if (Math.abs(y - row.y) > 0.9) continue;
+          const dx = (mesh[i] - row.cx) / row.a;
+          const dz = (mesh[i + 2] - row.cz) / row.b;
+          assert.ok(dx * dx + dz * dz <= 1.000001, `vertex outside band at wrist ${wristCm} width ${widthCm} y ${y.toFixed(2)}`);
+        }
+      }
+    }
   }
 });

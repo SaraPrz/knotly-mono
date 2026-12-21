@@ -82,10 +82,10 @@ function shade(color: [number, number, number], factor: number): string {
   return rgb(color[0] * factor, color[1] * factor, color[2] * factor);
 }
 
-let normalsCache: Float32Array | null = null;
-function vertexNormals(): Float32Array {
-  if (normalsCache) return normalsCache;
-  const p = handData.positions;
+const normalsCache = new Map<number, Float32Array>();
+function vertexNormals(wristCm: number, p: number[]): Float32Array {
+  const cached = normalsCache.get(wristCm);
+  if (cached) return cached;
   const n = new Float32Array(p.length);
   const idx = handData.indices;
   for (let k = 0; k < idx.length; k += 3) {
@@ -98,7 +98,7 @@ function vertexNormals(): Float32Array {
     const v = norm([n[i], n[i + 1], n[i + 2]]);
     n[i] = v[0]; n[i + 1] = v[1]; n[i + 2] = v[2];
   }
-  normalsCache = n;
+  normalsCache.set(wristCm, n);
   return n;
 }
 
@@ -138,7 +138,7 @@ export function drawHandScene(canvas: HTMLCanvasElement, input: HandCanvasInput)
   const cam = makeCamera(fit, input.yaw, input.pitch, input.zoom, W, H);
   const mesh = handMeshData(wristCm);
   const src = mesh.positions;
-  const vn = vertexNormals();
+  const vn = vertexNormals(wristCm, src);
   const skin = parseHex(input.skin);
   const items: DrawItem[] = [];
   const projected: { x: number; y: number; z: number }[] = new Array(src.length / 3);

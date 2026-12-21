@@ -44,27 +44,27 @@ function measureWristHullCm(): number {
 /** True measured wrist-ring perimeter of the bundled mesh in cm. */
 export const HAND_MESH_WRIST_CM = measureWristHullCm();
 
-/** Uniform mesh/band/ties scale for a user wrist circumference. */
+/** Radial wrist factor for a user wrist circumference. It is applied only to
+ * the wrist cross-section inside handMeshData() with a smooth palm/forearm
+ * blend — never as a uniform whole-hand scale. */
 export function handScaleFor(wristCm: number): number {
   return wristCm / HAND_MESH_WRIST_CM;
 }
 
-/** The camera uses one fixed physical viewport (cm) for every wrist size, so
- * at the same explicit zoom all hands and bracelets share one viewing scale.
- * A larger wrist makes the hand larger on screen; the physical 2.4/3.6/4.8 cm
- * bracelet keeps the same screen width instead of being auto-zoomed away. */
-const HAND_FRAME_MAX_WRIST_CM = 24;
-const HAND_FRAME_SCALE = HAND_FRAME_MAX_WRIST_CM / HAND_MESH_WRIST_CM;
-const HAND_FRAME_FOREARM_CM = -9;
-const HAND_FRAME_Y_MIN = HAND_FRAME_FOREARM_CM * HAND_FRAME_SCALE;
-const HAND_FRAME_Y_MAX = HAND_TOP_CM * HAND_FRAME_SCALE;
-export const HAND_VIEW_HEIGHT_CM = (HAND_FRAME_Y_MAX - HAND_FRAME_Y_MIN) + 1.4;
+/** Fixed physical camera frame (base mesh cm), independent of wrist size and
+ * bracelets. Because the mesh's axial coordinates are never scaled by wrist
+ * size, a 14–20 cm wrist changes wrist thickness only; hand length, finger
+ * length, pose, position and screen size stay identical at the same zoom. */
+const HAND_FRAME_FOREARM_CM = -10;
+const HAND_FRAME_Y_MIN = HAND_FRAME_FOREARM_CM;
+const HAND_FRAME_Y_MAX = HAND_TOP_CM;
+export const HAND_VIEW_HEIGHT_CM = (HAND_FRAME_Y_MAX - HAND_FRAME_Y_MIN) + 1.6;
 export const HAND_VIEW_TARGET_Y_CM = (HAND_FRAME_Y_MIN + HAND_FRAME_Y_MAX) / 2;
 
 export function handView(wristCm: number, zoom: number) {
-  const scale = handScaleFor(wristCm);
+  const scale = handScaleFor(wristCm); // radial wrist deformation factor (metadata only)
   const fov = (HAND_FOV_DEG * Math.PI) / 180;
-  // Distance, target and view height are intentionally independent of wristCm.
+  // Distance, target and view height are independent of wristCm and bracelet width.
   const distance = (HAND_VIEW_HEIGHT_CM / 2) / Math.tan(fov / 2) / Math.max(0.55, zoom);
   return {
     scale,

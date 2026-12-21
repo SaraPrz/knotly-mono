@@ -29,33 +29,50 @@ Approaches considered before choosing this one:
 The mesh was transformed so the wrist centre is at the origin, the hand points
 along +Y and the forearm along -Y. It was nominally normalised to a 16 cm wrist
 ring, but the reduced vertex ring's true convex-hull perimeter is about
-11.8 cm; `src/core/hand-view.ts` measures that hull and uniformly rescales the
-mesh to the user's requested wrist circumference. Hand proportions, finger
-length, nails and pose are estimates from the reference model, not measurements
-of the user.
+11.8 cm; `HAND_MESH_WRIST_CM` measures that hull at runtime. Hand proportions,
+finger length, nails and pose are estimates from the reference model, not
+measurements of the user.
+
+## Localized wrist deformation
+
+Wrist circumference does **not** uniformly scale the hand. `handMeshData()` in
+`src/core/hand-geometry.ts` applies a radial-only deformation around the wrist
+axis:
+
+- Full radial scaling through ±1.1 cm of the wrist.
+- Smoothstep blend into the palm from +1.1 cm to +4.2 cm, and into the forearm
+  from -1.1 cm to -6.0 cm.
+- Axial Y coordinates are never modified: hand length, finger lengths, pose and
+  wrist position remain identical for every wrist circumference.
+- Vertices beyond the blend regions are identical to the reference mesh.
+- At 14/16/18/20 cm the deformed wrist hull perimeter measures exactly 14/16/18/20 cm;
+  wrist width × depth grows 4.04×4.74 → 5.77×6.78 cm while the hand height stays
+  12.81 cm and the fingertips stay at 17.03 cm.
+
+The camera uses one fixed physical viewport and target for every wrist and
+bracelet. With identical zoom, the hand stays the same screen size and position
+for all wrist sizes; only wrist thickness and band curvature change. Zoom
+changes only when the user explicitly zooms.
 
 ## Bracelet geometry and invariance
 
-- The bracelet band samples a smooth per-row cross-section from the scaled mesh
-  over the band's axial width (`src/core/hand-geometry.ts`). It uses bounding
-  extents of the wrist ring (not radial-bin sampling, which produced spikes),
-  smooths the centre/axes along the forearm, expands the ellipse until every
-  nearby mesh vertex is covered, and then adds ease and fabric thickness. This
-  prevents both skin clipping and protruding flaps on wide cuffs.
+- The bracelet band samples a smooth per-row cross-section from the deformed
+  mesh over the band's axial width (`src/core/hand-geometry.ts`). It uses
+  bounding extents of the deformed wrist ring (not radial-bin sampling), smooths
+  the centre/axes along the forearm, expands the ellipse until every nearby
+  mesh vertex is covered, and then adds ease and fabric thickness. Curvature
+  adapts to each wrist while physical band width stays fixed; this prevents
+  skin clipping, gaps and protruding flaps on wide cuffs.
 - Closure ties start from the band ends and follow the wrist surface.
-- The hand mesh scale depends only on wrist circumference. The camera uses
-  one fixed physical viewport (cm) and target independent of wrist size, so at
-  the same explicit zoom every wrist/bracelet is shown at one consistent
-  viewing scale: a larger wrist renders a larger hand, while the physical
-  2.4/3.6/4.8 cm bracelet keeps the same screen width. Changing bracelet width
-  must never rebuild or move the hand or camera; changing wrist circumference
-  must never alter physical bracelet width, knot width, base-string count or
-  band axial width (auto-fit changes woven length only). Pure framing lives in
-  `src/core/hand-view.ts` and is covered by Node tests
-  (`3D hand framing uses one fixed viewing scale across wrist sizes and widths`,
-  `wrist changes never alter physical bracelet width, base strings or band
-  axial width`). Browser checks also verify real WebGL pixels at 14/16/18/20 cm
-  and pixel-hash the hand region before/after width changes.
+- Changing bracelet width never rebuilds or moves the hand or camera. Changing
+  wrist circumference never alters physical bracelet width, knot width,
+  base-string count or band axial width (auto-fit changes woven length only).
+  Tests cover localized deformation, exact wrist perimeters, unchanged
+  hand/finger vertices, unchanged camera framing, band curvature growth and
+  no-clipping coverage for 2.4/3.6/4.8 cm bands on 14/16/18/20 cm wrists.
+- Both the WebGL renderer and the Canvas2D fallback use the same deformed mesh,
+  band profiles and fixed camera. The 2D fallback recomputes normals from the
+  deformed positions.
 - The band is built from the same woven texture, physical width/length and
   closure gap as the 2D measured cross-section and actual-size preview.
 

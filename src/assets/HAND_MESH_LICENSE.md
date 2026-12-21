@@ -9,14 +9,17 @@ MakeHuman Community `hm08` base mesh:
   header of `base.obj` and the repository root).
 - Extraction: body faces only, right forearm and hand, transformed so the wrist
   centre is at the origin and the limb runs along +Y (hand up, forearm down),
-  then uniformly scaled using the extraction script's sparse-ring perimeter
-  estimate (the asset records 16.0 cm). The true convex-hull perimeter of that
-  reduced wrist ring is ~11.8 cm, so the renderer measures the hull at runtime
-  (`HAND_MESH_WRIST_CM` in `src/core/hand-view.ts`) and uniformly rescales the
-  mesh to the user's requested wrist circumference.
+  then scaled using the extraction script's sparse-ring perimeter estimate (the
+  asset records 16.0 cm). The true convex-hull perimeter of that reduced wrist
+  ring is ~11.8 cm; `HAND_MESH_WRIST_CM` measures it at runtime.
+- Runtime deformation: wrist circumference scales only the radial wrist
+  cross-section around the wrist axis (full deformation through ±1.1 cm,
+  smoothstep blends into the palm to +4.2 cm and forearm to -6.0 cm). The
+  hand, fingers and forearm beyond those blends keep their original vertices:
+  hand/finger lengths, pose, wrist axial position and camera framing are fixed.
 - No separate textures are bundled; the renderer uses a procedural skin
   material.
 
 The mesh is a reference anatomical model. It is not a scan of the user's hand;
-hand proportions are estimated from the reference mesh and scaled by the
-measured wrist circumference.
+hand and finger proportions are estimates from the reference mesh, and wrist
+thickness is adjusted locally to the requested circumference.
