@@ -66,7 +66,7 @@ src/learn/       seven-category learning academy, independent 7-module Alpha cou
                  (AlphaCourse.tsx), lessons + SVG/animated diagrams
 ```
 
-The physical model, dimension definitions, 1:1/print assumptions and colour-switch technique mapping are documented in `docs/fit-and-dimensions.md`. The product information architecture, before/after UX audit, five-step creation journey and usability measurements are documented in `docs/ux-redesign.md` with screenshots in `docs/ux/`.
+The physical model, dimension definitions, 1:1/print assumptions and colour-switch technique mapping are documented in `docs/fit-and-dimensions.md`. The product information architecture, before/after UX audit, five-step creation journey and usability measurements are documented in `docs/ux-redesign.md` with screenshots in `docs/ux/`. The accuracy/usability refinement pass (fixed viewing scale across wrist sizes, simplified Size screen, practical thread-cut guidance, compact Learn paths, coach hierarchy) is documented in `docs/refinement-pass.md`.
 
 ### Weaving model (engine.ts)
 

@@ -43,12 +43,19 @@ of the user.
   nearby mesh vertex is covered, and then adds ease and fabric thickness. This
   prevents both skin clipping and protruding flaps on wide cuffs.
 - Closure ties start from the band ends and follow the wrist surface.
-- The hand mesh, camera, lighting and background depend only on wrist
-  circumference, zoom and view angles. Changing bracelet width or length
-  rebuilds only the band group. Pure framing lives in `src/core/hand-view.ts`
-  and is covered by Node tests (`3D hand framing depends on wrist and zoom
-  only`). Browser regression checks also hash the hand region of the WebGL
-  canvas before and after width changes.
+- The hand mesh scale depends only on wrist circumference. The camera uses
+  one fixed physical viewport (cm) and target independent of wrist size, so at
+  the same explicit zoom every wrist/bracelet is shown at one consistent
+  viewing scale: a larger wrist renders a larger hand, while the physical
+  2.4/3.6/4.8 cm bracelet keeps the same screen width. Changing bracelet width
+  must never rebuild or move the hand or camera; changing wrist circumference
+  must never alter physical bracelet width, knot width, base-string count or
+  band axial width (auto-fit changes woven length only). Pure framing lives in
+  `src/core/hand-view.ts` and is covered by Node tests
+  (`3D hand framing uses one fixed viewing scale across wrist sizes and widths`,
+  `wrist changes never alter physical bracelet width, base strings or band
+  axial width`). Browser checks also verify real WebGL pixels at 14/16/18/20 cm
+  and pixel-hash the hand region before/after width changes.
 - The band is built from the same woven texture, physical width/length and
   closure gap as the 2D measured cross-section and actual-size preview.
 

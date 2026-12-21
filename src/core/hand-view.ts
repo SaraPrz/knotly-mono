@@ -49,14 +49,30 @@ export function handScaleFor(wristCm: number): number {
   return wristCm / HAND_MESH_WRIST_CM;
 }
 
+/** The camera uses one fixed physical viewport (cm) for every wrist size, so
+ * at the same explicit zoom all hands and bracelets share one viewing scale.
+ * A larger wrist makes the hand larger on screen; the physical 2.4/3.6/4.8 cm
+ * bracelet keeps the same screen width instead of being auto-zoomed away. */
+const HAND_FRAME_MAX_WRIST_CM = 24;
+const HAND_FRAME_SCALE = HAND_FRAME_MAX_WRIST_CM / HAND_MESH_WRIST_CM;
+const HAND_FRAME_FOREARM_CM = -9;
+const HAND_FRAME_Y_MIN = HAND_FRAME_FOREARM_CM * HAND_FRAME_SCALE;
+const HAND_FRAME_Y_MAX = HAND_TOP_CM * HAND_FRAME_SCALE;
+export const HAND_VIEW_HEIGHT_CM = (HAND_FRAME_Y_MAX - HAND_FRAME_Y_MIN) + 1.4;
+export const HAND_VIEW_TARGET_Y_CM = (HAND_FRAME_Y_MIN + HAND_FRAME_Y_MAX) / 2;
+
 export function handView(wristCm: number, zoom: number) {
   const scale = handScaleFor(wristCm);
-  // Frame to mid-forearm; the reference mesh extraction boundary sits below
-  // the viewport so no open cut is shown.
-  const yMin = -14 * scale;
-  const yMax = HAND_TOP_CM * scale;
-  const viewHeight = Math.max(24, (yMax - yMin) + 1.2);
   const fov = (HAND_FOV_DEG * Math.PI) / 180;
-  const distance = (viewHeight / 2) / Math.tan(fov / 2) / Math.max(0.55, zoom);
-  return { scale, yMin, yMax, viewHeight, distance, targetY: (yMin + yMax) / 2, fovDeg: HAND_FOV_DEG };
+  // Distance, target and view height are intentionally independent of wristCm.
+  const distance = (HAND_VIEW_HEIGHT_CM / 2) / Math.tan(fov / 2) / Math.max(0.55, zoom);
+  return {
+    scale,
+    yMin: HAND_FRAME_Y_MIN,
+    yMax: HAND_FRAME_Y_MAX,
+    viewHeight: HAND_VIEW_HEIGHT_CM,
+    distance,
+    targetY: HAND_VIEW_TARGET_Y_CM,
+    fovDeg: HAND_FOV_DEG,
+  };
 }

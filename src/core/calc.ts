@@ -12,12 +12,27 @@ export const SAFETY = 1.15; // 15% safety margin
 export const INTRO_TAIL = 6; // cm tail when a colour is introduced mid-bracelet
 export const TRIM_TAIL = 4; // cm tail left when a colour is retired
 
+/** Practical longest single working piece before joining is recommended.
+ * Very long estimated totals are split into manageable pieces rather than
+ * presented as one unwieldy cut. */
+export const MAX_WORKING_PIECE_CM = 200;
+export const JOIN_WHEN_REMAINING_CM = 15;
+
 export interface ThreadLine {
   color: number;
   role: 'base' | 'leading';
   count: number;
-  lengthCm: number; // per string, safety margin included
+  lengthCm: number; // estimated total length per string/colour, safety margin included
+  pieces: number; // practical starting pieces (1 for base strings)
+  practicalStartCm: number; // length of each practical starting piece
   knots: number;
+}
+
+function practicalPieces(totalCm: number): { pieces: number; practicalStartCm: number } {
+  const pieces = Math.max(1, Math.ceil(totalCm / MAX_WORKING_PIECE_CM));
+  let start = roundUp5(totalCm / pieces);
+  while (start * pieces < totalCm) start += 5;
+  return { pieces, practicalStartCm: start };
 }
 
 export interface Measurements {
@@ -53,7 +68,7 @@ export function measure(plan: Plan, s: BraceletSettings, cal: Calibration): Meas
   const threads: ThreadLine[] = [];
   // Base strings: straight through the work with slight take-up.
   const baseLen = roundUp5((lengthCm * 1.06 + allow.start + allow.end + 4) * SAFETY);
-  threads.push({ color: plan.baseColor, role: 'base', count: W, lengthCm: baseLen, knots: 0 });
+  threads.push({ color: plan.baseColor, role: 'base', count: W, lengthCm: baseLen, pieces: 1, practicalStartCm: baseLen, knots: 0 });
 
   let maxFloat = 0;
   for (const t of plan.threads) {
@@ -71,9 +86,10 @@ export function measure(plan: Plan, s: BraceletSettings, cal: Calibration): Meas
     len += startsAtTop ? allow.start : INTRO_TAIL;
     len += endsAtBottom ? allow.end : TRIM_TAIL;
     maxFloat = Math.max(maxFloat, t.maxFloat);
-    threads.push({ color: t.color, role: 'leading', count: 1, lengthCm: roundUp5(len * SAFETY), knots: t.tied });
+    const totalLen = roundUp5(len * SAFETY);
+    threads.push({ color: t.color, role: 'leading', count: 1, lengthCm: totalLen, ...practicalPieces(totalLen), knots: t.tied });
   }
-  if (allow.extra) threads.push({ color: plan.baseColor, role: 'base', count: 1, lengthCm: allow.extra, knots: 0 });
+  if (allow.extra) threads.push({ color: plan.baseColor, role: 'base', count: 1, lengthCm: allow.extra, pieces: 1, practicalStartCm: allow.extra, knots: 0 });
 
   const totalThreadM = threads.reduce((a, t) => a + t.count * t.lengthCm, 0) / 100;
 

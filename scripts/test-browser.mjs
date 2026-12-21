@@ -92,6 +92,7 @@ try {
   await page.getByTestId('adjust-pattern').click();await page.waitForTimeout(200);await page.getByTestId('adjust-pattern').click();
   await page.getByTestId('journey-next').click();
   assert.equal(await page.getByTestId('background-controls').count(),0);
+  await page.locator('.size-custom > summary').click();
   await page.getByTestId('width-24').click();
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-24]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   await page.getByTestId('size-summary').waitFor();await checkViewport(page);
@@ -99,9 +100,16 @@ try {
   const minimum=Number(await page.getByTestId('minimum-length').getAttribute('data-cm'));
   await page.getByTestId('size-wrist').fill('10');await page.waitForFunction(()=>Number(document.querySelector('[data-testid=target-length]')?.getAttribute('data-cm'))===8.5);
   assert.ok(Math.abs(Number(await page.getByTestId('actual-length').getAttribute('data-cm'))-Math.max(8.5,minimum))<.26);
-  await page.getByRole('radio',{name:'Custom length',exact:true}).click();const customActual=await page.getByTestId('actual-length').getAttribute('data-cm');await page.getByTestId('size-wrist').fill('26');assert.equal(await page.getByTestId('actual-length').getAttribute('data-cm'),customActual);await page.getByRole('radio',{name:'Fit my wrist',exact:true}).click();await page.getByTestId('size-wrist').fill('16');
+  await page.locator('.size-advanced > summary').click();
+  await page.getByRole('radio',{name:'Custom length',exact:true}).click();const customActual=await page.getByTestId('actual-length').getAttribute('data-cm');await page.getByTestId('size-wrist').fill('26');assert.equal(await page.getByTestId('actual-length').getAttribute('data-cm'),customActual);await page.getByRole('radio',{name:'Automatic fit',exact:true}).click();await page.getByTestId('size-wrist').fill('16');
   await page.getByTestId('width-cm').fill('2.1');await page.getByTestId('width-cm').press('Enter');
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='7'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  for(const wristTest of [14,16,18,20]){
+    await page.getByTestId('size-wrist').fill(String(wristTest));await page.waitForTimeout(160);
+    assert.equal(await page.getByTestId('width-slider').inputValue(),'7','wrist circumference must not change bracelet width');
+    assert.ok(Math.abs(Number(await page.getByTestId('width-cm').inputValue())-2.1)<0.011);
+  }
+  await page.getByTestId('size-wrist').fill('16');
   assert.equal(await page.getByTestId('size-tryon').count(),0);
   assert.equal(await page.getByTestId('wrist-canvas').count(),0);
   await page.getByTestId('size-edit-pattern').click();await page.getByTestId('draft-grid').waitFor();
@@ -224,6 +232,7 @@ try {
   await page.getByTestId('first-sampler').click();
   await page.waitForURL(/#\/project\//);
   await page.goto(url+'/dist/#/learn');
+  await page.getByTestId('category-normal').click();
   await page.getByTestId('normal-candy').click();await page.getByTestId('normal-next').waitFor();
   for(let i=0;i<3;i++)await page.getByTestId('normal-next').click();
   await page.getByTestId('normal-action').waitFor();await checkViewport(page);
@@ -240,19 +249,20 @@ try {
   await page.screenshot({path:'.test/browser/character-design-en.png',fullPage:true});
   await page.getByTestId('journey-next').click();
   await page.getByTestId('width-detail-check').waitFor();
-  await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:120000});
+  await page.waitForFunction(()=>!!document.querySelector('[data-testid^=size-width-]'),{}, {timeout:120000});
+  assert.equal(await page.locator('.size-width-option').count(),3,'three recommended width options with real previews');
   const holes8=await page.getByTestId('width-holes-8').textContent();
   const kept=s=>Number((s||'').match(/(\d+)\s*\/\s*(\d+)/)?.[1]??-1);
   assert.ok(kept(holes8)>=0,'narrow width should report a detail count: '+holes8);
-  const recommendedEl=page.locator('.width-option').filter({has:page.locator('em')}).first();
+  const recommendedEl=page.locator('.size-width-option').filter({has:page.locator('em.rec')}).first();
   const recommended=await recommendedEl.getAttribute('data-testid');
-  assert.ok(/^width-check-\d+$/.test(recommended||''),'a width should be recommended: '+recommended);
-  const recHoles=await page.getByTestId('width-holes-'+String(recommended).replace('width-check-','')).textContent();
+  assert.ok(/^size-width-\d+$/.test(recommended||''),'a width should be recommended: '+recommended);
+  const recHoles=await page.getByTestId('width-holes-'+String(recommended).replace('size-width-','')).textContent();
   assert.ok(/\d+ \/ \d+/.test(recHoles||''),'recommended width should report details: '+recHoles);
-  // The width preview and the activated result must be the same motif.
   const previewSig=await recommendedEl.getAttribute('data-signature');
   await recommendedEl.click();
   await page.waitForFunction(sig=>document.querySelector('[data-testid=current-pattern-signature]')?.getAttribute('data-signature')===sig&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',previewSig,{timeout:120000});
+  await page.locator('.size-custom > summary').click();
   await page.getByTestId('width-check-8').click();
   await page.waitForFunction(()=>/\d+ of \d+/.test(document.querySelector('[data-testid=width-detail-note]')?.textContent??''));
   await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-en.png',fullPage:true});
@@ -303,6 +313,7 @@ try {
   await page.getByTestId('draft-grid').waitFor({state:'detached'});
   // A manual edit must survive a width round trip from the original master.
   await page.getByTestId('stage-1').click();
+  await page.locator('.size-custom > summary').click();
   await page.getByTestId('width-12').click();
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   await page.getByTestId('width-8').click();
@@ -316,6 +327,7 @@ try {
   // Draft persistence failure must be visible, then recover on the next save.
   await page.getByTestId('stage-1').click();
   await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:30000});
+  await page.locator('.size-custom > summary').click();
   await page.evaluate(()=>{window.__origPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(){throw new DOMException('quota','QuotaExceededError');};});
   await page.getByTestId('width-check-10').click();
   await page.getByTestId('draft-save-error').waitFor({timeout:15000});
@@ -373,6 +385,8 @@ try {
     await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
     await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-design-${width}.png`,fullPage:true});
     await page.getByTestId('journey-next').click();
+    await page.getByTestId('size-summary').waitFor();
+    await page.locator('.size-custom > summary').click();
     await page.getByTestId('width-cm').waitFor();
     await page.getByTestId('width-cm').fill('3.6');await page.getByTestId('width-cm').press('Enter');
     await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
@@ -440,6 +454,9 @@ try {
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
   await page.getByTestId('journey-next').click();
   await page.getByTestId('size-summary').waitFor();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=size-width-8]')?.getAttribute('aria-pressed')==='true',{}, {timeout:60000});
+  assert.equal(await page.getByTestId('width-strings').inputValue(),'8','new projects auto-select the recommended width');
+  await page.locator('.size-custom > summary').click();
   await page.getByTestId('width-cm').fill('3.0');await page.getByTestId('width-cm').press('Enter');
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='10');
   assert.equal(await page.getByTestId('width-strings').inputValue(),'10');
@@ -559,7 +576,8 @@ try {
   await page.screenshot({path:'.test/browser/alpha-course-project.png',fullPage:true});
   await page.goto(url+'/dist/#/learn');
   await page.getByTestId('academy-recommended').waitFor();
-  assert.ok(await page.locator('.academy-item.recommended').count()>=1,'academy shows a recommended next item');
+  assert.equal(await page.locator('.academy-path-card').count(),7,'compact academy overview shows seven learning paths');
+  assert.ok(await page.getByTestId('alpha-course-start').isVisible(),'academy shows a clear recommended next action');
   // Functional 2D fallback when WebGL is unavailable: still renders hand/wrist/band and responds to drag/views/wrist.
   const fbCtx=await browser.newContext({viewport:{width:390,height:844}});
   const fbPage=await fbCtx.newPage();
@@ -572,7 +590,9 @@ try {
   await fbPage.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
   await fbPage.getByTestId('journey-next').click();
   await fbPage.getByTestId('size-summary').waitFor();await fbPage.waitForTimeout(400);
+  await fbPage.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled,{}, {timeout:60000});
   await fbPage.getByTestId('journey-next').click();
+  await fbPage.getByTestId('review-summary').waitFor({timeout:60000});
   await fbPage.getByTestId('review-fit').click();
   await fbPage.getByTestId('wrist-fallback').waitFor({timeout:30000});
   assert.equal(await fbPage.locator('.wrist-stage').getAttribute('data-render-mode'),'2d');

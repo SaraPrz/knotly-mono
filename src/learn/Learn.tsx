@@ -143,10 +143,25 @@ const CATEGORIES: Category[] = [
 const ALL_ENTRIES = CATEGORIES.flatMap((c) => c.entries);
 const SPECIAL_KEYS = ['first-knot-step', 'course', 'first-alpha-row-v1', 'two-color-switch-v1', 'knot-school', 'normal-candy', 'normal-chevron'];
 
-export function Learn({ lessonId }: { lessonId?: string }) {
+const ALPHA_MODULES: Entry[] = [
+  { id: 'alpha-m1', route: 'alpha-course/1', title: { en: 'Understanding Alpha', fa: 'آلفای تصویری را بفهم' }, desc: { en: 'How fixed base strings and working threads make a pixel image.', fa: 'نخ‌های پایه ثابت و نخ‌های گره‌زن چطور تصویر پیکسلی می‌سازند.' }, difficulty: 'beginner', prereq: { en: 'None', fa: 'ندارد' }, progressKey: 'alpha-m1', max: 1 },
+  { id: 'alpha-m2', route: 'alpha-course/2', title: { en: 'Preparing your threads', fa: 'آماده کردن نخ‌ها' }, desc: { en: 'Choose a starter design, cut the right materials and tape the base strings.', fa: 'طرح شروع را انتخاب کن، نخ‌ها را درست ببر و پایه‌ها را ثابت کن.' }, difficulty: 'beginner', prereq: { en: 'Understanding Alpha', fa: 'فهم آلفا' }, progressKey: 'alpha-m2', max: 1 },
+  { id: 'alpha-m3', route: 'alpha-course/3', title: { en: 'First row', fa: 'ردیف اول' }, desc: { en: 'Hold and move the right thread for every knot in row one.', fa: 'برای هر گره ردیف اول نخ درست را نگه دار و حرکت بده.' }, difficulty: 'beginner', prereq: { en: 'Preparing your threads', fa: 'آماده کردن نخ‌ها' }, progressKey: 'alpha-m3', max: 1 },
+  { id: 'alpha-m4', route: 'alpha-course/4', title: { en: 'Changing direction', fa: 'تغییر جهت ردیف' }, desc: { en: 'Turn cleanly at the edge and work the return row.', fa: 'در لبه تمیز برگرد و ردیف برگشت را بباف.' }, difficulty: 'beginner', prereq: { en: 'First row', fa: 'ردیف اول' }, progressKey: 'alpha-m4', max: 1 },
+  { id: 'alpha-m5', route: 'alpha-course/5', title: { en: 'Colour switches', fa: 'تعویض رنگ' }, desc: { en: 'Introduce, reuse, edge and interior switches — what to do with the old thread.', fa: 'معرفی، استفاده مجدد، تعویض لبه و داخل رج — با نخ قبلی چه کنیم.' }, difficulty: 'beginner', prereq: { en: 'Changing direction', fa: 'تغییر جهت ردیف' }, progressKey: 'alpha-m5', max: 1 },
+  { id: 'alpha-m6', route: 'alpha-course/6', title: { en: 'Flat Alpha', fa: 'آلفای تخت' }, desc: { en: 'After standard switches: trap the old thread inside an interior switch.', fa: 'بعد از تعویض معمولی: نخ قبلی را داخل تعویض میانی مهار کن.' }, difficulty: 'intermediate', prereq: { en: 'Colour switches', fa: 'تعویض رنگ' }, progressKey: 'alpha-m6', max: 1 },
+  { id: 'alpha-m7', route: 'alpha-course/7', title: { en: 'Completing a bracelet', fa: 'تمام کردن دستبند' }, desc: { en: 'Create a real course bracelet, weave it with the coach and keep your progress.', fa: 'یک دستبند واقعی دوره بساز، با مربی بباف و پیشرفتت را نگه دار.' }, difficulty: 'beginner', prereq: { en: 'All previous modules', fa: 'همه ماژول‌های قبل' }, progressKey: 'alpha-m7', max: 1 },
+];
+const ALPHA_PRACTICE: Entry[] = [
+  { id: 'first-alpha-row', route: 'first-alpha-row', title: { en: 'First row practice', fa: 'تمرین ردیف اول' }, desc: { en: 'Five base strings, first row and straight-edge turn.', fa: 'پنج نخ پایه، ردیف اول و برگشت لبه صاف.' }, difficulty: 'beginner', prereq: { en: 'None', fa: 'ندارد' }, progressKey: 'first-alpha-row-v1', max: 5 },
+  { id: 'two-color-switch', route: 'two-color-switch', title: { en: 'Two-colour switch practice', fa: 'تمرین تعویض رنگ دو رنگ' }, desc: { en: 'Compare Standard and Flat Alpha on one real pattern.', fa: 'آلفای معمولی و تخت را روی یک طرح واقعی مقایسه کن.' }, difficulty: 'intermediate', prereq: { en: 'Colour switches', fa: 'تعویض رنگ' }, progressKey: 'two-color-switch-v1', max: 6 },
+];
+
+export function Learn({ lessonId, subId }: { lessonId?: string; subId?: string }) {
   const { t, lang, n } = useStore();
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [special, setSpecial] = useState<Record<string, number>>({});
+  const [courseModules, setCourseModules] = useState<number[]>([]);
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -161,6 +176,7 @@ export function Learn({ lessonId }: { lessonId?: string }) {
     ]).then(([lp, fk, ac, far, tcs, ks, nc, nv]) => {
       if (!active) return;
       setProgress(lp ?? {});
+      setCourseModules(Array.isArray(ac?.completed) ? ac!.completed!.filter((v) => Number.isInteger(v)) : []);
       setSpecial({
         'first-knot-step': fk ?? 0,
         course: Array.isArray(ac?.completed) ? ac!.completed!.length : 0,
@@ -173,13 +189,13 @@ export function Learn({ lessonId }: { lessonId?: string }) {
     });
     return () => { active = false; };
   }, [lessonId]);
-  if (lessonId === 'alpha-course') return <AlphaCourse />;
+  if (lessonId === 'alpha-course') return <AlphaCourse initialModule={subId ? Number(subId) : undefined} />;
   if (lessonId === 'first-knot') return <FirstKnot />;
   if (lessonId === 'knot-school') return <KnotSchool />;
   if (lessonId === 'first-alpha-row') return <FirstAlphaRow />;
   if (lessonId === 'two-color-switch') return <TwoColorSwitch />;
   if (lessonId === 'normal-candy' || lessonId === 'normal-chevron') return <NormalPractice key={lessonId} kind={lessonId === 'normal-candy' ? 'candy-stripe' : 'chevron'} />;
-  if (lessonId) {
+  if (lessonId && !lessonId.startsWith('path-')) {
     const i = LESSONS.findIndex((l) => l.id === lessonId);
     const L = LESSONS[i];
     if (!L) return <div className="page"><Header title={t('notFound')} back="learn" /></div>;
@@ -194,55 +210,94 @@ export function Learn({ lessonId }: { lessonId?: string }) {
 
   const fa = lang === 'fa';
   const entryProgress = (e: Entry): number => {
+    if (e.progressKey.startsWith('alpha-m')) {
+      const idx = Number(e.progressKey.slice(7)) - 1;
+      return courseModules.includes(idx) ? 1 : 0;
+    }
     if (SPECIAL_KEYS.includes(e.progressKey)) {
       if (e.progressKey === 'knot-school') return (special['knot-school'] ?? 0) / 4;
       return Math.min(1, (special[e.progressKey] ?? 0) / Math.max(1, e.max));
     }
     return Math.min(1, (progress[e.progressKey] ?? 0) / Math.max(1, e.max));
   };
-  const courseDone = (special.course ?? 0) >= 7;
+  const courseDone = courseModules.length >= 7 || (special.course ?? 0) >= 7;
   const nextEntry = !courseDone ? courseEntry : ALL_ENTRIES.find((e) => entryProgress(e) < 1) ?? courseEntry;
   const isDone = (e: Entry) => entryProgress(e) >= 0.999;
+  const renderEntry = (catId: string, e: Entry, idx: number, rec: Entry | undefined) => {
+    const pct = Math.round(entryProgress(e) * 100);
+    const doneEntry = pct >= 100;
+    const isRec = e.id === rec?.id;
+    return <button key={catId + ':' + e.id} type="button" className={'academy-item ' + (doneEntry ? 'done ' : '') + (isRec ? 'recommended' : '')} data-testid={e.testId ?? ('learn-item-' + e.id)} onClick={() => go('learn/' + e.route)}>
+      <span className="academy-art">{doneEntry ? '✓' : isRec ? '▶' : n(idx + 1)}</span>
+      <span className="academy-body">
+        <span className="academy-title"><b>{fa ? e.title.fa : e.title.en}</b><em className={'diff ' + e.difficulty}>{fa ? DIFF_LABEL[e.difficulty].fa : DIFF_LABEL[e.difficulty].en}</em>{isRec && !doneEntry && <em className="rec-badge">{fa ? 'پیشنهاد بعدی' : 'Recommended next'}</em>}</span>
+        <small className="muted">{fa ? e.desc.fa : e.desc.en}</small>
+        <span className="academy-meta"><small>{fa ? 'پیش‌نیاز' : 'Prerequisite'}: {fa ? e.prereq.fa : e.prereq.en}</small><span className="academy-progress"><i style={{ width: pct + '%' }} /><small>{doneEntry ? (fa ? 'کامل' : 'Complete') : pct > 0 ? `${n(pct)}٪` : (fa ? 'شروع‌نشده' : 'Not started')}</small></span></span>
+      </span>
+      <Icon name="fwd" />
+    </button>;
+  };
 
-  return (
-    <div className="page academy">
-      <Header title={t('learn')} />
-      <section className="card academy-hero" data-testid="academy-recommended">
-        <span className="studio-eyebrow">{fa ? 'از اینجا شروع کن' : 'RECOMMENDED NEXT'}</span>
-        <h2>{fa ? 'دوره مقدماتی آلفا — ۷ ماژول' : 'Alpha beginner course — 7 modules'}</h2>
-        <p>{fa ? 'بدون نیاز به دوره Normal. در پایان یک دستبند واقعی می‌بافی و پیشرفتت ذخیره می‌شود.' : 'No Normal course needed. Finish with a real executable bracelet and saved weaving progress.'}</p>
-        <div className="bar"><i style={{ width: (Math.min(7, special.course ?? 0) / 7) * 100 + '%' }} /></div>
-        <Btn block kind="primary" data-testid="alpha-course-start" onClick={() => go('learn/alpha-course')}>{courseDone ? (fa ? 'مرور دوره آلفا' : 'Review Alpha course') : (special.course ? (fa ? 'ادامه دوره آلفا' : 'Continue Alpha course') : (fa ? 'شروع دوره آلفا' : 'Start Alpha course'))}</Btn>
-        <div className="row-gap"><Btn kind="ghost" onClick={() => go('learn/first-knot')}>{fa ? 'اولین گره با نخ واقعی' : 'First knot with real thread'}</Btn><Btn kind="ghost" onClick={() => go('learn/knot-school')}>{fa ? 'مدرسه گره' : 'Knot School'}</Btn></div>
-      </section>
-      <div className="studio-tip">{fa ? 'می‌توانی مستقیم از آلفا شروع کنی. دروس Normal فقط وقتی پیشنهاد می‌شوند که واقعاً برای یادگیری راه‌راه معمولی لازم باشند.' : 'You can start directly with Alpha. Normal lessons are recommended only when you actually want classic Normal stripes.'}</div>
-      <nav className="academy-paths" aria-label={fa ? 'مسیرهای یادگیری' : 'Learning paths'}>
-        {CATEGORIES.map((cat) => <a key={cat.id} href={'#academy-' + cat.id} onClick={(e)=>{e.preventDefault();document.getElementById('academy-'+cat.id)?.scrollIntoView({behavior:'smooth',block:'start'});}}>{fa ? cat.title.fa : cat.title.en}</a>)}
-      </nav>
-      {CATEGORIES.map((cat) => {
-        const done = cat.entries.filter(isDone).length;
-        return <section key={cat.id} id={'academy-' + cat.id} className="academy-category" data-testid={'category-' + cat.id}>
-          <div className="academy-cat-head"><div><h3 className="section-title">{fa ? cat.title.fa : cat.title.en}</h3><p className="muted small">{fa ? cat.desc.fa : cat.desc.en}</p></div><span className="academy-count">{n(done)} / {n(cat.entries.length)}</span></div>
-          <div className="academy-list">
-            {cat.entries.map((e, idx) => {
-              const pct = Math.round(entryProgress(e) * 100);
-              const doneEntry = pct >= 100;
-              const rec = e.id === nextEntry.id;
-              return <button key={cat.id + ':' + e.id} type="button" className={'academy-item ' + (doneEntry ? 'done ' : '') + (rec ? 'recommended' : '')} data-testid={e.testId ?? ('learn-item-' + e.id)} onClick={() => go('learn/' + e.route)}>
-                <span className="academy-art">{doneEntry ? '✓' : rec ? '▶' : n(idx + 1)}</span>
-                <span className="academy-body">
-                  <span className="academy-title"><b>{fa ? e.title.fa : e.title.en}</b><em className={'diff ' + e.difficulty}>{fa ? DIFF_LABEL[e.difficulty].fa : DIFF_LABEL[e.difficulty].en}</em>{rec && !doneEntry && <em className="rec-badge">{fa ? 'پیشنهاد بعدی' : 'Recommended next'}</em>}</span>
-                  <small className="muted">{fa ? e.desc.fa : e.desc.en}</small>
-                  <span className="academy-meta"><small>{fa ? 'پیش‌نیاز' : 'Prerequisite'}: {fa ? e.prereq.fa : e.prereq.en}</small><span className="academy-progress"><i style={{ width: pct + '%' }} /><small>{doneEntry ? (fa ? 'کامل' : 'Complete') : pct > 0 ? `${n(pct)}٪` : (fa ? 'شروع‌نشده' : 'Not started')}</small></span></span>
-                </span>
-                <Icon name="fwd" />
-              </button>;
-            })}
-          </div>
-        </section>;
-      })}
-    </div>
-  );
+  // Compact learning-path overview; each category opens its own lesson page.
+  if (!lessonId) {
+    return (
+      <div className="page academy academy-overview">
+        <Header title={t('learn')} />
+        <section className="card academy-hero" data-testid="academy-recommended">
+          <span className="studio-eyebrow">{fa ? 'از اینجا شروع کن' : 'RECOMMENDED NEXT'}</span>
+          <h2>{fa ? 'دوره مقدماتی آلفا — ۷ ماژول' : 'Alpha beginner course — 7 modules'}</h2>
+          <p>{fa ? 'بدون نیاز به دوره Normal. از فهم آلفا تا بافت یک دستبند واقعی، قدم‌به‌قدم.':'No Normal course needed. From understanding Alpha to weaving a real bracelet, step by step.'}</p>
+          <div className="bar"><i style={{ width: (Math.min(7, courseModules.length) / 7) * 100 + '%' }} /></div>
+          <Btn block kind="primary" data-testid="alpha-course-start" onClick={() => go('learn/alpha-course')}>{courseDone ? (fa ? 'مرور دوره آلفا' : 'Review Alpha course') : (courseModules.length ? (fa ? 'ادامه دوره آلفا' : 'Continue Alpha course') : (fa ? 'شروع دوره آلفا' : 'Start Alpha course'))}</Btn>
+        </section>
+        <h3 className="section-title academy-overview-title">{fa ? 'مسیرهای یادگیری':'Learning paths'}</h3>
+        <div className="academy-path-grid">
+          {CATEGORIES.map((cat) => {
+            const done = cat.entries.filter(isDone).length;
+            const total = cat.entries.length;
+            return <button key={cat.id} type="button" className="academy-path-card academy-category" data-testid={'category-' + cat.id} onClick={() => go('learn/path-' + cat.id)}>
+              <span className="academy-path-icon" aria-hidden="true"><Icon name={cat.id==='knots'?'learn':cat.id==='normal'?'spool':cat.id==='alpha'?'star':cat.id==='flat'?'layers':cat.id==='finish'?'check':'library'} size={22}/></span>
+              <span className="academy-path-copy">
+                <b>{fa ? cat.title.fa : cat.title.en}</b>
+                <small>{fa ? cat.desc.fa : cat.desc.en}</small>
+              </span>
+              <span className="academy-path-meta"><span className="academy-progress"><i style={{width: Math.round(100 * done / Math.max(1, total)) + '%'}}/><small>{n(done)} / {n(total)}</small></span><Icon name="fwd" className="flipx" size={18}/></span>
+            </button>;
+          })}
+        </div>
+        <p className="muted small academy-overview-note">{fa ? 'می‌توانی مستقیم از آلفا شروع کنی؛ دوره Normal پیش‌نیاز آلفا نیست.':'You can start directly with Alpha — the Normal course is not a prerequisite.'}</p>
+      </div>
+    );
+  }
+
+  if (lessonId.startsWith('path-')) {
+    const cat = CATEGORIES.find((c) => 'path-' + c.id === lessonId);
+    if (!cat) return <div className="page"><Header title={t('notFound')} back="learn" /></div>;
+    const isAlpha = cat.id === 'alpha';
+    const list = isAlpha ? ALPHA_MODULES : cat.entries;
+    const rec = list.find((e) => entryProgress(e) < 1) ?? list[0];
+    const done = list.filter(isDone).length;
+    const coursePct = Math.round(100 * Math.min(7, courseModules.length) / 7);
+    return (
+      <div className="page academy path-page">
+        <Header title={fa ? cat.title.fa : cat.title.en} back="learn" sub={isAlpha ? (fa ? 'مسیر مستقل آلفا · بدون نیاز به Normal' : 'Independent Alpha path · no Normal course required') : (fa ? cat.desc.fa : cat.desc.en)} />
+        <div className="path-progress card">
+          <div><span>{fa ? 'پیشرفت این مسیر':'Path progress'}</span><b>{n(done)} / {n(list.length)}</b></div>
+          <div className="bar"><i style={{width: Math.round(100*done/Math.max(1,list.length)) + '%'}}/></div>
+        </div>
+        {isAlpha && <p className="muted small path-intro">{fa ? 'هفت گام روشن: آلفا را بفهم، نخ‌ها را آماده کن، ردیف اول، تغییر جهت، تعویض رنگ، آلفای تخت و تمام کردن دستبند.':'Seven clear steps: understand Alpha, prepare threads, first row, changing direction, colour switches, Flat Alpha and completing a bracelet.'}</p>}
+        <div className="academy-list path-list">
+          {list.map((e, idx) => renderEntry(cat.id, e, idx, rec))}
+        </div>
+        {isAlpha && <>
+          <h3 className="section-title path-subtitle">{fa ? 'تمرین‌های عملی':'Hands-on practice'}</h3>
+          <div className="academy-list">{ALPHA_PRACTICE.map((e, idx) => renderEntry('alpha-practice', e, idx, undefined))}</div>
+        </>}
+        {isAlpha && <div className="card path-course-card"><div className="grow"><b>{fa ? 'دوره کامل آلفا با پروژه واقعی':'Full Alpha course with a real project'}</b><small className="muted">{fa ? 'هر هفت ماژول در یک جریان با پیشرفت ذخیره‌شده.':'All seven modules in one guided flow with saved progress.'}</small><div className="bar"><i style={{width: coursePct + '%'}}/></div></div><Btn kind="primary" data-testid="alpha-course-start" onClick={()=>go('learn/alpha-course')}>{courseDone ? (fa ? 'مرور دوره':'Review course') : (courseModules.length ? (fa ? 'ادامه دوره':'Continue course') : (fa ? 'شروع دوره':'Start course'))}</Btn></div>}
+      </div>
+    );
+  }
+  return null;
 }
 
 function GuidedLesson({ lesson: L, next }: { lesson: typeof LESSONS[number]; next?: typeof LESSONS[number] }) {

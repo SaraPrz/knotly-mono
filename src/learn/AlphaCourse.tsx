@@ -160,7 +160,7 @@ const switchSettings = (flat: boolean): Partial<BraceletSettings> => ({
   carry: flat ? 'float' : 'inside', colorSwitch: flat ? 'flat' : 'regular', introduceWhenNeeded: true, baseColor: 0,
 });
 
-export function AlphaCourse() {
+export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) {
   const { lang, t, n, settings, saveProject, projects } = useStore();
   const fa = lang === 'fa';
   const [ready, setReady] = useState(false);
@@ -184,11 +184,21 @@ export function AlphaCourse() {
       if (!Array.isArray(merged.completed)) merged.completed = [];
       if (!merged.checks || typeof merged.checks !== 'object') merged.checks = {};
       if (merged.design !== 'stripe') merged.design = 'heart';
+      if (Number.isFinite(initialModule)) {
+        merged.module = Math.max(0, Math.min(MODULES - 1, (initialModule as number) - 1));
+        merged.step = 0;
+      }
       setP(merged);
       setReady(true);
     });
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    if (!ready || !Number.isFinite(initialModule)) return;
+    const target = Math.max(0, Math.min(MODULES - 1, (initialModule as number) - 1));
+    setP((prev) => prev.module === target ? prev : { ...prev, module: target, step: 0 });
+  }, [initialModule, ready]);
 
   const persist = async (next: CourseProgress) => {
     setP(next);

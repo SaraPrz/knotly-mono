@@ -131,7 +131,7 @@ function ProjectInner({ proj }: { proj: Project }) {
       [t('technique'), `${b.straightEdges ? t('straightEdges') : t('normalEdges')} · ${b.carry === 'inside' ? t('carryInside') : t('carryFloat')}${plan.colorSwitch==='flat'?' · Flat Alpha':''}`],
     ] as [string, string][],
     threadsTitle: t('materials'),
-    threads: meas.threads.map((th) => [plan.palette[th.color], threadLabel(th), `${n(th.count)} × ${n(th.lengthCm)} ${t('cm')}`] as [string, string, string]),
+    threads: meas.threads.map((th) => [plan.palette[th.color], threadLabel(th), `${n(th.count)} × ${n(th.lengthCm)} ${t('cm')}${th.role === 'leading' && th.pieces > 1 ? ` (${th.pieces} × ${th.practicalStartCm} cm starts)` : ''}`] as [string, string, string]),
     gridTitle: t('patternGrid'),
     rowsTitle: t('writtenRows'),
     notes: [t('noteEstimates'), t('noteGrid'), t('noteEdges'), t('noteCarry'), ...(plan.colorSwitch==='flat'?[lang==='fa'?'آلفای تخت: در تعویض رنگ داخل رج، نخ قبلی بین دو نیم‌گره رنگ جدید قرار می‌گیرد؛ در لبه‌ها تعویض عادی است. راهنمای مرحله‌ای را ببینید.':'Flat Alpha: at interior colour switches sandwich the old thread between the new thread’s two half-hitches; use regular switches on edges. See the guided coach.']:[])],
@@ -197,7 +197,7 @@ function ProjectInner({ proj }: { proj: Project }) {
         <p className="muted small">{lang==='fa'?'طول‌ها تخمینی‌اند. نخ‌ها را با توجه به کشش و ضخامت واقعی کمی بلندتر ببرید.':'Lengths are estimates. Allow extra for your actual tension and thread thickness.'}</p>
         <div className="mono-estimate"><span><b>{n(meas.widthCm,1)}</b> {t('cm')}</span><span><b>{n(meas.baseStrings)}</b> {t('baseStrings')}</span><span><b>{fmtMinutes(meas.minutesLow,lang)}–{fmtMinutes(meas.minutesHigh,lang)}</b></span></div>
         <div className="studio-check-progress"><small>{n(prepared.length)} / {n(meas.threads.length+2)} {lang==='fa'?'آماده':'ready'}</small><div className="bar"><i style={{width:100*prepared.length/(meas.threads.length+2)+'%'}}/></div></div>
-        <div className="studio-checklist">{meas.threads.map((th,i)=><label key={i}><input type="checkbox" checked={prepared.includes('t'+i)} onChange={()=>tick('t'+i)} data-testid={'material-'+i}/><ColorDot hex={plan.palette[th.color]} letter={th.role==='base'?'|':letter(th.color)}/><span><b>{threadLabel(th)}</b><small dir="ltr">{n(th.count)} × {n(th.lengthCm)} {t('cm')}</small></span></label>)}
+        <div className="studio-checklist">{meas.threads.map((th,i)=><label key={i}><input type="checkbox" checked={prepared.includes('t'+i)} onChange={()=>tick('t'+i)} data-testid={'material-'+i}/><ColorDot hex={plan.palette[th.color]} letter={th.role==='base'?'|':letter(th.color)}/><span><b>{threadLabel(th)}</b><small>{th.role === 'base' ? <span dir="ltr">{n(th.count)} × {n(th.lengthCm)} {t('cm')}</span> : <><span dir="ltr">{lang === 'fa' ? `نیاز تخمینی ${n(th.lengthCm)} cm` : `est. ${n(th.lengthCm)} cm`}</span> · <span dir="ltr">{lang === 'fa' ? `شروع ${n(th.pieces)} × ${n(th.practicalStartCm)} cm` : `start ${n(th.pieces)} × ${n(th.practicalStartCm)} cm`}</span></>}</small></span></label>)}
           <label><input type="checkbox" checked={prepared.includes('tools')} onChange={()=>tick('tools')}/><Icon name="ruler"/><span>{lang==='fa'?'قیچی، متر و چسب یا تخته‌شاسی':'Scissors, ruler and tape or clipboard'}</span></label>
           <label><input type="checkbox" checked={prepared.includes('setup')} onChange={()=>tick('setup')}/><Icon name="spool"/><span>{lang==='fa'?'نخ‌های پایه را به ترتیب ثابت کرده‌ام':'Base strings secured and arranged'}</span></label>
         </div>
@@ -250,12 +250,13 @@ function ProjectInner({ proj }: { proj: Project }) {
           {meas.threads.map((th, i) => (
             <li key={i}>
               <ColorDot hex={plan.palette[th.color]} letter={th.role === 'base' ? '|' : letter(th.color)} />
-              <span className="grow">{threadLabel(th)}</span>
-              <b dir="ltr">{n(th.count)} × {n(th.lengthCm)} {t('cm')}</b>
+              <span className="grow">{threadLabel(th)}<small className="d-block muted">{th.role === 'leading' && th.pieces > 1 ? (lang === 'fa' ? `مصرف تخمینی ${n(th.lengthCm)} cm · شروع عملی ${n(th.pieces)} × ${n(th.practicalStartCm)} cm` : `estimated ${n(th.lengthCm)} cm · start ${n(th.pieces)} × ${n(th.practicalStartCm)} cm`) : (lang === 'fa' ? `مصرف تخمینی ${n(th.lengthCm)} cm` : `estimated ${n(th.lengthCm)} cm`)}</small></span>
+              <b dir="ltr">{n(th.count)} × {th.role === 'leading' && th.pieces > 1 ? `${n(th.pieces)} × ${n(th.practicalStartCm)}` : n(th.lengthCm)} {t('cm')}</b>
             </li>
           ))}
         </ul>
         <p className="muted small">{t('materialsNote')}</p>
+        <div className="thread-join-tip"><b>{lang === 'fa' ? 'نخ گره‌زن بلندتر از ۲ متر' : 'Working thread longer than 2 m'}</b><p>{lang === 'fa' ? 'تکه‌های حدود ۲ متری ببر. وقتی ۱۵ سانتی‌متر ماند، تکه جدید را با ۶ سانتی‌متر هم‌پوشانی پشت کار وصل کن و دنباله‌ها را زیر گره‌های بعدی پنهان کن.' : 'Cut pieces of about 2 m. When about 15 cm remains, join the next piece at the back with a 6 cm overlap and hide the tails under the next knots.'}</p></div>
       </section>
 
       <section className="card">

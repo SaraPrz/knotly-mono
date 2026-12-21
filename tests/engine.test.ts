@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { buildPlan, validatePlan, rowRuns, simulateSide, gapBefore, gapAfter } from '../src/core/engine';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION, motifToWeave, weaveToArt } from '../src/core/compose';
 import { measure } from '../src/core/calc';
+import { MAX_WORKING_PIECE_CM } from '../src/core/calc';
 import { buildBracelet } from '../src/core/bracelet-spec';
 import { fitBracelet, solveSection, sectionPerimeter } from '../src/core/wrist-geometry';
 import { wristCamera, projectWorld } from '../src/core/wrist-scene';
@@ -421,22 +422,56 @@ test('bundled hand reference mesh is present and wrist-normalised', () => {
 });
 
 
-test('3D hand framing depends on wrist and zoom only, never bracelet width', () => {
+test('3D hand framing uses one fixed viewing scale across wrist sizes and widths', () => {
+  const base = handView(16, 1);
   for (const wristCm of [14, 16, 18, 20]) {
-    const frames = [1.5, 2.4, 3.6, 4.8].map((widthCm) => {
+    for (const widthCm of [2.4, 3.6, 4.8]) {
       const fit = fitBracelet({ wristCm, widthCm, wovenCm: 14.5, closure: 'braids' });
-      return handView(fit.wrist.circumferenceCm, 1);
-    });
-    for (const f of frames.slice(1)) {
-      assert.ok(Math.abs(f.distance - frames[0].distance) < 1e-12);
-      assert.ok(Math.abs(f.targetY - frames[0].targetY) < 1e-12);
-      assert.ok(Math.abs(f.scale - frames[0].scale) < 1e-12);
+      const f = handView(fit.wrist.circumferenceCm, 1);
+      // Same explicit zoom => identical camera framing; wrist size only scales the hand.
+      assert.ok(Math.abs(f.distance - base.distance) < 1e-12, 'wrist must not auto-zoom the camera');
+      assert.ok(Math.abs(f.targetY - base.targetY) < 1e-12);
+      assert.ok(Math.abs(f.viewHeight - base.viewHeight) < 1e-12);
+      assert.ok(Math.abs(f.scale * HAND_MESH_WRIST_CM - wristCm) < 1e-9, 'hand scale follows wrist circumference');
     }
     assert.ok(handView(wristCm, 1.5).distance < handView(wristCm, 1).distance, 'zoom in reduces camera distance');
-    assert.ok(handView(wristCm + 2, 1).distance > handView(wristCm, 1).distance, 'larger wrist zooms out to fit the hand');
   }
+  assert.ok(handView(18, 1).scale > handView(16, 1).scale && handView(14, 1).scale < handView(16, 1).scale, 'hand grows/shrinks with wrist');
 });
 
+
+test('wrist changes never alter physical bracelet width, base strings or band axial width', () => {
+  const motif = ops.fromAscii(['11111111', '11111111', '10000001', '10000001', '11111111'], { '1': 1 }, ['#f3ead8', '#d7262c'], 0);
+  for (const strings of [8, 12, 16]) {
+    const widths = [14, 16, 18, 20].map((wristCm) => {
+      const b = { ...defaultBracelet(), wristCm, orientation: 'horizontal' as const, lengthMode: 'manual' as const, wovenLengthCm: 16, layout: 'single' as const, baseColor: 0 };
+      // Set explicit width request through base string count: motif cols = base strings; use vertical orientation for N strings.
+      const m = { ...motif, w: strings, h: 5, cells: Array.from({ length: strings * 5 }, (_, i) => (i % strings === 0 || i % strings === strings - 1 || i < strings || i >= strings * 4) ? 1 : 0) };
+      const built = buildBracelet(m, b, DEFAULT_CALIBRATION);
+      const fit = fitBracelet({ wristCm, widthCm: built.meas.widthCm, wovenCm: built.meas.lengthCm, closure: 'braids' });
+      const rows = handBandProfiles(fit, wristCm);
+      const axial = rows[rows.length - 1].y - rows[0].y;
+      return { strings: built.spec.baseStrings, widthCm: built.spec.achievableWidthCm, knots: built.spec.knots, axial };
+    });
+    for (const w of widths.slice(1)) {
+      assert.ok(Math.abs(w.widthCm - widths[0].widthCm) < 1e-9, 'width must not change with wrist');
+      assert.equal(w.strings, widths[0].strings, 'base strings fixed');
+      assert.ok(Math.abs(w.axial - widths[0].axial) < 1e-9, 'band axial width fixed in cm');
+    }
+  }
+  // Auto-fit woven length adapts to wrist while width stays fixed.
+  const motifPlain = ops.fromAscii(['1111', '1111', '1111', '1111'], { '1': 1 }, ['#f3ead8', '#d7262c'], 0);
+  const build = (wristCm: number) => buildBracelet(motifPlain, { ...defaultBracelet(), wristCm, orientation: 'horizontal' as const, lengthMode: 'auto' as const, layout: 'single' as const, baseColor: 0 }, DEFAULT_CALIBRATION);
+  const a = build(14), b = build(20);
+  assert.ok(Math.abs(a.spec.achievableWidthCm - b.spec.achievableWidthCm) < 1e-9, 'auto-fit width fixed');
+  assert.equal(a.spec.baseStrings, b.spec.baseStrings);
+  assert.ok(b.spec.wovenLengthCm > a.spec.wovenLengthCm, 'auto-fit length adapts to wrist');
+  for (const widthCm of [2.4, 3.6, 4.8]) {
+    const fit = fitBracelet({ wristCm: 16, widthCm, wovenCm: 14, closure: 'braids' });
+    const rows = handBandProfiles(fit, 16);
+    assert.ok(Math.abs((rows[rows.length - 1].y - rows[0].y) - widthCm) < 1e-9, 'band rows span exact physical width');
+  }
+});
 
 test('anatomical hand scale matches the user wrist and band profile follows it without spikes or clipping', () => {
   assert.ok(HAND_MESH_WRIST_CM > 9 && HAND_MESH_WRIST_CM < 15, `measured mesh wrist ${HAND_MESH_WRIST_CM} cm`);
@@ -462,5 +497,22 @@ test('anatomical hand scale matches the user wrist and band profile follows it w
         assert.ok(Math.abs(rows[j].b - rows[j - 1].b) < 1.2);
       }
     }
+  }
+});
+
+
+test('long working threads report estimated need and practical starting pieces', () => {
+  // Wide, long two-colour piece: one colour needs well over 2 m.
+  const rows = Array.from({ length: 30 }, (_, y) => Array.from({ length: 16 }, (_, x) => ((x + y) % 2 ? '1' : '0')).join(''));
+  const motif = ops.fromAscii(rows, { '1': 1 }, ['#f3ead8', '#d7262c'], 0);
+  const built = buildBracelet(motif, { ...defaultBracelet(), wristCm: 16, orientation: 'horizontal', lengthMode: 'manual', wovenLengthCm: 20, layout: 'single', baseColor: 0 }, DEFAULT_CALIBRATION);
+  const m = measure(built.plan, { ...defaultBracelet(), wristCm: 16, orientation: 'horizontal', lengthMode: 'manual', wovenLengthCm: 20, layout: 'single', baseColor: 0 }, DEFAULT_CALIBRATION.standard);
+  const leading = m.threads.filter((t) => t.role === 'leading');
+  assert.ok(leading.some((t) => t.lengthCm > MAX_WORKING_PIECE_CM), 'fixture should require joining guidance');
+  for (const t of m.threads) {
+    assert.ok(t.pieces >= 1);
+    assert.ok(t.practicalStartCm >= t.lengthCm / t.pieces - 1e-9, 'practical pieces cover estimated need');
+    if (t.role === 'leading') assert.ok(t.practicalStartCm <= MAX_WORKING_PIECE_CM, 'practical start is a manageable single piece');
+    else { assert.equal(t.pieces, 1); assert.equal(t.practicalStartCm, t.lengthCm); }
   }
 });
