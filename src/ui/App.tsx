@@ -38,7 +38,9 @@ function Shell() {
     case 'settings': page = <Settings />; break;
     default: page = <Home />;
   }
-  const tab = a === undefined ? 'home' : a === 'create' || a === 'edit' ? 'create' : a === 'library' ? 'library' : a === 'projects' || a === 'project' || a === 'weave' ? 'projects' : a === 'learn' ? 'learn' : '';
+  // Four primary destinations: Home, Create, Projects, Learn. Library is a
+  // sub-flow of Create/Home and Settings is reached from the Home header.
+  const tab = a === undefined ? 'home' : a === 'create' || a === 'edit' ? 'create' : a === 'library' ? 'home' : a === 'projects' || a === 'project' || a === 'weave' ? 'projects' : a === 'learn' ? 'learn' : '';
   return (
     <div className={`app ${full ? 'fullscreen' : ''}`}>
       {offline && <div className="offline-pill"><Icon name="wifiOff" size={14} /> {t('offline')}</div>}
@@ -55,7 +57,6 @@ function Shell() {
           {[
             ['home', '', 'home', t('home')],
             ['create', 'create', 'create', t('create')],
-            ['library', 'library', 'library', t('library')],
             ['projects', 'projects', 'spool', t('projects')],
             ['learn', 'learn', 'learn', t('learn')],
           ].map(([k, path, icon, label]) => (

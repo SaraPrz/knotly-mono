@@ -216,9 +216,12 @@ export function Learn({ lessonId }: { lessonId?: string }) {
         <div className="row-gap"><Btn kind="ghost" onClick={() => go('learn/first-knot')}>{fa ? 'اولین گره با نخ واقعی' : 'First knot with real thread'}</Btn><Btn kind="ghost" onClick={() => go('learn/knot-school')}>{fa ? 'مدرسه گره' : 'Knot School'}</Btn></div>
       </section>
       <div className="studio-tip">{fa ? 'می‌توانی مستقیم از آلفا شروع کنی. دروس Normal فقط وقتی پیشنهاد می‌شوند که واقعاً برای یادگیری راه‌راه معمولی لازم باشند.' : 'You can start directly with Alpha. Normal lessons are recommended only when you actually want classic Normal stripes.'}</div>
+      <nav className="academy-paths" aria-label={fa ? 'مسیرهای یادگیری' : 'Learning paths'}>
+        {CATEGORIES.map((cat) => <a key={cat.id} href={'#academy-' + cat.id} onClick={(e)=>{e.preventDefault();document.getElementById('academy-'+cat.id)?.scrollIntoView({behavior:'smooth',block:'start'});}}>{fa ? cat.title.fa : cat.title.en}</a>)}
+      </nav>
       {CATEGORIES.map((cat) => {
         const done = cat.entries.filter(isDone).length;
-        return <section key={cat.id} className="academy-category" data-testid={'category-' + cat.id}>
+        return <section key={cat.id} id={'academy-' + cat.id} className="academy-category" data-testid={'category-' + cat.id}>
           <div className="academy-cat-head"><div><h3 className="section-title">{fa ? cat.title.fa : cat.title.en}</h3><p className="muted small">{fa ? cat.desc.fa : cat.desc.en}</p></div><span className="academy-count">{n(done)} / {n(cat.entries.length)}</span></div>
           <div className="academy-list">
             {cat.entries.map((e, idx) => {

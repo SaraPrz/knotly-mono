@@ -177,7 +177,20 @@ function ProjectInner({ proj }: { proj: Project }) {
 
       <BraceletPreview grid={comp.grid} plan={plan} aspect={d.aspect} closure={b.closure} baseColor={plan.palette[plan.baseColor]} name={proj.name} />
 
-      <div className="studio-progress"><span className="complete"><i>✓</i>{lang==='fa'?'تصویر':'Image'}</span><span className="complete"><i>✓</i>{lang==='fa'?'طراحی':'Design'}</span><span className="current-step"><i>3</i>{lang==='fa'?'آماده‌سازی':'Prepare'}</span></div>
+      <section className="project-hub card" data-testid="project-hub">
+        <div className="project-hub-copy">
+          <span className="studio-eyebrow">{proj.progress.done ? 'COMPLETED' : started ? 'IN PROGRESS' : 'READY TO WEAVE'}</span>
+          <h2>{proj.progress.done ? t('finished') : started ? (lang==='fa'?'ادامه بافت':'Continue weaving') : (lang==='fa'?'شروع بافت':'Start weaving')}</h2>
+          {started || proj.progress.done ? <><div className="bar"><i style={{width:pct+'%'}}/></div><small className="muted">{n(pct)}% · {n(proj.progress.knot)} / {n(plan.knots.length)} {lang==='fa'?'گره':'knots'}</small></> : <p>{lang==='fa'?'نخ‌ها را آماده کن و اولین گره را با مربی بزن.':'Prepare your threads and tie the first knot with the coach.'}</p>}
+        </div>
+        <Btn kind="primary" icon="spool" block onClick={async () => { if (proj.status === 'design') await saveProject({ ...proj, status: 'weaving' }, { thumb: false }); go(`weave/${proj.id}`); }} data-testid="start-weaving">
+          {proj.progress.done ? t('reviewWeaving') : started ? t('continueWeaving', { p: pct }) : t('startWeaving')}
+        </Btn>
+        <div className="project-hub-tools">
+          <Btn small icon="ruler" onClick={() => setFitOpen(true)} data-testid="project-fit">{lang==='fa'?'روی مچ ببین':'Preview on wrist'}</Btn>
+          <Btn small icon="print" onClick={() => setActualOpen(true)} data-testid="project-actual-size">{lang==='fa'?'اندازه واقعی':'Actual size'}</Btn>
+        </div>
+      </section>
       <section className="card studio-prepare">
         <span className="studio-eyebrow">{lang==='fa'?'پیش از اولین گره':'BEFORE THE FIRST KNOT'}</span>
         <h2>{lang==='fa'?'۱. نخ‌ها را آماده کن':'1. Prepare your threads'}</h2><p>{lang==='fa'?'نخ پایه ثابت است؛ نخ رنگی جداگانه دور آن گره می‌زند.':'Base strings stay fixed; separate working threads tie around them.'}</p>
@@ -190,18 +203,12 @@ function ProjectInner({ proj }: { proj: Project }) {
         </div>
         <div className="prepare-summary"><span><b>{n(meas.baseStrings)}</b> {lang==='fa'?'نخ پایه':'base strings'}</span><span><b>{n(meas.leadingStrings)}</b> {lang==='fa'?'نخ گره‌زن':'working threads'}</span><span><b>{n(meas.colors)}</b> {lang==='fa'?'رنگ':'colours'}</span></div>
         <p className="muted small">{lang==='fa'?'هر رنگ گره‌زن یک نخ بلند است. اگر کلاف کوتاه‌تر بود، یک تکه جدید را پشت کار وصل کن.':'Each working colour is one long thread. If your skein is shorter, join a new piece at the back.'}</p>
-        <h3>{lang==='fa'?'۲. قبل از شروع بافت':'2. Before weaving'}</h3><div className="journey-tools"><Btn small onClick={()=>go('learn/first-knot')}>{lang==='fa'?'هیچ گره‌ای بلد نیستم':'I have never tied a knot'}</Btn><Btn small onClick={()=>go('learn/alpha')}>{lang==='fa'?'آشنایی با آلفا':'Understand Alpha'}</Btn></div><Btn small kind="ghost" onClick={()=>go('learn/prep')}>{lang==='fa'?'چطور نخ‌ها را آماده کنم؟':'How to prepare the threads'}</Btn>
-              <div className="cta-row">
-        <Btn kind="primary" icon="spool" block onClick={async () => { if (proj.status === 'design') await saveProject({ ...proj, status: 'weaving' }, { thumb: false }); go(`weave/${proj.id}`); }} data-testid="start-weaving">
-          {proj.progress.done ? t('reviewWeaving') : started ? t('continueWeaving', { p: pct }) : t('startWeaving')}
-        </Btn>
-        <Btn icon="pencil" onClick={() => go(`edit/${proj.id}`)}>{t('editPattern')}</Btn>
-        <Btn icon="ruler" onClick={() => setFitOpen(true)} data-testid="project-fit">{lang==='fa'?'روی مچ ببین':'See on a wrist'}</Btn>
-        <Btn icon="print" onClick={() => setActualOpen(true)} data-testid="project-actual-size">{lang==='fa'?'اندازه واقعی':'Actual size'}</Btn>
-      </div>
-
-
-        <p className="muted small">{lang==='fa'?'چک‌لیست اختیاری است؛ اگر آماده‌ای، بافت را شروع کن.':'The checklist is optional; start when you are ready.'}</p>
+        <p className="muted small">{lang==='fa'?'چک‌لیست اختیاری است؛ اگر آماده‌ای، از کارت بالا بافت را شروع یا ادامه بده.':'The checklist is optional; start or continue weaving from the card above.'}</p>
+        <div className="project-design-note">
+          <span>{lang==='fa'?'تغییر طرح از بافت جدا است. ویرایش الگو معمولاً پیشرفت بافت را نگه می‌دارد؛ تغییر عرض یا تنظیمات پایه فقط با تأیید تو پیشرفت را بازنشانی می‌کند.':'Design editing is separate from weaving. Editing the pattern keeps your progress; width or base-setting changes reset it only after you confirm.'}</span>
+          <Btn small icon="pencil" onClick={() => go(`edit/${proj.id}`)} data-testid="project-edit-pattern">{lang==='fa'?'ویرایش طرح':'Edit design'}</Btn>
+        </div>
+        <div className="journey-tools"><Btn small onClick={()=>go('learn/first-knot')}>{lang==='fa'?'هیچ گره‌ای بلد نیستم':'I have never tied a knot'}</Btn><Btn small onClick={()=>go('learn/alpha-course')}>{lang==='fa'?'آشنایی با آلفا':'Learn Alpha'}</Btn><Btn small kind="ghost" onClick={()=>go('learn/prep')}>{lang==='fa'?'آماده کردن نخ‌ها':'Thread prep guide'}</Btn></div>
       </section>
 
       {d.issues.length === 0 ? (

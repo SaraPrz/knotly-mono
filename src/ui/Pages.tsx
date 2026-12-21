@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, go, newProject, derive, APP_VERSION, makeThumb } from './store';
 import { Btn, Header, IconBtn, Seg, Toggle, Badge, Empty, BraceletPreview, Sheet } from './components';
 import { Icon } from './icons';
@@ -6,7 +6,7 @@ import { LIBRARY, type LibraryItem } from '../core/library';
 import { defaultBracelet } from '../core/compose';
 import { exportProjectsJSON, parseProjectsJSON } from '../core/exports';
 import { downloadBlob } from '../core/render';
-import { uid } from '../core/storage';
+import { getKV, uid } from '../core/storage';
 import type { Project } from '../core/types';
 import { CalibrationSheet } from './Project';
 import { LESSONS } from '../learn/lessons';
@@ -14,70 +14,62 @@ import { LESSONS } from '../learn/lessons';
 // ---------------- Home ----------------
 export function Home() {
   const { t, n, projects, settings, lang } = useStore();
-  const active = projects.filter((p) => p.status === 'weaving' && !p.progress.done).sort((a, b) => b.progress.updatedAt - a.progress.updatedAt)[0];
+  const fa = lang === 'fa';
+  const active = projects.filter((p) => !p.progress.done && (p.progress.knot > 0 || p.status === 'design' || p.status === 'weaving')).sort((a, b) => (b.progress.updatedAt || b.updatedAt) - (a.progress.updatedAt || a.updatedAt))[0];
+  const activeTotal = useMemo(() => {
+    if (!active) return 1;
+    try { return derive(active, settings.calibration).plan.knots.length; } catch { return 1; }
+  }, [active, settings.calibration]);
+  const activePct = active ? (active.progress.done ? 100 : Math.min(100, Math.round(100 * active.progress.knot / Math.max(1, activeTotal)))) : 0;
   const hero = useMemo(() => {
     const item = LIBRARY.find((l) => l.id === 'crescent-moon')!;
     const p = newProject('hero', item.motif, {}, { layout: 'repeat', repeatGap: 2 });
     return derive(p, settings.calibration);
   }, [settings.calibration]);
   return (
-    <div className="page home">
+    <div className="page home home-clean">
       <header className="home-head">
         <div className="brand">
           <Logo />
-          <div>
-            <h1>Knotly Mono</h1>
-            <p className="muted">{t('tagline')}</p>
-          </div>
+          <div><h1>Knotly Mono</h1></div>
         </div>
         <IconBtn icon="settings" label={t('settings')} onClick={() => go('settings')} />
       </header>
 
-      <section className="studio-hero">
-        <div className="studio-hero-copy"><span className="studio-eyebrow">{lang==='fa'?'استودیوی کوچک بافت تو':'YOUR LITTLE WEAVING STUDIO'}</span>
-          <h2>{lang==='fa'?'از یک تصویر،\nتا یک دستبند.':'A picture.\nA thousand tiny knots.'}</h2>
-          <p>{lang==='fa'?'طرح دلخواهت را انتخاب کن، به الگوی واقعی تبدیلش کن و گره به گره بباف.':'Turn something you love into a bracelet you make yourself.'}</p>
-          <Btn kind="primary" icon="image" block onClick={()=>go('create')} data-testid="cta-create">{lang==='fa'?'ساخت از روی تصویر':'Design from a picture'}</Btn>
+      <section className="home-create">
+        <div className="home-create-copy">
+          <span className="studio-eyebrow">{fa ? 'دستبند آلفا از تصویر خودت' : 'ALPHA BRACELETS FROM YOUR PICTURE'}</span>
+          <h2>{fa ? 'یک تصویر را به دستبند تبدیل کن.' : 'Turn a picture into a bracelet.'}</h2>
+          <p>{fa ? 'تصویر را اضافه کن، اندازه را انتخاب کن و گره‌به‌گره با راهنمای گام‌به‌گام بباف.' : 'Add a picture, choose the size, and weave it knot by knot with a step-by-step coach.'}</p>
+          <Btn kind="primary" icon="image" block onClick={() => go('create')} data-testid="cta-create">{fa ? 'ساخت دستبند' : 'Create a bracelet'}</Btn>
+          <button className="home-pattern-link" onClick={() => go('library')}>{fa ? 'یا از یک طرح آماده شروع کن' : 'Or start from a ready-made pattern'} <span aria-hidden="true">→</span></button>
         </div>
-        <div className="studio-hero-art" dir="ltr"><div className="studio-thread thread-a"/><div className="studio-thread thread-b"/><div className="studio-thread thread-c"/><BraceletPreview grid={hero.comp.grid} plan={hero.plan} aspect={hero.aspect} closure="braids" baseColor={hero.plan.palette[0]} name="hero" compact/><span>{lang==='fa'?'یک گره در هر پیکسل':'ONE KNOT PER PIXEL'}</span></div>
+        <div className="home-create-art" dir="ltr"><BraceletPreview grid={hero.comp.grid} plan={hero.plan} aspect={hero.aspect} closure="braids" baseColor={hero.plan.palette[0]} name="hero" compact /></div>
       </section>
-      <button className="studio-learn-card" data-testid="cta-learn" onClick={()=>go('learn/first-knot')}>
-        <svg viewBox="0 0 96 96" aria-hidden="true"><path d="M56 8v80" stroke="#688b9b" strokeWidth="9" strokeLinecap="round"/><path d="M16 12C16 50 80 20 80 48S24 79 25 48Q26 26 56 52L80 85" fill="none" stroke="#c47b58" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round"/><path d="M56 38v18" stroke="#688b9b" strokeWidth="9" strokeLinecap="round"/><path d="M27 48q10-12 29 4" fill="none" stroke="#c47b58" strokeWidth="9" strokeLinecap="round"/></svg>
-        <span><small>{lang==='fa'?'برای شروع از صفر':'NEW TO WEAVING?'}</small><b>{lang==='fa'?'اولین گره‌ات را بباف':'Make your first knot'}</b><span>{lang==='fa'?'دو نخ، چند دقیقه، آموزش عملی.':'Two threads. A few minutes. Real practice.'}</span></span><Icon name="fwd" className="flipx"/>
-      </button>
 
       {active && (
-        <section className="card continue" onClick={() => go(`weave/${active.id}`)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go(`weave/${active.id}`);}}} role="button" tabIndex={0}>
-          {active.thumb && <img src={active.thumb} alt="" />}
+        <section className="home-continue card" data-testid="home-continue">
+          <div className="home-continue-thumb" dir="ltr">{active.thumb ? <img src={active.thumb} alt="" /> : <Icon name="spool" />}</div>
           <div className="grow">
-            <div className="muted small">{t('continueWhere')}</div>
+            <span className="studio-eyebrow">{active.progress.knot > 0 ? (fa ? 'ادامه بافت' : 'CONTINUE WEAVING') : (fa ? 'پروژه باز' : 'OPEN PROJECT')}</span>
             <b>{active.name}</b>
-            <div className="bar"><i style={{ width: Math.round(100 * active.progress.knot / Math.max(1, derive(active, settings.calibration).plan.knots.length)) + '%' }} /></div>
+            <div className="bar"><i style={{ width: activePct + '%' }} /></div>
+            <small className="muted">{active.progress.knot > 0 ? (fa ? `${n(activePct)}٪ بافته شده` : `${n(activePct)}% woven`) : (fa ? 'آماده شروع' : 'Ready to start')}</small>
           </div>
-          <Icon name="fwd" className="flipx" />
+          <Btn kind="primary" onClick={() => go(active.progress.knot > 0 ? `weave/${active.id}` : `project/${active.id}`)}>{active.progress.knot > 0 ? (fa ? 'ادامه' : 'Continue') : (fa ? 'باز کردن' : 'Open')}</Btn>
         </section>
       )}
 
-      <section>
-        <div className="section-head"><h3 className="section-title">{t('quickStart')}</h3></div>
-        <div className="quick">
-          <button className="quick-item" onClick={() => go('learn/forward')}><Icon name="learn" /><span>{t('learnKnots')}</span></button>
-          <button className="quick-item" onClick={() => go('library')}><Icon name="library" /><span>{t('browsePatterns')}</span></button>
-          <button className="quick-item" onClick={() => go('learn/practice')}><Icon name="star" /><span>{t('practiceProjects')}</span></button>
-          <button className="quick-item" onClick={() => go('projects')}><Icon name="spool" /><span>{t('myProjects')}</span></button>
+      <section className="home-learn card" data-testid="home-learn">
+        <div className="home-learn-mark" aria-hidden="true"><Icon name="learn" size={28} /></div>
+        <div className="grow">
+          <span className="studio-eyebrow">{fa ? 'تازه شروع کرده‌ای؟' : 'NEW TO WEAVING?'}</span>
+          <h2>{fa ? 'با یک درس کوتاه شروع کن.' : 'Start with one short lesson.'}</h2>
+          <p>{fa ? 'مدرسه گره، دوره مستقل آلفا و تمرین‌های عملی با نخ واقعی.' : 'Knot basics, an independent Alpha course, and hands-on practice with real thread.'}</p>
         </div>
+        <Btn kind="soft" onClick={() => go('learn')} data-testid="cta-learn">{fa ? 'شروع یادگیری' : 'Start learning'}</Btn>
       </section>
-
-      <section>
-        <div className="section-head">
-          <h3 className="section-title">{t('featured')}</h3>
-          <button className="link" onClick={() => go('library')}>{t('seeAll')}</button>
-        </div>
-        <div className="hscroll">
-          {LIBRARY.slice(2, 9).map((it) => <LibCard key={it.id} item={it} />)}
-        </div>
-      </section>
-      <p className="muted small center">{t('offlineNote')} · v{APP_VERSION} · {lang === 'fa' ? n(projects.length) + ' پروژه' : projects.length + ' projects'}</p>
+      <p className="muted small center home-version">{t('offlineNote')} · v{APP_VERSION}</p>
     </div>
   );
 }
@@ -178,24 +170,36 @@ function LibraryDetail({ item }: { item: LibraryItem }) {
 }
 
 // ---------------- Projects ----------------
+export type ProjectStage = 'draft' | 'ready' | 'weaving' | 'done';
+export function projectStage(p: Project): ProjectStage {
+  if (p.progress.done) return 'done';
+  if (p.progress.knot > 0 || (p.progress.action ?? 0) > 0) return 'weaving';
+  return 'ready';
+}
+
 export function ProjectList({ filter, sort = 'recent' }: { filter: (p: Project) => boolean; sort?: 'recent' | 'name' | 'progress' }) {
-  const { projects, t, n, settings } = useStore();
-  const list = projects.filter(filter).sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'progress' ? b.progress.knot - a.progress.knot : b.updatedAt - a.updatedAt));
+  const { lang, t, n, settings } = useStore();
+  const fa = lang === 'fa';
+  const list = projectsSort(useStore().projects.filter(filter), sort);
   if (!list.length) return <Empty icon="spool" title={t('noProjects')}><Btn kind="primary" icon="image" onClick={() => go('create')}>{t('createFromImage')}</Btn></Empty>;
   return (
     <div className="plist">
       {list.map((p) => {
         let total = 1;
         try { total = derive(p, settings.calibration).plan.knots.length; } catch { /* */ }
-        const pct = p.progress.done ? 100 : Math.round((100 * p.progress.knot) / total);
+        const st = projectStage(p);
+        const pct = st === 'done' ? 100 : Math.round((100 * p.progress.knot) / total);
+        const label = st === 'done' ? (fa ? 'تمام‌شده' : 'Completed') : st === 'weaving' ? (fa ? 'در حال بافت' : 'In progress') : (fa ? 'آماده بافت' : 'Ready to weave');
+        const action = st === 'weaving' ? (fa ? 'ادامه' : 'Continue') : st === 'done' ? (fa ? 'مرور' : 'Review') : (fa ? 'شروع' : 'Open');
         return (
-          <button key={p.id} className="pitem" onClick={() => go(`project/${p.id}`)}>
+          <button key={p.id} className={`pitem pitem-${st}`} data-stage={st} onClick={() => go(st === 'weaving' ? `weave/${p.id}` : `project/${p.id}`)}>
             <div className="pthumb" dir="ltr">{p.thumb ? <img src={p.thumb} alt="" /> : <Icon name="image" />}</div>
-            <div className="grow">
+            <div className="grow pitem-body">
               <b>{p.favorite ? '★ ' : ''}{p.name}</b>
-              <span className="muted small">{t('status_' + p.status)} · {n(pct)}%</span>
-              <div className="bar"><i style={{ width: pct + '%' }} /></div>
+              <span className={`p-stage p-stage-${st}`}>{label}</span>
+              {st === 'weaving' && <><div className="bar"><i style={{ width: pct + '%' }} /></div><small className="muted">{n(pct)}% · {n(p.progress.knot)} / {n(total)}</small></>}
             </div>
+            <span className={`p-action ${st === 'weaving' ? 'primary' : ''}`}>{action} <Icon name="fwd" className="flipx" size={16} /></span>
           </button>
         );
       })}
@@ -203,10 +207,20 @@ export function ProjectList({ filter, sort = 'recent' }: { filter: (p: Project) 
   );
 }
 
+function projectsSort(list: Project[], sort: 'recent' | 'name' | 'progress') {
+  return list.slice().sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'progress' ? b.progress.knot - a.progress.knot : b.updatedAt - a.updatedAt));
+}
+
 export function Projects() {
-  const { t, projects, saveProject, toast } = useStore();
-  const [tab, setTab] = useState<'active' | 'all' | 'done'>('active');
-  const [sort, setSort] = useState<'recent' | 'name' | 'progress'>('recent');
+  const { t, projects, saveProject, toast, lang } = useStore();
+  const fa = lang === 'fa';
+  const [tab, setTab] = useState<'all' | 'drafts' | 'ready' | 'weaving' | 'done'>('all');
+  const [hasDraft, setHasDraft] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getKV('create-draft').then((v) => { if (live) setHasDraft(!!v); }).catch(() => {});
+    return () => { live = false; };
+  }, [projects.length]);
   const fileRef = useRef<HTMLInputElement>(null);
   const importJson = async (f?: File) => {
     if (!f) return;
@@ -218,16 +232,39 @@ export function Projects() {
       toast(t('importFailed'));
     }
   };
+  const stageFilter = (p: Project) => tab === 'all' || (tab === 'drafts' ? false : tab === 'ready' ? projectStage(p) === 'ready' : tab === 'weaving' ? projectStage(p) === 'weaving' : projectStage(p) === 'done');
+  const visible = projects.filter(stageFilter).length + ((tab === 'all' || tab === 'drafts') && hasDraft ? 1 : 0);
   return (
-    <div className="page">
-      <Header title={t('projects')} right={<>
+    <div className="page projects-page">
+      <Header title={fa ? 'پروژه‌های من' : 'My projects'} right={<>
         <IconBtn icon="upload" label={t('importJson')} onClick={() => fileRef.current?.click()} />
         <IconBtn icon="download" label={t('exportAll')} onClick={() => downloadBlob(exportProjectsJSON(projects), 'knotly-projects.json')} />
       </>} />
       <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => importJson(e.target.files?.[0])} data-testid="json-input" />
-      <Seg value={tab} onChange={setTab} options={[{ v: 'active', l: t('activeTab') }, { v: 'all', l: t('all') }, { v: 'done', l: t('doneTab') }]} />
-      <div className="filters"><Seg value={sort} onChange={setSort} options={[{ v: 'recent', l: t('sortRecent') }, { v: 'name', l: t('sortName') }, { v: 'progress', l: t('sortProgress') }]} /></div>
-      <ProjectList sort={sort} filter={(p) => (tab === 'all' ? true : tab === 'done' ? p.progress.done : !p.progress.done && (p.status === 'weaving' || p.status === 'design'))} />
+      <div className="project-tabs" role="tablist" aria-label={fa ? 'وضعیت پروژه‌ها' : 'Project status'}>
+        {([
+          ['all', fa ? 'همه' : 'All'],
+          ['drafts', fa ? 'پیش‌نویس‌ها' : 'Drafts'],
+          ['ready', fa ? 'آماده بافت' : 'Ready'],
+          ['weaving', fa ? 'در حال بافت' : 'In progress'],
+          ['done', fa ? 'تمام‌شده' : 'Completed'],
+        ] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} data-testid={'project-tab-' + id} onClick={() => setTab(id)}>{label}</button>)}
+      </div>
+      {(tab === 'all' || tab === 'drafts') && hasDraft && (
+        <button className="pitem pitem-draft" data-stage="draft" onClick={() => go('create')}>
+          <div className="pthumb" dir="ltr"><Icon name="create" /></div>
+          <div className="grow pitem-body"><b>{fa ? 'پیش‌نویس ناتمام' : 'Unfinished draft'}</b><span className="p-stage p-stage-draft">{fa ? 'در بخش ساخت ذخیره شده' : 'Saved in Create'}</span><small className="muted">{fa ? 'از همان مرحله‌ای که رها کردی ادامه بده.' : 'Pick up from the step where you left off.'}</small></div>
+          <span className="p-action primary">{fa ? 'ادامه' : 'Continue'} <Icon name="fwd" className="flipx" size={16} /></span>
+        </button>
+      )}
+      {tab === 'all' && !projects.length && !hasDraft ? (
+        <Empty icon="spool" title={t('noProjects')}><Btn kind="primary" icon="image" onClick={() => go('create')}>{t('createFromImage')}</Btn></Empty>
+      ) : tab === 'drafts' && !hasDraft ? (
+        <Empty icon="create" title={fa ? 'پیش‌نویس باز ندارید' : 'No open drafts'}><Btn kind="primary" icon="image" onClick={() => go('create')}>{t('createFromImage')}</Btn></Empty>
+      ) : (
+        <ProjectList filter={stageFilter} />
+      )}
+      {visible === 0 && <p className="muted small center">{fa ? 'پروژه‌ای در این بخش نیست.' : 'Nothing here yet.'}</p>}
     </div>
   );
 }

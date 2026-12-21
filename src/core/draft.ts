@@ -10,7 +10,8 @@ const KEY = 'create-draft';
 const VERSION = 1;
 
 export interface DraftState {
-  stage: 0 | 1 | 2;
+  stage: 0 | 1 | 2 | 3 | 4;
+  prepChecks?: string[];
   imgName: string;
   imageId?: string;
   orientation: Orientation;
@@ -45,10 +46,9 @@ export interface LoadedDraft {
 }
 
 export function encodeCanvas(c: HTMLCanvasElement): string {
-  // WebP keeps transparency and is much smaller for photos. Fall back to PNG
-  // if the browser ignores the requested type.
-  const url = c.toDataURL('image/webp', 0.88);
-  return url.startsWith('data:image/webp') ? url : c.toDataURL('image/png');
+  // Lossless PNG keeps an interrupted draft pixel-identical after reload, so
+  // conversion, masks and manual edits reproduce the exact same pattern.
+  return c.toDataURL('image/png');
 }
 
 async function decodeCanvas(url: string | null): Promise<HTMLCanvasElement | null> {
@@ -71,7 +71,8 @@ export async function loadDraft(): Promise<LoadedDraft | null> {
       decodeCanvas(d.subjectMask),
     ]);
     if (!src) return null;
-    const stage = (d.stage === 1 || d.stage === 2 ? d.stage : 0) as DraftState['stage'];
+    const stage = (Number.isInteger(d.stage) && d.stage >= 0 && d.stage <= 4 ? d.stage : 0) as DraftState['stage'];
+    const prepChecks = Array.isArray(d.prepChecks) ? d.prepChecks.filter((x) => typeof x === 'string') : [];
     const motif = d.editedMaster && validMotif(d.editedMaster) ? d.editedMaster : null;
     const strategy = d.strategy === 'closest' || d.strategy === 'simplified' || d.strategy === 'easy' ? d.strategy : 'recommended';
     const protectedPoints = validProtected(d.protectedPoints) ? d.protectedPoints : [];
@@ -81,6 +82,7 @@ export async function loadDraft(): Promise<LoadedDraft | null> {
     return {
       state: {
         stage,
+        prepChecks,
         imgName: typeof d.imgName === 'string' ? d.imgName : '',
         imageId: typeof d.imageId === 'string' ? d.imageId : undefined,
         orientation: d.orientation === 'vertical' ? 'vertical' : 'horizontal',

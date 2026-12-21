@@ -89,7 +89,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false'&&document.querySelector('[data-testid=background-111111]')?.getAttribute('aria-pressed')==='true');
   await page.getByRole('radio',{name:'Keep photo',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled);
-  await page.getByTestId('compare-options').click();await page.getByTestId('adjust-pattern').click();await page.getByTestId('candidate-baseline').click();await page.getByTestId('candidate-recommended').click();await page.getByTestId('adjust-pattern').click();
+  await page.getByTestId('adjust-pattern').click();await page.waitForTimeout(200);await page.getByTestId('adjust-pattern').click();
   await page.getByTestId('journey-next').click();
   assert.equal(await page.getByTestId('background-controls').count(),0);
   await page.getByTestId('width-24').click();
@@ -123,6 +123,7 @@ try {
   assert.deepEqual(await readPixel(),editedPixel);await page.getByTestId('draft-apply').click();await page.getByTestId('stage-1').click();
   await page.screenshot({path:'.test/browser/journey-size-en.png',fullPage:true});await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.setViewportSize({width:390,height:844});
   await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();assert.equal(await page.getByTestId('review-tryon').count(),0);assert.equal(await page.getByTestId('wrist-canvas').count(),0);
+  await page.locator('.review-advanced > summary').click();if(await page.getByTestId('candidate-topology').count()){await page.getByTestId('candidate-topology').click();await page.getByTestId('candidate-recommended').click();}await page.locator('.review-advanced > summary').click();
   await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');await page.getByTestId('preview-source').click();await page.getByTestId('preview-woven').click();await checkViewport(page);
   assert.equal(await page.getByTestId('review-view').count(),0,'a mirrored front must not be offered as a back view');
   await page.screenshot({path:'.test/browser/journey-review-en.png',fullPage:true});
@@ -172,13 +173,21 @@ try {
   const pageSize=pdf.getPage(0).getSize();
   assert.ok(Math.abs(pageSize.width-595.28)<0.2&&Math.abs(pageSize.height-841.89)<0.2,'A4 page for 1:1 printing');
   await page.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByTestId('journey-next').click();await page.getByTestId('size-step-d').waitFor();
+  assert.ok(await page.locator('[data-testid^=size-thread-]').count()>=2,'materials must list base and working threads');
+  const matCount=Number(await page.getByTestId('size-thread-0').getAttribute('data-count'));
+  assert.ok(matCount>=4&&matCount<=40,'base-string quantity comes from the plan');
+  await page.getByTestId('material-0').check();
+  await page.getByTestId('journey-next').click();await page.getByTestId('setup-hold').waitFor();
+  assert.ok(((await page.getByTestId('setup-move').textContent())||'').length>10,'setup step must name the first moving thread');
   await page.getByTestId('generate').click();
-  await page.waitForURL(/#\/project\//);
+  await page.waitForURL(/#\/weave\//);
   const projectId=page.url().split('/').pop();
   const savedPixel=await page.evaluate(async id=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>resolve(r.result);});db.close();return p?.motif.palette[p?.motif.cells[0]];},projectId);
   assert.equal(savedPixel?.toLowerCase(),'#'+editedPixel.slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join(''));
   const savedConversion=await page.evaluate(async id=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>resolve(r.result);r.onerror=reject;});const p=await new Promise(resolve=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>resolve(r.result);});db.close();return p?.sourceConversion;},projectId);
   assert.ok(savedConversion&&savedConversion.params&&savedConversion.editedMaster&&Array.isArray(savedConversion.protectedPoints)&&savedConversion.orientation,'project must keep original conversion params and edited master for backward-compatible regeneration');
+  await page.goto(url+'/dist/#/project/'+projectId);
   assert.equal(await page.getByTestId('project-tryon').count(),0);
   assert.equal(await page.getByTestId('wrist-canvas').count(),0);
   await page.getByTestId('material-0').check();
@@ -371,10 +380,16 @@ try {
     await page.getByTestId('journey-next').click();
     await page.getByTestId('review-summary').waitFor();await checkViewport(page);
     await page.screenshot({path:`.test/browser/mobile-review-${width}.png`,fullPage:true});
+    await page.getByTestId('journey-next').click();await page.getByTestId('size-step-d').waitFor();
+    await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-materials-${width}.png`,fullPage:true});
+    await page.getByTestId('journey-next').click();await page.getByTestId('setup-hold').waitFor();
+    await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-setup-${width}.png`,fullPage:true});
     await page.getByTestId('generate').click();
-    await page.waitForURL(/#\/project\//);
-    await checkViewport(page);
+    await page.waitForURL(/#\/weave\//);
+    await page.getByTestId('coach-action').waitFor();
     const mobileProject=page.url().split('/').pop();
+    await page.goto(url+'/dist/#/project/'+mobileProject);
+    await checkViewport(page);
     await page.getByTestId('project-fit').click();
     await page.getByTestId('wrist-canvas').waitFor();
     await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-fit-${width}.png`,fullPage:true});
@@ -432,8 +447,6 @@ try {
   await page.waitForFunction(()=>Number(document.querySelector('[data-testid=width-cm]')?.value)===3.6);
   await page.getByTestId('width-strings').fill('16');
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
-  assert.ok(await page.locator('[data-testid^=size-thread-]').count()>=2,'materials must list base and working threads');
-  assert.equal(await page.getByTestId('size-thread-0').getAttribute('data-count'),'16','base-string quantity comes from the plan');
   const sig16=await page.getByTestId('current-pattern-signature').getAttribute('data-signature');
   for(const s of [8,5,12,16]){
     await page.getByTestId('width-strings').fill(String(s));
@@ -475,6 +488,8 @@ try {
   assert.equal(await page.getByTestId('current-pattern-signature').getAttribute('data-signature'),sig8,'applied width must activate the previewed pattern');
   await page.getByTestId('stage-1').click();
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-strings]')?.value==='8');
+  await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();
+  await page.getByTestId('journey-next').click();await page.getByTestId('size-step-d').waitFor();
   assert.equal(await page.getByTestId('size-thread-0').getAttribute('data-count'),'8','materials follow the applied width');
   // Narrow-width strategies: three real, distinct candidates; protection marks persist in the draft.
   await page.goto(url+'/dist/#/create');
@@ -482,6 +497,8 @@ try {
   await page.getByTestId('file-input').waitFor({state:'attached'});
   await page.getByTestId('file-input').setInputFiles('tests/images/character.png');
   await page.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await page.getByTestId('journey-next').click();await page.getByTestId('size-summary').waitFor();
+  await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();
   await page.getByTestId('strategy-picker').waitFor();
   const strategySigs={};
   for(const st of ['closest','simplified','easy']){
@@ -581,6 +598,30 @@ try {
   await fbPage.setViewportSize({width:320,height:680});await checkViewport(fbPage);await fbPage.screenshot({path:'.test/browser/wrist-fallback-320.png',fullPage:true});
   assert.deepEqual(fbErrors,[]);
   await fbCtx.close();
+  // New IA: Home resumes existing work; Projects separates statuses; drafts persist through Materials/Weave steps and back navigation.
+  await page.goto(url+'/dist/#/');
+  await page.getByTestId('cta-create').waitFor();
+  assert.ok(await page.getByTestId('home-continue').count()>=1,'Home must surface continue/open project when work exists');
+  await page.goto(url+'/dist/#/projects');
+  await page.getByTestId('project-tab-all').waitFor();
+  assert.equal(await page.locator('.project-tabs button').count(),5,'projects distinguish All / Drafts / Ready / In progress / Completed');
+  assert.ok(await page.locator('.pitem').count()>=1,'saved projects appear in workspace');
+  await page.goto(url+'/dist/#/create');
+  await page.getByTestId('draft-restoring').waitFor({state:'detached'});
+  await page.getByTestId('file-input').waitFor({state:'attached'});
+  await page.getByTestId('file-input').setInputFiles('tests/images/heart_transparent.png');
+  await page.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await page.getByTestId('journey-next').click();await page.getByTestId('size-summary').waitFor();
+  await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();
+  const reviewSig=await page.getByTestId('current-pattern-signature').getAttribute('data-signature');
+  await page.getByTestId('journey-next').click();await page.getByTestId('size-step-d').waitFor();
+  await page.getByTestId('material-0').check();
+  await page.waitForTimeout(700);await page.reload();
+  await page.getByTestId('stage-3').waitFor({timeout:60000});
+  assert.equal(await page.getByTestId('stage-3').getAttribute('aria-current'),'step','draft resumes at the Materials step');
+  await page.waitForFunction(()=>document.querySelector('[data-testid=material-0]')?.checked===true);
+  await page.getByTestId('stage-2').click();await page.getByTestId('review-summary').waitFor();
+  assert.equal(await page.getByTestId('current-pattern-signature').getAttribute('data-signature'),reviewSig,'revisiting an earlier step keeps the same pattern');
   await fs.writeFile('.test/browser/comparison.json',JSON.stringify(result.comparisons.map(({woven,...c})=>c),null,2));
   const svg=m=>'<svg viewBox="0 0 '+m.w+' '+m.h+'" shape-rendering="crispEdges">'+m.cells.map((c,i)=>'<rect x="'+(i%m.w)+'" y="'+Math.floor(i/m.w)+'" width="1" height="1" fill="'+m.palette[c]+'"/>').join('')+'</svg>';
   const cases=result.comparisons.map(c=>{
