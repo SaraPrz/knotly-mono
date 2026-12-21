@@ -8,6 +8,7 @@ import { exportProjectsJSON, parseProjectsJSON } from '../core/exports';
 import { downloadBlob } from '../core/render';
 import { getKV, uid } from '../core/storage';
 import type { Project } from '../core/types';
+import { deriveProjectStage, projectStageLabel } from '../core/project-stage';
 import { CalibrationSheet } from './Project';
 import { LESSONS } from '../learn/lessons';
 
@@ -26,6 +27,7 @@ export function Home() {
     const p = newProject('hero', item.motif, {}, { layout: 'repeat', repeatGap: 2 });
     return derive(p, settings.calibration);
   }, [settings.calibration]);
+  const activeStage = active ? deriveProjectStage(active) : null;
   return (
     <div className="page home home-clean">
       <header className="home-head">
@@ -36,36 +38,41 @@ export function Home() {
         <IconBtn icon="settings" label={t('settings')} onClick={() => go('settings')} />
       </header>
 
-      <section className="home-create">
+      {active && (
+        <section className="home-continue home-continue-hero" data-testid="home-continue">
+          <div className="home-continue-art" dir="ltr">{active.thumb ? <img src={active.thumb} alt="" /> : <Icon name="spool" size={34} />}</div>
+          <div className="home-continue-copy grow">
+            <span className="studio-eyebrow">{fa ? 'قدم بعدی تو' : 'YOUR NEXT STEP'}</span>
+            <h2>{active.progress.knot > 0 ? (fa ? 'همان‌جا که رها کردی ادامه بده' : 'Pick up where you left off') : (fa ? 'دستبندت منتظر توست' : 'Your bracelet is waiting')}</h2>
+            <b className="home-continue-name">{active.name}</b>
+            <span className={`p-stage home-stage p-stage-${activeStage}`}>{projectStageLabel(activeStage!, fa)}</span>
+            <div className="bar"><i style={{ width: activePct + '%' }} /></div>
+            <small className="muted">{active.progress.knot > 0 ? (fa ? `رج بعدی آماده است · ${n(activePct)}٪ بافته شده` : `Next row is ready · ${n(activePct)}% woven`) : (fa ? 'طرح ذخیره شده — نوبت آماده‌سازی نخ‌هاست' : 'Design saved — threads are the next step')}</small>
+          </div>
+          <div className="home-continue-actions">
+            <Btn kind="primary" onClick={() => go(active.progress.knot > 0 ? `weave/${active.id}` : `project/${active.id}`)} data-testid="home-continue-action">{active.progress.knot > 0 ? (fa ? 'ادامه بافت' : 'Continue weaving') : (fa ? 'باز کردن پروژه' : 'Open project')}</Btn>
+            <button className="home-pattern-link" onClick={() => go(`project/${active.id}`)}>{fa ? 'دیدن نخ‌ها و آماده‌سازی' : 'See materials & setup'} <span aria-hidden="true">→</span></button>
+          </div>
+        </section>
+      )}
+
+      <section className={'home-create' + (active ? ' compact' : '')}>
         <div className="home-create-copy">
-          <span className="studio-eyebrow">{fa ? 'دستبند آلفا از تصویر خودت' : 'ALPHA BRACELETS FROM YOUR PICTURE'}</span>
-          <h2>{fa ? 'یک تصویر را به دستبند تبدیل کن.' : 'Turn a picture into a bracelet.'}</h2>
+          <span className="studio-eyebrow">{active ? (fa ? 'شروع تازه' : 'NEW PROJECT') : (fa ? 'دستبند آلفا از تصویر خودت' : 'ALPHA BRACELETS FROM YOUR PICTURE')}</span>
+          <h2>{active ? (fa ? 'دستبند جدیدی بساز.' : 'Start a new bracelet.') : (fa ? 'یک تصویر را به دستبند تبدیل کن.' : 'Turn a picture into a bracelet.')}</h2>
           <p>{fa ? 'تصویر را اضافه کن، اندازه را انتخاب کن و گره‌به‌گره با راهنمای گام‌به‌گام بباف.' : 'Add a picture, choose the size, and weave it knot by knot with a step-by-step coach.'}</p>
-          <Btn kind="primary" icon="image" block onClick={() => go('create')} data-testid="cta-create">{fa ? 'ساخت دستبند' : 'Create a bracelet'}</Btn>
+          <Btn kind={active ? 'soft' : 'primary'} icon="image" block onClick={() => go('create')} data-testid="cta-create">{fa ? 'ساخت دستبند' : 'Create a bracelet'}</Btn>
           <button className="home-pattern-link" onClick={() => go('library')}>{fa ? 'یا از یک طرح آماده شروع کن' : 'Or start from a ready-made pattern'} <span aria-hidden="true">→</span></button>
         </div>
         <div className="home-create-art" dir="ltr"><BraceletPreview grid={hero.comp.grid} plan={hero.plan} aspect={hero.aspect} closure="braids" baseColor={hero.plan.palette[0]} name="hero" compact /></div>
       </section>
 
-      {active && (
-        <section className="home-continue card" data-testid="home-continue">
-          <div className="home-continue-thumb" dir="ltr">{active.thumb ? <img src={active.thumb} alt="" /> : <Icon name="spool" />}</div>
-          <div className="grow">
-            <span className="studio-eyebrow">{active.progress.knot > 0 ? (fa ? 'ادامه بافت' : 'CONTINUE WEAVING') : (fa ? 'پروژه باز' : 'OPEN PROJECT')}</span>
-            <b>{active.name}</b>
-            <div className="bar"><i style={{ width: activePct + '%' }} /></div>
-            <small className="muted">{active.progress.knot > 0 ? (fa ? `${n(activePct)}٪ بافته شده` : `${n(activePct)}% woven`) : (fa ? 'آماده شروع' : 'Ready to start')}</small>
-          </div>
-          <Btn kind="primary" onClick={() => go(active.progress.knot > 0 ? `weave/${active.id}` : `project/${active.id}`)}>{active.progress.knot > 0 ? (fa ? 'ادامه' : 'Continue') : (fa ? 'باز کردن' : 'Open')}</Btn>
-        </section>
-      )}
-
       <section className="home-learn card" data-testid="home-learn">
         <div className="home-learn-mark" aria-hidden="true"><Icon name="learn" size={28} /></div>
         <div className="grow">
           <span className="studio-eyebrow">{fa ? 'تازه شروع کرده‌ای؟' : 'NEW TO WEAVING?'}</span>
-          <h2>{fa ? 'با یک درس کوتاه شروع کن.' : 'Start with one short lesson.'}</h2>
-          <p>{fa ? 'مدرسه گره، دوره مستقل آلفا و تمرین‌های عملی با نخ واقعی.' : 'Knot basics, an independent Alpha course, and hands-on practice with real thread.'}</p>
+          <h2>{fa ? 'با یک درس کوتاه شروع کن.' : 'Learn with your hands, one small step at a time.'}</h2>
+          <p>{fa ? 'آلفا را از صفر یاد بگیر: هفت قدم کوتاه تصویری با انیمیشن واقعی گره و تمرین‌های سریع. بدون نیاز به دوره Normal.' : 'Alpha from zero: seven short visual steps with real knot animations and quick checks. No Normal course needed.'}</p>
         </div>
         <Btn kind="soft" onClick={() => go('learn')} data-testid="cta-learn">{fa ? 'شروع یادگیری' : 'Start learning'}</Btn>
       </section>
@@ -170,12 +177,7 @@ function LibraryDetail({ item }: { item: LibraryItem }) {
 }
 
 // ---------------- Projects ----------------
-export type ProjectStage = 'draft' | 'ready' | 'weaving' | 'done';
-export function projectStage(p: Project): ProjectStage {
-  if (p.progress.done) return 'done';
-  if (p.progress.knot > 0 || (p.progress.action ?? 0) > 0) return 'weaving';
-  return 'ready';
-}
+export const projectStage = deriveProjectStage;
 
 export function ProjectList({ filter, sort = 'recent' }: { filter: (p: Project) => boolean; sort?: 'recent' | 'name' | 'progress' }) {
   const { lang, t, n, settings } = useStore();
@@ -185,21 +187,27 @@ export function ProjectList({ filter, sort = 'recent' }: { filter: (p: Project) 
   return (
     <div className="plist">
       {list.map((p) => {
-        let total = 1;
-        try { total = derive(p, settings.calibration).plan.knots.length; } catch { /* */ }
-        const st = projectStage(p);
-        const pct = st === 'done' ? 100 : Math.round((100 * p.progress.knot) / total);
-        const label = st === 'done' ? (fa ? 'تمام‌شده' : 'Completed') : st === 'weaving' ? (fa ? 'در حال بافت' : 'In progress') : (fa ? 'آماده بافت' : 'Ready to weave');
-        const action = st === 'weaving' ? (fa ? 'ادامه' : 'Continue') : st === 'done' ? (fa ? 'مرور' : 'Review') : (fa ? 'شروع' : 'Open');
+        let total = 1, dims = '';
+        try {
+          const d = derive(p, settings.calibration);
+          total = d.plan.knots.length;
+          dims = `${n(d.meas.widthCm, 1)} × ${n(d.spec.wovenLengthCm, 1)} cm · ${n(d.plan.cols)} ${t('baseStrings')}`;
+        } catch { /* */ }
+        const st = deriveProjectStage(p);
+        const pct = st === 'complete' ? 100 : Math.round((100 * p.progress.knot) / Math.max(1, total));
+        const action = st === 'weave' ? (fa ? 'ادامه' : 'Continue') : st === 'complete' ? (fa ? 'مرور' : 'Review') : st === 'prepare' ? (fa ? 'آماده‌سازی' : 'Prepare') : (fa ? 'باز کردن' : 'Open');
         return (
-          <button key={p.id} className={`pitem pitem-${st}`} data-stage={st} onClick={() => go(st === 'weaving' ? `weave/${p.id}` : `project/${p.id}`)}>
+          <button key={p.id} className={`pitem pitem-${st}`} data-stage={st} onClick={() => go(st === 'weave' ? `weave/${p.id}` : `project/${p.id}`)}>
             <div className="pthumb" dir="ltr">{p.thumb ? <img src={p.thumb} alt="" /> : <Icon name="image" />}</div>
             <div className="grow pitem-body">
+              <span className={`p-stage p-stage-${st}`}><i />{projectStageLabel(st, fa)}</span>
               <b>{p.favorite ? '★ ' : ''}{p.name}</b>
-              <span className={`p-stage p-stage-${st}`}>{label}</span>
-              {st === 'weaving' && <><div className="bar"><i style={{ width: pct + '%' }} /></div><small className="muted">{n(pct)}% · {n(p.progress.knot)} / {n(total)}</small></>}
+              <small className="muted pitem-dims" dir="ltr">{dims}</small>
+              {st === 'weave'
+                ? <><div className="bar"><i style={{ width: pct + '%' }} /></div><small className="muted">{n(pct)}% · {n(p.progress.knot)} / {n(total)} {fa ? 'گره' : 'knots'}</small></>
+                : <small className="muted">{st === 'complete' ? (fa ? `${n(total)} گره کامل شده` : `${n(total)} knots complete`) : st === 'prepare' ? (fa ? 'طرح تأیید شد — نخ‌ها آماده شوند' : 'Design confirmed — threads are next') : (fa ? 'در انتظار تأیید طرح' : 'Waiting for design approval')}</small>}
             </div>
-            <span className={`p-action ${st === 'weaving' ? 'primary' : ''}`}>{action} <Icon name="fwd" className="flipx" size={16} /></span>
+            <span className={`p-action ${st === 'weave' || st === 'prepare' ? 'primary' : ''}`}>{action} <Icon name="fwd" className="flipx" size={16} /></span>
           </button>
         );
       })}
@@ -214,7 +222,7 @@ function projectsSort(list: Project[], sort: 'recent' | 'name' | 'progress') {
 export function Projects() {
   const { t, projects, saveProject, toast, lang } = useStore();
   const fa = lang === 'fa';
-  const [tab, setTab] = useState<'all' | 'drafts' | 'ready' | 'weaving' | 'done'>('all');
+  const [tab, setTab] = useState<'all' | 'design' | 'prepare' | 'weave' | 'complete'>('all');
   const [hasDraft, setHasDraft] = useState(false);
   useEffect(() => {
     let live = true;
@@ -232,8 +240,10 @@ export function Projects() {
       toast(t('importFailed'));
     }
   };
-  const stageFilter = (p: Project) => tab === 'all' || (tab === 'drafts' ? false : tab === 'ready' ? projectStage(p) === 'ready' : tab === 'weaving' ? projectStage(p) === 'weaving' : projectStage(p) === 'done');
-  const visible = projects.filter(stageFilter).length + ((tab === 'all' || tab === 'drafts') && hasDraft ? 1 : 0);
+  const stageFilter = (p: Project) => tab === 'all' || deriveProjectStage(p) === tab;
+  const draftVisible = (tab === 'all' || tab === 'design') && hasDraft;
+  const visible = projects.filter(stageFilter).length + (draftVisible ? 1 : 0);
+  const counts = { all: projects.length + (hasDraft ? 1 : 0), design: projects.filter((p) => deriveProjectStage(p) === 'design').length + (hasDraft ? 1 : 0), prepare: projects.filter((p) => deriveProjectStage(p) === 'prepare').length, weave: projects.filter((p) => deriveProjectStage(p) === 'weave').length, complete: projects.filter((p) => deriveProjectStage(p) === 'complete').length };
   return (
     <div className="page projects-page">
       <Header title={fa ? 'پروژه‌های من' : 'My projects'} right={<>
@@ -241,30 +251,33 @@ export function Projects() {
         <IconBtn icon="download" label={t('exportAll')} onClick={() => downloadBlob(exportProjectsJSON(projects), 'knotly-projects.json')} />
       </>} />
       <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => importJson(e.target.files?.[0])} data-testid="json-input" />
+      <div className="projects-intro">
+        <span className="studio-eyebrow">{fa ? 'کارهای تو' : 'YOUR WORK'}</span>
+        <p>{fa ? 'همه‌چیز خودکار ذخیره می‌شود. هر دستبند در یکی از چهار مرحله روشن است.' : 'Everything saves automatically. Every bracelet lives in one of four clear stages.'}</p>
+      </div>
       <div className="project-tabs" role="tablist" aria-label={fa ? 'وضعیت پروژه‌ها' : 'Project status'}>
         {([
           ['all', fa ? 'همه' : 'All'],
-          ['drafts', fa ? 'پیش‌نویس‌ها' : 'Drafts'],
-          ['ready', fa ? 'آماده بافت' : 'Ready'],
-          ['weaving', fa ? 'در حال بافت' : 'In progress'],
-          ['done', fa ? 'تمام‌شده' : 'Completed'],
-        ] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} data-testid={'project-tab-' + id} onClick={() => setTab(id)}>{label}</button>)}
+          ['design', fa ? 'طرح' : 'Design'],
+          ['prepare', fa ? 'آماده‌سازی' : 'Prepare'],
+          ['weave', fa ? 'بافت' : 'Weave'],
+          ['complete', fa ? 'تمام' : 'Complete'],
+        ] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} data-testid={'project-tab-' + id} onClick={() => setTab(id)}>{label}<span>{counts[id]}</span></button>)}
       </div>
-      {(tab === 'all' || tab === 'drafts') && hasDraft && (
-        <button className="pitem pitem-draft" data-stage="draft" onClick={() => go('create')}>
+      {draftVisible && (
+        <button className="pitem pitem-draft" data-stage="design" onClick={() => go('create')}>
           <div className="pthumb" dir="ltr"><Icon name="create" /></div>
-          <div className="grow pitem-body"><b>{fa ? 'پیش‌نویس ناتمام' : 'Unfinished draft'}</b><span className="p-stage p-stage-draft">{fa ? 'در بخش ساخت ذخیره شده' : 'Saved in Create'}</span><small className="muted">{fa ? 'از همان مرحله‌ای که رها کردی ادامه بده.' : 'Pick up from the step where you left off.'}</small></div>
+          <div className="grow pitem-body"><span className="p-stage p-stage-design"><i />{fa ? 'طرح' : 'Design'}</span><b>{fa ? 'پیش‌نویس ناتمام' : 'Unfinished draft'}</b><small className="muted">{fa ? 'از همان مرحله‌ای که رها کردی ادامه بده.' : 'Pick up from the step where you left off in Create.'}</small></div>
           <span className="p-action primary">{fa ? 'ادامه' : 'Continue'} <Icon name="fwd" className="flipx" size={16} /></span>
         </button>
       )}
       {tab === 'all' && !projects.length && !hasDraft ? (
         <Empty icon="spool" title={t('noProjects')}><Btn kind="primary" icon="image" onClick={() => go('create')}>{t('createFromImage')}</Btn></Empty>
-      ) : tab === 'drafts' && !hasDraft ? (
-        <Empty icon="create" title={fa ? 'پیش‌نویس باز ندارید' : 'No open drafts'}><Btn kind="primary" icon="image" onClick={() => go('create')}>{t('createFromImage')}</Btn></Empty>
       ) : (
         <ProjectList filter={stageFilter} />
       )}
-      {visible === 0 && <p className="muted small center">{fa ? 'پروژه‌ای در این بخش نیست.' : 'Nothing here yet.'}</p>}
+      {visible === 0 && <p className="muted small center">{fa ? 'پروژه‌ای در این بخش نیست.' : 'Nothing in this stage yet.'}</p>}
+      <div className="projects-new-row"><Btn kind="primary" icon="plus" onClick={() => go('create')}>{fa ? 'دستبند جدید' : 'New bracelet'}</Btn></div>
     </div>
   );
 }

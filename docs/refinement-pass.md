@@ -199,3 +199,54 @@ desktop screenshots inspected in light/dark and EN/FA RTL.
 Remaining limitations: generic reference mesh, not a scan; no anatomical,
 clinical or physical-weaving validation; real skin compression, fabric bending
 and pressure are not simulated; no security-audit claim.
+
+## Guided craft implementation (Concept A journey + project stages)
+
+Following prototype review, Concept A (Guided craft) became the production
+direction while retaining the strongest project management and optional
+advanced editing from Concept B.
+
+- **Shell and navigation:** `src/guided.css` layers the guided visual system
+  over existing tokens/components; four primary tabs remain Home, Create,
+  Projects, Learn. Home puts Continue/Open first when work exists. Projects
+  filters All / Design / Prepare / Weave / Complete; a draft stays visible
+  under All/Design.
+- **Project workspace:** a stage rail (Design, Prepare, Weave, Complete), an
+  always-visible essentials strip (width × length, base strings, wrist, time
+  estimate), preview tools (wrist simulator, actual size, full editor) and one
+  stage card. Advanced settings, spec, pattern/exports stay behind
+  disclosure. `Project.stage` is optional; `deriveProjectStage` maps legacy
+  status/progress/sourceConversion records without migration and seeded legacy
+  Design/Weave/Complete records are covered in browser tests.
+- **Width in Create:** Size begins with three real preview cards
+  (narrower/recommended/wider, cm + base strings + detail count) and a custom
+  width card that opens/focuses the cm/base-string inputs. Width changes
+  recalculate pattern, dimensions, summary, review and materials. The
+  recommendation floor 2.4 cm and practical ceiling 4.8 cm remain.
+- **Simulator width comparison in projects:** six cards are precomputed from
+  the prepared conversion source saved under KV `project-source:<id>`, falling
+  back to the imported image then motif resampling, while the image-library
+  upload stays untouched. Selecting cards previews only; wrist circumference,
+  hand geometry, camera, chosen view and zoom stay fixed. “Use width” is
+  explicit, asks before resetting weaving progress, and manual edits are
+  resampled (`manualEdited` preserved), never silently regenerated.
+- **Coach and instructions:** the switch card is compact above the action and
+  animation on mobile. Standard Alpha edge switches now consistently say the
+  old thread moves behind the work and out of the knot path; interior
+  carry-inside wording is distinct and Flat Alpha interior traps between the
+  two half-hitches. This follows BraceletBook tutorial 106; no physical sample
+  was woven.
+- **Preserved functionality:** full pattern editor, calibration, actual-size
+  screen/PDF, adaptive conversion, feature protection, saved progress,
+  approved anatomical simulator + 2D fallback, Persian/English RTL, dark mode,
+  offline PWA and lossless drafts remain present.
+- **Validation:** `npm run typecheck`; `npm test` 30/30; full Playwright suite
+  exit 0 (183 conversion-matrix cases plus guided UI assertions for direct and
+  custom widths, Create/Project simulator previews with fixed view/wrist/zoom/
+  camera, explicit apply with confirmation cancel/accept, source/image digests,
+  manual-edit preservation, bidi/FA edge wording, legacy projects and Projects
+  filters, draft resume, 320/390/430 and desktop screenshots, dark/RTL/offline,
+  2D fallback). Mobile and desktop screenshots inspected before deployment.
+- **Limits:** no physical weaving validation, no anatomical/clinical claim and
+  no security audit. Legacy projects without a source blob and manually edited
+  projects use motif resampling for width previews.

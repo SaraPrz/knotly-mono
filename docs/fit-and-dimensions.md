@@ -82,42 +82,66 @@ Same camera and wrist, 1.5 cm vs 4.8 cm band:
 
 ## Interactive width comparison
 
-The width cards are real radio controls, not static decoration. Each card is
-generated from the source at that base-string count using the same
-`widthOption`/`generateCandidates` path as the Size stage. The card shows a
-generated pattern thumbnail, physical width, base-string count, detail
-preservation and the recommendation. Selecting a card:
+Width is directly selectable in both Create and the accepted 3D wrist
+simulator.
+
+**Create Size step.** Three real width cards are shown around the recommendation
+(nearest narrower, recommended or fallback anchor, nearest wider) with a
+generated pattern thumbnail, physical width in centimetres, base-string count
+and detail count. A custom-width card opens and focuses the centimetre and
+base-string controls. Choosing a width recalculates the pattern, dimensions,
+Review summary and thread materials from the same composed plan. The
+recommendation floor is 2.4 cm; the practical ceiling remains 4.8 cm.
+
+**Wrist simulator width cards.** The cards are real radio controls, not static
+decoration. Each card is generated at that base-string count from the source
+prepared for the project using the same `widthOption` path as Create:
+
+- In Create, choices come from the current width comparison and include
+  details/recommendation labels.
+- In a saved project, the project stores the prepared conversion canvas in the
+  independent `mono-knotly` KV store under `project-source:<id>` (the imported
+  image library entry remains the untouched original upload). Width cards are
+  precomputed from that source using the saved frame and conversion parameters.
+  Older projects without a source blob fall back to the imported image, then to
+  resampling their saved motif. Manually edited projects (`manualEdited`) are
+  always resampled from their edited motif, never silently regenerated.
+
+Selecting a card:
 
 - calculates base strings from the calibrated knot width;
 - builds a new composition and plan at that width;
 - updates the woven texture, band width, motif length, fit, coverage and
   cross-section;
-- keeps the wrist circumference unchanged.
+- keeps wrist circumference, hand geometry, camera framing, selected view and
+  zoom unchanged.
 
 The preview is temporary. Closing the simulator or choosing “Keep current
-width” leaves the project untouched. An explicit “Use this width” action is
-required. In Create, applying sets the base-string count and resets the
-candidate choice to the new width's recommendation. In a saved project,
-applying replaces the motif (regenerating from the saved source when available)
-and asks before resetting weaving progress. Manually edited projects are
-resampled from the edited master instead of being regenerated, and the master is
-retained so returning to a wider grid restores the edit.
+width” leaves the project or draft untouched. An explicit “Use this width”
+action is required. In Create, applying sets the base-string count and resets
+the candidate choice to the new width's recommendation. In a saved project,
+applying replaces the motif and sets the requested width; if weaving progress
+exists it asks with a confirmation dialog before resetting progress, and
+cancelling leaves the pattern and progress unchanged. Manually edited projects
+stay marked `manualEdited` after a resampled width change.
 
 ## Sizing hierarchy
 
-The Size stage is organised around four decisions:
+The Size step starts with the two measurements and keeps the finished-bracelet
+summary directly above them:
 
-1. **Who is it for?** Wrist circumference with a small wrist/bracelet diagram;
-   automatic length is the default, custom length is optional.
-2. **Choose width.** Centimetre and base-string inputs stay synchronised;
-   presets, generated previews, detail status and a recommendation use the
-   calibrated knot width.
-3. **Your finished bracelet.** Prominent width × woven length, base strings and
-   working colours, a flat bracelet illustration with width/length arrows and
-   woven-vs-tie legend, then wrist, rows, knots, motif length, closure and fit.
-4. **Threads to cut.** Base and working threads are separate cards with colour,
-   role, quantity and cutting length, followed by total thread and the sample
-   calibration action.
+1. **Choose width.** Three direct width cards (narrower, recommended, wider)
+   with real generated previews, centimetres, base-string count and detail
+   count. A custom-width card opens the centimetre and base-string inputs;
+   presets, slider, full comparison and technical fit details are available in
+   the same disclosure. Changing width recalculates dimensions, pattern and
+   materials consistently.
+2. **Wrist circumference.** Wrist circumference with a small wrist/bracelet
+   diagram; automatic length is the default, custom length is optional.
+3. **Your finished bracelet and materials.** The summary bar and Review step
+   show width × woven length, base strings, working colours and time estimate.
+   Thread cutting quantities live in the dedicated Materials step, merged with
+   the preparation checklist.
 
 Additional measurements (requested/achievable width, background before/after,
 repeats, closure gap, laid-flat length, thread total) are behind progressive
@@ -228,13 +252,25 @@ The coach derives a `ColorSwitchInfo` from the plan's actual thread state:
 
 Technique mapping:
 
+The corrected rules follow BraceletBook tutorial 106 (“How To Make Color
+Switches In An Alpha”): an **ordinary colour switch** moves the old working
+thread behind the work and out of the knot path to the side (under the work and
+right for a forward knot, left for a backward knot); the new thread ties both
+half-hitches over the base. **Flat Alpha** uses that ordinary switch at row
+edges and at the first/last positions, and differs only at **interior** colour
+switches.
+
 - **Standard Alpha** (`carry: inside`, regular switch): the new thread ties both
-  half-hitches; the old thread is laid along the base or dropped behind. It is
-  not trapped between half-hitches.
+  half-hitches. At an **edge** switch the old thread moves behind the work and
+  to the side, outside the knot path; it is never tucked inside the edge knot.
+  At interior positions the engine's carry-inside model lays idle carried
+  threads alongside the base as the generated plan specifies; it does not trap
+  the old thread between half-hitches.
 - **Flat Alpha** in this engine (`carry: float`, `colorSwitch: flat`): at an
   **interior** switch the old thread is trapped between the new thread's two
-  half-hitches; at a **row edge** the switch is ordinary. This is the original
-  tucked-switch interpretation, not the “Flat Alpha 2.0” method.
+  half-hitches; at a **row edge** the switch is ordinary, with the old thread
+  behind the work and out of the knot path. This is the original tucked-switch
+  interpretation, not the “Flat Alpha 2.0” method.
 
 The Flat Alpha 2.0 tutorial on BraceletBook was cross-checked for the 2.0
 sequence: the old thread makes an upside-down half-knot under the base, is
@@ -242,7 +278,8 @@ pulled tight and put behind, then the new thread completes its knot. Knotly does
 **not** claim to implement that 2.0 sequence; the coach text says “Flat Alpha”
 and describes the tuck that the engine actually generates. The two-colour
 practice page explicitly lets the learner compare Standard and Flat Alpha and
-states the difference.
+states the difference. This clarifies the audited Standard Alpha edge-switch
+contradiction; no physical sample has been woven to validate the wording.
 
 The `Two-colour switch practice` route creates a real 6-base-string project with
 an edge switch and interior switches. It does not cut threads prematurely: a
@@ -267,25 +304,35 @@ Specific problems fixed:
 - **Design:** the original photo and generated grid are the focus; “Fine-tune
   individual knots” is secondary; background, cleanup, colour count and pattern
   alternatives live under one “Adjust image & style” disclosure.
-- **Size:** four steps (wrist, width, finished bracelet, threads) replace the
-  flat list. Centimetre and base-string controls are synchronised. Requested and
-  achievable values are shown together, and technical measurements are behind
-  “All measurements”.
+- **Size (guided follow-up):** width comes first as three direct selectable
+  cards with real previews (narrower/recommended/wider), centimetres and base
+  strings, plus a custom-width card; wrist circumference follows; Fine-tune
+  knots remains available below. Width selection is reflected in the summary,
+  dimensions, pattern and materials.
 - **Review:** the finished width/length, base strings, working colours, fit and
-  difficulty are shown before the large preview. The full measurement table is
-  in a disclosure.
-- **Materials:** thread identity is “Base strings” vs “Working thread”, roles,
-  quantities and cutting lengths are separate, long working threads explain how
-  to join, and the summary counts base strings, working threads and colours
-  separately.
+  difficulty are shown before the large preview. Pattern strategy, feature
+  protection, manual knot editing and advanced options are preserved inside a
+  collapsed optional disclosure whose open state survives conversion updates.
+- **Materials:** the duplicate checklist and thread list are merged into one
+  step: thread cards are the checklist, followed by tools/setup and calibration.
+  Long working threads explain how to join and quantities derive from the same
+  plan.
+- **Project workspace:** a four-stage rail (Design, Prepare, Weave, Complete)
+  with immediately visible size, base strings, wrist and time estimate, preview
+  tools (wrist simulator width comparison, actual size, full editor) and one
+  stage card. Advanced settings, pattern sheet and exports remain behind
+  explicit disclosure.
 - **Weaving coach:** the current physical action and its diagram come before the
-  secondary thread card and switch details; the confirmation button remains
-  fixed and progress restoration is unchanged.
+  secondary thread card; at switches the compact switch card sits above the
+  action and live animation so both stay near the first mobile viewport. The
+  confirmation button remains fixed and progress restoration is unchanged.
 - **Mobile:** the project CTA row no longer squeezes four buttons into vertical
-  letters; primary actions span the row and secondary actions wrap.
+  letters; primary actions span the row and secondary actions wrap. Essential
+  measurements wrap without overflow at 320 px in Persian RTL/dark mode.
 - **Wrist:** camera/wrist geometry is decoupled from bracelet width; the model is
   a smooth PBR forearm/wrist surface with skin tones, fabric edges, contact
-  shadow and closure ties.
+  shadow and closure ties. Simulator width previews keep the selected view, zoom,
+  wrist circumference, hand geometry and camera fixed.
 
 ![Design stage](fit/design-stage.png)
 
@@ -297,19 +344,26 @@ Specific problems fixed:
 
 ## Validation and limits
 
-- Node tests (20) cover the section perimeter at 14/16/18/20 cm, short/ok/long
+- Node tests (30) cover the section perimeter at 14/16/18/20 cm, short/ok/long
   fit states, camera/projected-wrist invariance across bracelet widths, the
-  single specification, standard/flat edge/interior switches, and edited-master
-  resampling round trips.
-- Browser tests cover the clickable width cards, temporary versus applied width,
-  width/string synchronisation, preview/result signature equality, the
-  16 → 8 → 5 → 12 → 16 automatic round trip, materials quantities, short/ok
-  states, the measured cross-section, 1:1 screen calibration, a generated A4
-  PDF, the two-colour practice, standard and Flat Alpha switches, progress
-  restoration, Persian/dark/offline and mobile layouts.
+  single specification, standard/flat edge/interior switches including the
+  corrected edge wording in EN/FA, edited-master resampling round trips and
+  `deriveProjectStage` legacy compatibility.
+- Browser tests cover direct width cards and custom width in Create, width
+  preview/result signature equality, dimension and materials recalculation,
+  the 16 → 8 → 5 → 12 → 16 automatic round trip, clickable simulator width
+  cards in Create and saved projects, fixed hand/camera/view/zoom/wrist, saved
+  prepared-source and original-image digests, explicit apply with cancel/accept
+  progress confirmation, manual-edit preservation, legacy seeded projects for
+  all four stages and Projects filters, short/ok states, the measured
+  cross-section, 1:1 screen calibration, a generated A4 PDF, the two-colour
+  practice, standard and Flat Alpha switch text, progress restoration,
+  Persian/dark/offline and mobile layouts (183 conversion-matrix cases plus
+  UI assertions, exit 0).
 - Screenshots at 14/16/18/20 cm, narrow/wide bands, front/side/underside, skin
-  tones and short/long bracelets were inspected before deployment.
+  tones, short/long bracelets and guided desktop/mobile screens were inspected
+  before deployment.
 - No physical bracelet has been woven for this milestone. Thread tension, real
   skin deformation, the exact closure behaviour and the printed template’s
   behaviour on every printer still need real-world checks. The geometric model
-  is a fit aid, not a guarantee.
+  is a fit aid, not a guarantee. No security-audit claim is made.

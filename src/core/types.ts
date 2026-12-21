@@ -123,6 +123,7 @@ export interface Progress {
 }
 
 export type ProjectStatus = 'design' | 'weaving' | 'done';
+export type ProjectStage = 'design' | 'prepare' | 'weave' | 'complete';
 
 export interface Project {
   schema: 1;
@@ -132,6 +133,9 @@ export interface Project {
   updatedAt: number;
   favorite: boolean;
   status: ProjectStatus;
+  /** Optional lifecycle stage introduced for the guided workspace. Older
+   * projects derive the same stages from existing status/progress fields. */
+  stage?: ProjectStage;
   motif: Motif;
   bracelet: BraceletSettings;
   progress: Progress;

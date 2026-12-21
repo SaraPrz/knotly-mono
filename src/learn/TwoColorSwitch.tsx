@@ -31,7 +31,7 @@ export function TwoColorSwitch() {
     },
     {
       title: fa ? 'ردیف ۲ و ۳: تعویض در لبه' : 'Rows 2–3: switch at the edge',
-      body: fa ? 'ردیف ۲ را با A برگرد. در شروع ردیف ۳، در لبه چپ، A را کنار پایه ۱ بگذار و B را بردار. این تعویض لبه است: در آلفای تخت هم در لبه‌ها «تاک» نمی‌زنیم. با B تمام ردیف را بباف.' : 'Work row 2 back with A. At the start of row 3, at the left edge, lay A beside base 1 and pick up B. This is an edge switch: even in Flat Alpha we do not tuck at the edges. Weave the whole row with B.',
+      body: fa ? 'ردیف ۲ را با A برگرد. در شروع ردیف ۳، در لبه چپ، A را پشت کار و به سمت چپ ببر تا از مسیر گره خارج شود؛ سپس B را بردار. این تعویض لبه است: در آلفای تخت هم در لبه‌ها «تاک» نمی‌زنیم. با B تمام ردیف را بباف.' : 'Work row 2 back with A. At the start of row 3, at the left edge, move A behind the work and to the left so it is out of the knot path, then pick up B. This is an edge switch: even in Flat Alpha we do not tuck at the edges. Weave the whole row with B.',
     },
     {
       title: fa ? 'ردیف ۴ و ۵: تعویض داخل رج' : 'Rows 4–5: switch inside the row',
@@ -89,7 +89,7 @@ export function TwoColorSwitch() {
         <small className="muted">{fa ? 'مرحله' : 'Step'} {n(step + 1)} / {n(total)}</small>
         <h2>{steps[step].title}</h2>
         <p className="lead" data-testid="two-color-step">{steps[step].body}</p>
-        {step === 2 && <div className="studio-tip">{fa ? 'در تعویض لبه، نخ قبلی را از مسیر گره خارج کن؛ «تاک» مخصوص تعویض داخلی آلفای تخت است.' : 'At an edge switch, move the old thread out of the knot path; the tuck belongs to interior Flat Alpha switches.'}</div>}
+        {step === 2 && <div className="studio-tip">{fa ? 'در تعویض لبه، نخ قبلی را پشت کار و به کنار ببر تا از مسیر گره خارج شود؛ «تاک» مخصوص تعویض داخلی آلفای تخت است.' : 'At an edge switch, move the old thread behind the work and to the side, out of the knot path; the tuck belongs only to interior Flat Alpha switches.'}</div>}
         {step === 3 && <div className="studio-tip">{fa ? 'اگر رنگ قدیمی روی نمای رو دیده شد، آن گره با نخ قدیمی زده شده؛ همان گره را باز کن.' : 'If the old colour shows on the front, that knot was tied with the old thread; undo that knot.'}</div>}
         <div className="mono-lesson-nav">
           <Btn disabled={step === 0} onClick={() => move(step - 1)}>{fa ? 'قبلی' : 'Back'}</Btn>

@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { chromium } from '../.browser-tools/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
@@ -48,6 +49,48 @@ async function waitDraft(page,pred){
   }
   throw new Error('draft was not written in time');
 }
+async function openDetails(page, selector){  const el=page.locator(selector).first();
+  await el.waitFor({state:'attached'});
+  if(!(await el.evaluate(e=>e.hasAttribute('open')))) await el.locator('summary').first().click();
+  await page.waitForFunction(sel=>document.querySelector(sel)?.hasAttribute('open'),selector);
+}
+async function handTopHash(page){
+  return page.getByTestId('wrist-canvas').evaluate(c=>{const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return 'no-gl';const h=Math.floor(c.height*0.4),y=Math.floor(c.height*0.58),buf=new Uint8Array(c.width*h*4);gl.readPixels(0,y,c.width,h,gl.RGBA,gl.UNSIGNED_BYTE,buf);let hash=2166136261;for(let i=0;i<buf.length;i+=53)hash=Math.imul(hash^buf[i],16777619)>>>0;return String(hash);});
+}
+async function readProject(page,id){
+  return page.evaluate(async id=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});const p=await new Promise(res=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>res(r.result);});db.close();return p??null;},id);
+}
+async function blobDigest(page, kind, key){
+  return page.evaluate(async ([kind,key])=>{
+    const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});
+    const blob=await new Promise(res=>{
+      if(kind==='image'){
+        const r=db.transaction('images').objectStore('images').get(key);
+        r.onsuccess=()=>res(r.result?.blob??null);
+      }else{
+        if(!db.objectStoreNames.contains('kv')){res(null);return;}
+        const r=db.transaction('kv').objectStore('kv').get(key);
+        r.onsuccess=()=>res(r.result instanceof Blob?r.result:null);
+      }
+    });
+    db.close();
+    if(!blob)return null;
+    const buf=await blob.arrayBuffer();
+    if(!globalThis.crypto?.subtle){let h=0;for(const b of new Uint8Array(buf))h=(Math.imul(h,31)+b)>>>0;return 'raw:'+buf.byteLength+':'+h;}
+    const d=await crypto.subtle.digest('SHA-256',buf);
+    return Array.from(new Uint8Array(d)).map(x=>x.toString(16).padStart(2,'0')).join('');
+  },[kind,key]);
+}
+async function seedLegacyProject(page, project){
+  return page.evaluate(async p=>{
+    delete p.stage; delete p.sourceConversion; delete p.manualEdited; delete p.imageId;
+    const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});
+    await new Promise((res,rej)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(p);tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});
+    db.close();
+  },project);
+}
+const sha256 = (buf)=>createHash('sha256').update(buf).digest('hex');
+const asciiDigits = (s)=>(s||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
 try {
   const url = 'http://127.0.0.1:5173';
   for (let i = 0; i < 50; i++) {
@@ -92,7 +135,41 @@ try {
   await page.getByTestId('adjust-pattern').click();await page.waitForTimeout(200);await page.getByTestId('adjust-pattern').click();
   await page.getByTestId('journey-next').click();
   assert.equal(await page.getByTestId('background-controls').count(),0);
-  await page.locator('.size-custom > summary').click();
+  await page.getByTestId('width-detail-check').waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('.size-width-option').length===3&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-testid=journey-next]')?.disabled,{}, {timeout:120000});
+  // Width is directly selectable with three real generated previews, cm and base strings.
+  const widthCards=page.locator('.size-width-option');
+  assert.equal(await widthCards.count(),3,'three direct width choices with real previews');
+  const widthRoles=await widthCards.evaluateAll(els=>els.map(e=>e.getAttribute('data-width-role')));
+  assert.ok(widthRoles.includes('recommended'),'a recommended width is marked: '+widthRoles);
+  assert.ok(widthRoles.includes('narrower')&&widthRoles.includes('wider'),'narrower and wider widths are marked: '+widthRoles);
+  for(const card of await widthCards.all()){
+    const text=(await card.textContent())||'';
+    assert.match(text,/\d+(?:\.\d+)?\s*cm/,'width card shows centimetres: '+text);
+    assert.match(text,/\d+\s*base strings/,'width card shows base-string count: '+text);
+    assert.ok(await card.locator('.size-width-art img, .size-width-art canvas, .size-width-art svg').count()>0,'width card contains a generated pattern preview');
+    const artOk=await card.locator('.size-width-art img').first().evaluate(img=>img.complete&&img.naturalWidth>0).catch(()=>true);
+    assert.ok(artOk,'width card preview image actually rendered');
+    assert.ok(((await card.getAttribute('data-signature'))||'').length>4,'width card exposes its real pattern signature');
+  }
+  const recommendedCard=page.locator('.size-width-option[data-width-role=recommended]');
+  assert.equal(await recommendedCard.getAttribute('aria-pressed'),'true','recommended width is pre-selected');
+  const narrowerCard=page.locator('.size-width-option[data-width-role=narrower]');
+  const narrowerStrings=Number(String(await narrowerCard.getAttribute('data-testid')).replace('size-width-',''));
+  const narrowerSig=await narrowerCard.getAttribute('data-signature');
+  const narrowerCmA=((await narrowerCard.locator('b').textContent())||'').trim();
+  await narrowerCard.click();
+  await page.waitForFunction(([s,sig])=>document.querySelector('[data-testid=size-width-'+s+']')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false'&&document.querySelector('[data-testid=current-pattern-signature]')?.getAttribute('data-signature')===sig,[narrowerStrings,narrowerSig],{timeout:120000});
+  assert.equal(await page.getByTestId('width-strings').inputValue(),String(narrowerStrings),'selecting a width card updates base strings');
+  const narrowSummary=await page.getByTestId('size-summary').textContent();
+  assert.ok(narrowSummary.includes(String(narrowerStrings)),'size summary follows selected width base strings: '+narrowSummary);
+  assert.ok(narrowSummary.includes(narrowerCmA.replace(/\s+/g,' ')),'size summary follows selected width cm: '+narrowSummary);
+  await recommendedCard.click();
+  await page.waitForFunction(sig=>document.querySelector('[data-testid=current-pattern-signature]')?.getAttribute('data-signature')===sig&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',await recommendedCard.getAttribute('data-signature'),{timeout:120000});
+  assert.equal(await recommendedCard.getAttribute('aria-pressed'),'true');
+  await page.getByTestId('size-width-custom').click();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=size-custom]')?.hasAttribute('open')&&document.activeElement?.getAttribute('data-testid')==='width-cm',{}, {timeout:15000});
+  await openDetails(page,'[data-testid=size-custom]');
   await page.getByTestId('width-24').click();
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-24]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   await page.getByTestId('size-summary').waitFor();await checkViewport(page);
@@ -110,6 +187,22 @@ try {
     assert.ok(Math.abs(Number(await page.getByTestId('width-cm').inputValue())-2.1)<0.011);
   }
   await page.getByTestId('size-wrist').fill('16');
+  // A custom width outside the three cards activates the custom card and recalculates dimensions and strings.
+  await openDetails(page,'[data-testid=size-custom]');
+  await page.getByTestId('width-cm').fill('2.7');await page.getByTestId('width-cm').press('Enter');
+  await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='9'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  assert.equal(await page.getByTestId('width-strings').inputValue(),'9','custom width updates base strings');
+  assert.equal(await page.getByTestId('size-width-custom').getAttribute('aria-pressed'),'true','custom width card reflects a non-preset width');
+  assert.match((await page.getByTestId('size-summary').textContent())||'',/9/,'size summary recalculates for custom width');
+  const featuredFirst=page.locator('.size-width-option').first();
+  const featuredStrings=String(await featuredFirst.getAttribute('data-testid')).replace('size-width-','');
+  const featuredCm=parseFloat((await featuredFirst.locator('b').textContent())||'0');
+  await page.getByTestId('width-cm').fill(String(featuredCm));await page.getByTestId('width-cm').press('Enter');
+  await page.waitForFunction(s=>document.querySelector('[data-testid=width-slider]')?.value===s&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',featuredStrings);
+  assert.equal(await page.getByTestId('size-width-custom').getAttribute('aria-pressed'),'false','custom card clears when a featured width is active');
+  await page.getByTestId('width-cm').fill('2.1');await page.getByTestId('width-cm').press('Enter');
+  await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='7'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
+  assert.equal(await page.getByTestId('size-width-custom').getAttribute('aria-pressed'),'true','custom card reflects the restored non-featured 2.1 cm width');
   assert.equal(await page.getByTestId('size-tryon').count(),0);
   assert.equal(await page.getByTestId('wrist-canvas').count(),0);
   await page.getByTestId('size-edit-pattern').click();await page.getByTestId('draft-grid').waitFor();
@@ -131,7 +224,9 @@ try {
   assert.deepEqual(await readPixel(),editedPixel);await page.getByTestId('draft-apply').click();await page.getByTestId('stage-1').click();
   await page.screenshot({path:'.test/browser/journey-size-en.png',fullPage:true});await page.setViewportSize({width:320,height:680});await checkViewport(page);await page.setViewportSize({width:390,height:844});
   await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();assert.equal(await page.getByTestId('review-tryon').count(),0);assert.equal(await page.getByTestId('wrist-canvas').count(),0);
+  await openDetails(page,'[data-testid=review-optional]');
   await page.locator('.review-advanced > summary').click();if(await page.getByTestId('candidate-topology').count()){await page.getByTestId('candidate-topology').click();await page.getByTestId('candidate-recommended').click();}await page.locator('.review-advanced > summary').click();
+  await page.locator('[data-testid=review-optional] > summary').click();
   await page.getByTestId('preview-grid').click();assert.equal(await page.getByTestId('preview-grid').getAttribute('aria-pressed'),'true');await page.getByTestId('preview-source').click();await page.getByTestId('preview-woven').click();await checkViewport(page);
   assert.equal(await page.getByTestId('review-view').count(),0,'a mirrored front must not be offered as a back view');
   await page.screenshot({path:'.test/browser/journey-review-en.png',fullPage:true});
@@ -198,11 +293,20 @@ try {
   await page.goto(url+'/dist/#/project/'+projectId);
   assert.equal(await page.getByTestId('project-tryon').count(),0);
   assert.equal(await page.getByTestId('wrist-canvas').count(),0);
+  await page.getByTestId('project-stage-weave').waitFor({timeout:60000});
+  assert.equal(await page.getByTestId('project-stage-weave').getAttribute('aria-current'),'step','generated project opens at its actual weaving stage');
+  assert.ok(await page.getByTestId('project-stage-complete').isDisabled(),'Complete stage is unavailable until all knots are done');
+  const projectEssentialText=(await page.getByTestId('project-essentials').textContent())||'';
+  assert.match(projectEssentialText,/\d+\.\d+\s*×\s*\d+\.\d+\s*cm/,'project workspace keeps width × length immediately visible');
+  assert.match(projectEssentialText,/Base strings|نخ پایه/,'project workspace keeps base-string count visible');
+  await page.getByTestId('project-stage-prepare').click();
   await page.getByTestId('material-0').check();
   await page.getByTestId('project-details').click();
   await page.getByTestId('project-details').click();
   await page.screenshot({path:'.test/browser/prepare-en.png',fullPage:true});
-  await page.reload();await page.getByTestId('material-0').waitFor();
+  await page.reload();
+  await page.getByTestId('project-stage-prepare').click();
+  await page.getByTestId('material-0').waitFor();
   await page.waitForFunction(()=>document.querySelector('[data-testid=material-0]')?.checked===true);
   await page.goto(url+'/dist/#/weave/'+projectId);
   await page.getByTestId('coach-action').waitFor();await page.getByTestId('coach-location').waitFor();await checkViewport(page);await page.screenshot({path:'.test/browser/coach-en.png',fullPage:true});
@@ -225,6 +329,84 @@ try {
   assert.equal(await page.getByTestId('coach-action').getAttribute('data-saved-action'),subAction);
   await page.reload();await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('data-hitch-phase')==='1');
   await page.getByTestId('next-knot').click();await page.waitForFunction(()=>document.querySelector('[data-testid=coach-action]')?.getAttribute('data-hitch-phase')==='2'&&document.querySelector('[data-testid=coach-action]')?.getAttribute('aria-busy')==='false');
+  // Project simulator width comparison: previews preserve manual edits, use the
+  // saved conversion source, keep hand/wrist/camera/zoom fixed and require an
+  // explicit apply with confirmation before resetting saved weaving progress.
+  const heartDigest=sha256(await fs.readFile('tests/images/heart_transparent.png'));
+  const storedBefore=await readProject(page,projectId);
+  assert.equal(storedBefore.manualEdited,true,'manual edit flag saved on generated project');
+  assert.ok(storedBefore.progress.action>0&&storedBefore.progress.knot===0,'coach progress is saved before width comparison');
+  assert.ok(storedBefore.imageId,'project keeps imported image id');
+  assert.equal(await blobDigest(page,'image',storedBefore.imageId),heartDigest,'original imported image stays untouched');
+  const sourceDigestBefore=await blobDigest(page,'kv','project-source:'+projectId);
+  assert.ok(sourceDigestBefore,'prepared conversion source blob saved with project');
+  const motifBefore=JSON.stringify(storedBefore.motif);
+  await page.goto(url+'/dist/#/project/'+projectId);
+  await page.getByTestId('project-stage-weave').waitFor();
+  await page.getByTestId('project-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-compare-toggle').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
+  assert.ok(await page.locator('.wrist-compare button em.warn').count()>=6,'manually edited projects resample their edits for every width');
+  assert.match((await page.locator('.wrist-compare p').textContent())||'',/resampled/i,'comparison explains that manual edits are resampled');
+  await page.getByRole('button',{name:'Side',exact:true}).click();
+  await page.getByTestId('wrist-circumference').fill('17.5');
+  await page.locator('.wrist-tech > summary').click();
+  await page.getByRole('button',{name:'Zoom in'}).click();
+  await page.waitForTimeout(250);
+  const wristPinned=await page.getByTestId('wrist-circumference').inputValue();
+  const zoomPinned=((await page.locator('.wrist-zoom span').textContent())||'').trim();
+  const hashPinned=await handTopHash(page);
+  for(const s of [5,6,8,10,12,16]){
+    const card=page.getByTestId('wrist-width-'+s);
+    await card.click();
+    await page.waitForFunction(v=>document.querySelector('[data-testid=wrist-width-'+v+']')?.getAttribute('aria-checked')==='true',s);
+    await page.waitForTimeout(180);
+    assert.equal(await handTopHash(page),hashPinned,`preview width ${s} must not move/redraw the hand or camera`);
+    assert.equal(await page.getByRole('button',{name:'Side',exact:true}).getAttribute('aria-pressed'),'true','width preview must keep the chosen view');
+    assert.equal(await page.getByTestId('wrist-circumference').inputValue(),wristPinned,'width preview must keep wrist circumference');
+    assert.equal(((await page.locator('.wrist-zoom span').textContent())||'').trim(),zoomPinned,'width preview must keep zoom');
+    assert.ok(Math.abs(Number(await card.getAttribute('data-width'))-s*0.3)<0.001);
+    assert.equal(await page.getByTestId('wrist-use-width').count(),1,'preview requires explicit apply');
+  }
+  await page.getByTestId('wrist-keep-width').click();
+  assert.equal(await page.getByTestId('wrist-use-width').count(),0);
+  await page.locator('.wrist-overlay header button').click();
+  const afterPreview=await readProject(page,projectId);
+  assert.equal(JSON.stringify(afterPreview.motif),motifBefore,'closing the simulator without applying keeps the pattern');
+  assert.equal(afterPreview.progress.action,storedBefore.progress.action,'previewing widths keeps weaving progress');
+  await page.getByTestId('project-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-compare-toggle').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
+  await page.getByTestId('wrist-width-8').click();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=wrist-width-8]')?.getAttribute('aria-checked')==='true');
+  let progressDialog='';
+  page.once('dialog',async d=>{progressDialog=d.message();await d.dismiss();});
+  await page.getByTestId('wrist-use-width').click();
+  await page.waitForTimeout(350);
+  assert.match(progressDialog,/restarts weaving progress/i,'applying a width with progress asks before resetting');
+  const afterCancel=await readProject(page,projectId);
+  assert.equal(JSON.stringify(afterCancel.motif),motifBefore,'cancelling width apply keeps the pattern');
+  assert.equal(afterCancel.progress.action,storedBefore.progress.action,'cancelling width apply keeps weaving progress');
+  assert.equal(await page.getByTestId('wrist-use-width').count(),1,'dialog cancellation keeps the preview open');
+  page.once('dialog',async d=>{await d.accept();});
+  await page.getByTestId('wrist-use-width').click();
+  await page.waitForFunction(async id=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});const p=await new Promise(res=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>res(r.result);});db.close();return p?.progress?.action===0&&p?.progress?.knot===0&&p?.bracelet?.widthRequestCm===2.4;},projectId,{timeout:30000});
+  await page.waitForFunction(()=>!document.querySelector('.wrist-overlay'));
+  const afterApply=await readProject(page,projectId);
+  assert.equal(afterApply.manualEdited,true,'manual edits remain protected after resampling to a new width');
+  assert.equal(afterApply.status,'design');
+  assert.equal(afterApply.stage,'prepare');
+  assert.equal(afterApply.progress.done,false);
+  assert.ok(Math.abs(afterApply.bracelet.widthRequestCm-2.4)<1e-9,'explicitly applied width saved in cm');
+  assert.notEqual(JSON.stringify(afterApply.motif),motifBefore,'applied width replaces the pattern with the previewed resample');
+  assert.equal(await blobDigest(page,'image',storedBefore.imageId),heartDigest,'width change never overwrites the original imported image');
+  assert.equal(await blobDigest(page,'kv','project-source:'+projectId),sourceDigestBefore,'width change preserves the prepared conversion source');
+  await page.getByTestId('project-essentials').waitFor();
+  assert.match((await page.getByTestId('project-essentials').textContent())||'',/2\.4/,'project measurements update after applied width');
+  await page.reload();await page.getByTestId('project-stage-prepare').waitFor();
+  assert.equal(await page.getByTestId('project-stage-prepare').getAttribute('aria-current'),'step','resetting progress after width apply returns to Prepare');
   await page.goto(url+'/dist/#/learn/first-knot');
   await page.getByTestId('first-knot-next').waitFor();
   await page.screenshot({path:'.test/browser/lesson-en.png',fullPage:true});
@@ -249,12 +431,13 @@ try {
   await page.screenshot({path:'.test/browser/character-design-en.png',fullPage:true});
   await page.getByTestId('journey-next').click();
   await page.getByTestId('width-detail-check').waitFor();
-  await page.waitForFunction(()=>!!document.querySelector('[data-testid^=size-width-]'),{}, {timeout:120000});
+  await page.waitForFunction(()=>document.querySelectorAll('.size-width-option').length===3&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
   assert.equal(await page.locator('.size-width-option').count(),3,'three recommended width options with real previews');
-  const holes8=await page.getByTestId('width-holes-8').textContent();
   const kept=s=>Number((s||'').match(/(\d+)\s*\/\s*(\d+)/)?.[1]??-1);
-  assert.ok(kept(holes8)>=0,'narrow width should report a detail count: '+holes8);
-  const recommendedEl=page.locator('.size-width-option').filter({has:page.locator('em.rec')}).first();
+  const narrowerEl=page.locator('.size-width-option[data-width-role=narrower]');
+  const narrowHoles=await narrowerEl.locator('[data-testid^=width-holes-]').textContent();
+  assert.ok(kept(narrowHoles)>=0,'narrow width should report a detail count: '+narrowHoles);
+  const recommendedEl=page.locator('.size-width-option[data-width-role=recommended]');
   const recommended=await recommendedEl.getAttribute('data-testid');
   assert.ok(/^size-width-\d+$/.test(recommended||''),'a width should be recommended: '+recommended);
   const recHoles=await page.getByTestId('width-holes-'+String(recommended).replace('size-width-','')).textContent();
@@ -262,7 +445,7 @@ try {
   const previewSig=await recommendedEl.getAttribute('data-signature');
   await recommendedEl.click();
   await page.waitForFunction(sig=>document.querySelector('[data-testid=current-pattern-signature]')?.getAttribute('data-signature')===sig&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',previewSig,{timeout:120000});
-  await page.locator('.size-custom > summary').click();
+  await openDetails(page,'[data-testid=size-custom]');
   await page.getByTestId('width-check-8').click();
   await page.waitForFunction(()=>/\d+ of \d+/.test(document.querySelector('[data-testid=width-detail-note]')?.textContent??''));
   await checkViewport(page);await page.screenshot({path:'.test/browser/width-detail-en.png',fullPage:true});
@@ -313,7 +496,7 @@ try {
   await page.getByTestId('draft-grid').waitFor({state:'detached'});
   // A manual edit must survive a width round trip from the original master.
   await page.getByTestId('stage-1').click();
-  await page.locator('.size-custom > summary').click();
+  await openDetails(page,'[data-testid=size-custom]');
   await page.getByTestId('width-12').click();
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   await page.getByTestId('width-8').click();
@@ -327,7 +510,7 @@ try {
   // Draft persistence failure must be visible, then recover on the next save.
   await page.getByTestId('stage-1').click();
   await page.waitForFunction(()=>!!document.querySelector('[data-testid^=width-check-]'),{}, {timeout:30000});
-  await page.locator('.size-custom > summary').click();
+  await openDetails(page,'[data-testid=size-custom]');
   await page.evaluate(()=>{window.__origPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(){throw new DOMException('quota','QuotaExceededError');};});
   await page.getByTestId('width-check-10').click();
   await page.getByTestId('draft-save-error').waitFor({timeout:15000});
@@ -376,6 +559,7 @@ try {
   await page.screenshot({path:'.test/browser/studio-fa-dark.png',fullPage:true});
   await page.context().setOffline(false);
   // Full import → size → review → first woven row at the narrow audit widths.
+  let lastMobileProject=null;
   for (const width of [320,430]) {
     await page.setViewportSize({width,height:width===320?680:900});
     await page.goto(url+'/dist/#/create');
@@ -386,7 +570,7 @@ try {
     await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-design-${width}.png`,fullPage:true});
     await page.getByTestId('journey-next').click();
     await page.getByTestId('size-summary').waitFor();
-    await page.locator('.size-custom > summary').click();
+    await openDetails(page,'[data-testid=size-custom]');
     await page.getByTestId('width-cm').waitFor();
     await page.getByTestId('width-cm').fill('3.6');await page.getByTestId('width-cm').press('Enter');
     await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
@@ -402,6 +586,7 @@ try {
     await page.waitForURL(/#\/weave\//);
     await page.getByTestId('coach-action').waitFor();
     const mobileProject=page.url().split('/').pop();
+    lastMobileProject=mobileProject;
     await page.goto(url+'/dist/#/project/'+mobileProject);
     await checkViewport(page);
     await page.getByTestId('project-fit').click();
@@ -417,6 +602,45 @@ try {
     await checkViewport(page);await page.screenshot({path:`.test/browser/mobile-coach-${width}.png`,fullPage:true});
   }
   await page.setViewportSize({width:390,height:844});
+  // Unedited projects regenerate width previews from the saved prepared source,
+  // not from the already-generated pattern; applying is explicit and keeps the
+  // source image and conversion parameters intact.
+  assert.ok(lastMobileProject,'mobile journey created a project');
+  const uneditedBefore=await readProject(page,lastMobileProject);
+  assert.ok(!uneditedBefore.manualEdited,'unchanged project has no manual edit flag');
+  assert.ok(uneditedBefore.sourceConversion?.params,'unedited project keeps conversion params');
+  assert.equal(await blobDigest(page,'image',uneditedBefore.imageId),sha256(await fs.readFile('tests/images/heart_transparent.png')),'library image remains the original upload');
+  const uneditedSourceDigest=await blobDigest(page,'kv','project-source:'+lastMobileProject);
+  assert.ok(uneditedSourceDigest,'unedited project stores its prepared conversion source');
+  await page.goto(url+'/dist/#/project/'+lastMobileProject);
+  await page.getByTestId('project-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-compare-toggle').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
+  assert.equal(await page.locator('.wrist-compare button em.warn').count(),0,'unedited width cards are generated from the original image, not flagged as resampled');
+  assert.match((await page.locator('.wrist-compare p').textContent())||'',/from the original image|از تصویر اصلی/i,'comparison explains source regeneration');
+  const uneditedSig8=await page.getByTestId('wrist-width-8').getAttribute('data-signature');
+  assert.ok((uneditedSig8||'').length>4);
+  await page.getByTestId('wrist-width-8').click();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=wrist-width-8]')?.getAttribute('aria-checked')==='true');
+  await page.locator('.wrist-overlay header button').click();
+  const uneditedAfterPreview=await readProject(page,lastMobileProject);
+  assert.equal(JSON.stringify(uneditedAfterPreview.motif),JSON.stringify(uneditedBefore.motif),'closing without apply keeps the unedited project pattern');
+  await page.getByTestId('project-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-compare-toggle').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
+  await page.getByTestId('wrist-width-8').click();
+  await page.waitForFunction(()=>document.querySelector('[data-testid=wrist-width-8]')?.getAttribute('aria-checked')==='true');
+  await page.getByTestId('wrist-use-width').click();
+  await page.waitForFunction(async id=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});const p=await new Promise(res=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>res(r.result);});db.close();return Math.abs((p?.bracelet?.widthRequestCm??0)-2.4)<1e-6;},lastMobileProject,{timeout:30000});
+  await page.waitForFunction(()=>!document.querySelector('.wrist-overlay'));
+  const uneditedAfter=await readProject(page,lastMobileProject);
+  assert.ok(!uneditedAfter.manualEdited,'applying a source-regenerated width does not mark the project manually edited');
+  assert.ok(Math.abs(uneditedAfter.bracelet.widthRequestCm-2.4)<1e-9,'applied width saved in centimetres');
+  assert.deepEqual(uneditedAfter.sourceConversion,uneditedBefore.sourceConversion,'applying a width keeps original conversion provenance');
+  assert.equal(await blobDigest(page,'image',uneditedBefore.imageId),sha256(await fs.readFile('tests/images/heart_transparent.png')),'prepared source blob is separate from the original library image');
+  assert.equal(await blobDigest(page,'kv','project-source:'+lastMobileProject),uneditedSourceDigest,'applying width keeps the prepared conversion source blob');
   // Two-colour switch practice: standard edge switch, then Flat Alpha edge + interior tuck.
   for (const tech of ['standard','flat']) {
     await page.goto(url+'/dist/#/learn/two-color-switch');
@@ -435,12 +659,19 @@ try {
     assert.equal(await edge.getAttribute('data-tuck'),'0');
     assert.ok(((await page.getByTestId('switch-old').textContent())||'').length>3);
     assert.ok(((await page.getByTestId('switch-new').textContent())||'').length>3);
+    assert.match((await page.getByTestId('switch-expected').textContent())||'',/outside this knot|داخل این گره نیست/,'edge switch keeps the old thread outside the edge knot');
+    await edge.locator('summary').click();
+    const edgeSequence=(await edge.locator('.switch-sequence').textContent())||'';
+    assert.match(edgeSequence,/behind the work|پشت کار/,'edge switch moves the old thread behind the work');
+    assert.match(edgeSequence,/out of (?:this knot|the knot path)|از مسیر گره خارج|نپیچ/,'edge switch keeps the old thread out of the knot path');
+    assert.doesNotMatch(edgeSequence,/hidden inside|داخل گره پنهان/,'edge switch must not tuck the old thread inside the edge knot');
     assert.equal(await page.locator('.switch-diagram').count(),1);
     await page.screenshot({path:`.test/browser/switch-${tech}-edge-en.png`,fullPage:true});
     if(tech==='flat'){
       const inner=await advanceToSwitch(page,'inside the row');
       assert.equal(await inner.getAttribute('data-technique'),'flat');
       assert.equal(await inner.getAttribute('data-tuck'),'1');
+      assert.match((await page.getByTestId('switch-expected').textContent())||'',/trapped between the two half-hitches|بین دو نیم‌گره گیر کرده/,'flat interior switch traps old thread between half-hitches');
       await inner.locator('summary').click();
       assert.ok(((await inner.textContent())||'').length>80);
       await page.screenshot({path:'.test/browser/switch-flat-interior-en.png',fullPage:true});
@@ -454,12 +685,14 @@ try {
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
   await page.getByTestId('journey-next').click();
   await page.getByTestId('size-summary').waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('.size-width-option').length===3&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-testid=journey-next]')?.disabled,{}, {timeout:120000});
   await page.waitForFunction(()=>document.querySelector('[data-testid=size-width-8]')?.getAttribute('aria-pressed')==='true',{}, {timeout:60000});
   assert.equal(await page.getByTestId('width-strings').inputValue(),'8','new projects auto-select the recommended width');
-  await page.locator('.size-custom > summary').click();
+  await openDetails(page,'[data-testid=size-custom]');
   await page.getByTestId('width-cm').fill('3.0');await page.getByTestId('width-cm').press('Enter');
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='10');
   assert.equal(await page.getByTestId('width-strings').inputValue(),'10');
+  assert.match(asciiDigits((await page.getByTestId('size-summary').textContent())||''),/10/,'size summary follows custom width base strings');
   await page.getByTestId('width-strings').fill('12');
   await page.waitForFunction(()=>Number(document.querySelector('[data-testid=width-cm]')?.value)===3.6);
   await page.getByTestId('width-strings').fill('16');
@@ -471,21 +704,30 @@ try {
     await page.waitForTimeout(200);
   }
   assert.equal(await page.getByTestId('current-pattern-signature').getAttribute('data-signature'),sig16,'returning to 16 strings must restore the same automatic pattern');
-  // Every wrist width card must be interactive; temporary preview must not mutate the project.
+  // Every wrist width card must be interactive; temporary preview must not mutate the project or camera.
   await page.getByTestId('journey-next').click();
   await page.getByTestId('review-fit').click();
   await page.getByTestId('wrist-canvas').waitFor();
   await page.getByTestId('wrist-compare-toggle').click();
   await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
   const sigBeforePreview=await page.getByTestId('current-pattern-signature').getAttribute('data-signature');
-  const handTopHash=async()=>page.getByTestId('wrist-canvas').evaluate(c=>{const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return 'no-gl';const h=Math.floor(c.height*0.4),y=Math.floor(c.height*0.58),buf=new Uint8Array(c.width*h*4);gl.readPixels(0,y,c.width,h,gl.RGBA,gl.UNSIGNED_BYTE,buf);let hash=2166136261;for(let i=0;i<buf.length;i+=53)hash=Math.imul(hash^buf[i],16777619)>>>0;return String(hash);});
-  const hash48=await handTopHash();
+  const sideTab=page.locator('.wrist-tabs button').nth(1);
+  await sideTab.click();
+  await page.locator('.wrist-tech > summary').click();
+  await page.locator('.wrist-zoom .iconbtn').last().click();
+  await page.waitForTimeout(250);
+  const createWristPinned=await page.getByTestId('wrist-circumference').inputValue();
+  const createZoomPinned=((await page.locator('.wrist-zoom span').textContent())||'').trim();
+  const hash48=await handTopHash(page);
   for(const s of [5,6,8,10,12,16]){
     const card=page.getByTestId('wrist-width-'+s);
     await card.click();
     await page.waitForFunction(v=>document.querySelector('[data-testid=wrist-width-'+v+']')?.getAttribute('aria-checked')==='true',s);
     await page.waitForTimeout(180);
-    if(s===5||s===16)assert.equal(await handTopHash(),hash48,`changing bracelet width to ${s} strings must not move/redraw the hand or camera`);
+    if(s===5||s===16)assert.equal(await handTopHash(page),hash48,`changing bracelet width to ${s} strings must not move/redraw the hand or camera`);
+    assert.equal(await sideTab.getAttribute('aria-pressed'),'true','width preview must keep the selected view');
+    assert.equal(await page.getByTestId('wrist-circumference').inputValue(),createWristPinned,'width preview must keep wrist circumference');
+    assert.equal(((await page.locator('.wrist-zoom span').textContent())||'').trim(),createZoomPinned,'width preview must keep zoom');
     assert.equal(await page.getByTestId('wrist-use-width').count(),s===16?0:1);
     assert.ok(Math.abs(Number(await card.getAttribute('data-width'))-s*0.3)<0.001);
   }
@@ -506,6 +748,9 @@ try {
   await page.getByTestId('stage-1').click();
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-strings]')?.value==='8');
   await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();
+  const reviewAfterWidth=asciiDigits((await page.getByTestId('review-summary').textContent())||'');
+  assert.match(reviewAfterWidth,/2[.٫]4/,'review dimensions follow applied width');
+  assert.match(reviewAfterWidth,/8/,'review base strings follow applied width');
   await page.getByTestId('journey-next').click();await page.getByTestId('size-step-d').waitFor();
   assert.equal(await page.getByTestId('size-thread-0').getAttribute('data-count'),'8','materials follow the applied width');
   // Narrow-width strategies: three real, distinct candidates; protection marks persist in the draft.
@@ -516,6 +761,7 @@ try {
   await page.waitForFunction(()=>!document.querySelector('[data-testid=journey-next]')?.disabled&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
   await page.getByTestId('journey-next').click();await page.getByTestId('size-summary').waitFor();
   await page.getByTestId('journey-next').click();await page.getByTestId('review-summary').waitFor();
+  await openDetails(page,'[data-testid=review-optional]');
   await page.getByTestId('strategy-picker').waitFor();
   const strategySigs={};
   for(const st of ['closest','simplified','easy']){
@@ -533,6 +779,7 @@ try {
   await page.waitForTimeout(700);
   await page.reload();
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
+  await openDetails(page,'[data-testid=review-optional]');
   await page.getByTestId('strategy-easy').waitFor();
   assert.equal(await page.getByTestId('strategy-easy').getAttribute('aria-pressed'),'true','strategy choice must survive reload');
   await page.getByTestId('protect-details').locator('summary').click();
@@ -618,14 +865,61 @@ try {
   await fbPage.setViewportSize({width:320,height:680});await checkViewport(fbPage);await fbPage.screenshot({path:'.test/browser/wrist-fallback-320.png',fullPage:true});
   assert.deepEqual(fbErrors,[]);
   await fbCtx.close();
-  // New IA: Home resumes existing work; Projects separates statuses; drafts persist through Materials/Weave steps and back navigation.
+  // New IA: Home resumes existing work; Projects separates statuses; legacy
+  // saved projects derive the same four stages and still open/work; drafts
+  // persist through Materials/Weave steps and back navigation.
+  const seedBase=await readProject(page,lastMobileProject);
+  const legacyBase={...seedBase,createdAt:1,updatedAt:2};
+  await seedLegacyProject(page,{...legacyBase,id:'legacy-design-project',name:'Legacy design',status:'design',progress:{knot:0,done:false,seconds:0,updatedAt:2}});
+  await seedLegacyProject(page,{...legacyBase,id:'legacy-weaving-project',name:'Legacy weaving',status:'weaving',progress:{knot:2,action:0,done:false,seconds:12,updatedAt:3}});
+  await seedLegacyProject(page,{...legacyBase,id:'legacy-complete-project',name:'Legacy complete',status:'done',progress:{knot:12,action:0,done:true,seconds:300,updatedAt:4}});
   await page.goto(url+'/dist/#/');
+  await page.reload();
   await page.getByTestId('cta-create').waitFor();
   assert.ok(await page.getByTestId('home-continue').count()>=1,'Home must surface continue/open project when work exists');
   await page.goto(url+'/dist/#/projects');
   await page.getByTestId('project-tab-all').waitFor();
-  assert.equal(await page.locator('.project-tabs button').count(),5,'projects distinguish All / Drafts / Ready / In progress / Completed');
+  for(const id of ['all','design','prepare','weave','complete'])assert.equal(await page.getByTestId('project-tab-'+id).count(),1,'projects tab '+id+' exists');
+  assert.equal(await page.locator('.project-tabs button').count(),5,'projects distinguish All / Design / Prepare / Weave / Complete');
   assert.ok(await page.locator('.pitem').count()>=1,'saved projects appear in workspace');
+  for(const [tab,stage] of [['design','design'],['prepare','prepare'],['weave','weave'],['complete','complete']]){
+    await page.getByTestId('project-tab-'+tab).click();
+    await page.waitForTimeout(120);
+    const items=page.locator('.pitem');
+    assert.ok(await items.count()>=1,'tab '+tab+' shows matching projects');
+    for(const item of await items.all()){
+      const itemStage=await item.getAttribute('data-stage');
+      assert.equal(itemStage,stage,'tab '+tab+' only shows its stage');
+    }
+  }
+  await page.getByTestId('project-tab-all').click();
+  // Legacy record without stage/sourceConversion opens in Design, can preview
+  // widths via resampling fallback, confirm design and start weaving.
+  await page.goto(url+'/dist/#/project/legacy-design-project');
+  await page.getByTestId('project-stage-design').waitFor();
+  assert.equal(await page.getByTestId('project-stage-design').getAttribute('aria-current'),'step','legacy design project derives Design');
+  await page.getByTestId('project-essentials').waitFor();
+  await page.getByTestId('project-confirm-design').waitFor();
+  await page.getByTestId('project-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-compare-toggle').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
+  assert.ok(await page.locator('.wrist-compare button em.warn').count()>=6,'legacy projects without a source fall back to resampling their saved pattern');
+  await page.locator('.wrist-overlay header button').click();
+  await page.getByTestId('project-confirm-design').click();
+  await page.getByTestId('project-stage-prepare').waitFor();
+  assert.equal(await page.getByTestId('project-stage-prepare').getAttribute('aria-current'),'step');
+  await page.getByTestId('material-0').waitFor();
+  await page.getByTestId('start-weaving').click();
+  await page.waitForURL(/#\/weave\//);
+  await page.getByTestId('coach-action').waitFor();
+  await page.goto(url+'/dist/#/project/legacy-complete-project');
+  await page.getByTestId('project-stage-complete').waitFor();
+  assert.equal(await page.getByTestId('project-stage-complete').getAttribute('aria-current'),'step','legacy done project derives Complete');
+  assert.equal(await page.getByTestId('project-stage-complete').isDisabled(),false);
+  await page.goto(url+'/dist/#/project/legacy-weaving-project');
+  await page.getByTestId('project-stage-weave').waitFor();
+  assert.equal(await page.getByTestId('project-stage-weave').getAttribute('aria-current'),'step','legacy weaving project derives Weave');
   await page.goto(url+'/dist/#/create');
   await page.getByTestId('draft-restoring').waitFor({state:'detached'});
   await page.getByTestId('file-input').waitFor({state:'attached'});

@@ -24,7 +24,7 @@ function Shell() {
   useEffect(() => { window.scrollTo(0, 0); }, [r.join('/')]);
   if (!ready) return <div className="splash"><div className="spinner" /></div>;
   const [a, b] = r;
-  const full = a === 'weave' || a === 'create' || a === 'edit';
+  const full = a === 'weave' || a === 'create' || a === 'edit' || a === 'project';
   let page: React.ReactNode;
   switch (a) {
     case undefined: page = <Home />; break;

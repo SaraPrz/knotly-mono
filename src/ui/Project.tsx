@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
-import {getKV,setKV,getImage} from '../core/storage';
+import {getKV,setKV,getImage,deleteKV} from '../core/storage';
 import * as ip from '../core/imageproc';
 import {profileSource} from '../core/source-profile';
 import {dimsForStrings,widthOption} from '../core/detail-check';
@@ -7,15 +7,16 @@ import {resampleEdited} from '../core/gridops';
 import { useStore, derive, go, newProject } from './store';
 import { Btn, Header, IconBtn, Seg, Slider, Stepper, Toggle, Sheet, Stat, Badge, BraceletPreview, CanvasView, ColorDot } from './components';
 import { Icon } from './icons';
-import type { BraceletSettings, Project } from '../core/types';
+import type { BraceletSettings, Project, ProjectStage } from '../core/types';
 import { fmtMinutes, calibrateFromSample } from '../core/calc';
 import { drawPatternGrid, patternPNG, buildPDF, exportProjectsJSON } from '../core/exports';
-import { rowSummary, letter } from '../core/instructions';
+import { rowSummary, letter, colorSwitchInfo } from '../core/instructions';
 import { downloadBlob, canvasToBlob } from '../core/render';
 import { colorName } from '../core/color';
 import { wovenLength } from '../core/compose';
-import { WristFit } from './WristFit';
+import { WristFit, type WidthChoice } from './WristFit';
 import { ActualSize } from './ActualSize';
+import { deriveProjectStage, projectStageLabel } from '../core/project-stage';
 
 export function ProjectPage({ id }: { id: string }) {
   const { projects, t } = useStore();
@@ -36,16 +37,26 @@ function ProjectInner({ proj }: { proj: Project }) {
   useEffect(() => {
     let alive = true;
     setSource(null);
-    if (!proj.imageId) return;
-    getImage(proj.imageId).then(async (img) => {
-      if (!alive || !img) return;
+    (async () => {
       try {
-        const canvas = await ip.loadImage(img.blob);
+        // Preferred: the exact prepared conversion canvas saved with the
+        // project (includes reversible crop/subject edits). Fallback: the
+        // untouched imported image stored in the image library. Older saved
+        // projects without either fall back to resampling their current motif.
+        let blob: Blob | undefined;
+        try { blob = await getKV<Blob>('project-source:' + proj.id); } catch { /* older project */ }
+        if (!blob && proj.imageId) {
+          const img = await getImage(proj.imageId);
+          blob = img?.blob;
+        }
+        if (!blob) return;
+        const canvas = await ip.loadImage(blob);
         if (alive) setSource(canvas);
       } catch { /* width preview falls back to resampling */ }
-    });
+    })();
     return () => { alive = false; };
-  }, [proj.imageId]);
+  }, [proj.id, proj.imageId]);
+  const [fitWidthChoices, setFitWidthChoices] = useState<WidthChoice[] | null>(null);
   const [rowsOpen, setRowsOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [showDetails,setShowDetails]=useState(false);
@@ -58,11 +69,11 @@ function ProjectInner({ proj }: { proj: Project }) {
     const widthCm = strings * d.cal.knotW;
     if (source && !proj.manualEdited) {
       try {
-        const frame = ip.defaultFrame();
         const prof = profileSource(source);
-        const target = dimsForStrings(source, { frame }, b.orientation, strings, d.aspect);
         const saved = proj.sourceConversion;
         const savedParams = saved && saved.params && typeof saved.params === 'object' ? saved.params as Record<string, unknown> : null;
+        const frame = (savedParams && savedParams.frame && typeof savedParams.frame === 'object' ? savedParams.frame as ip.Frame : ip.defaultFrame());
+        const target = dimsForStrings(source, { frame }, b.orientation, strings, d.aspect);
         const params = {
           ...ip.defaultParams(target.w, target.h, d.aspect),
           frame,
@@ -76,11 +87,31 @@ function ProjectInner({ proj }: { proj: Project }) {
         return { strings, widthCm, motif: option.motif };
       } catch { /* fall through to resampling */ }
     }
-    const A = proj.motif.w / Math.max(1, proj.motif.h);
-    const w = b.orientation === 'vertical' ? strings : Math.max(4, Math.round((A * strings) / d.aspect));
-    const h = b.orientation === 'vertical' ? Math.max(4, Math.round((strings / A) * d.aspect)) : strings;
+    // Manual edits are never silently regenerated: resample the current
+    // edited motif while preserving its art aspect ratio at the new width.
+    const w = b.orientation === 'vertical' ? strings : Math.max(4, Math.round((proj.motif.w * strings) / Math.max(1, proj.motif.h)));
+    const h = b.orientation === 'vertical' ? Math.max(4, Math.round((proj.motif.h * strings) / Math.max(1, proj.motif.w))) : strings;
     return { strings, widthCm, motif: resampleEdited(proj.motif, w, h), resampled: true };
   }, [source, proj.manualEdited, proj.motif, proj.sourceConversion, b.orientation, d.cal.knotW, d.aspect]);
+  // Precompute interactive wrist-simulator width cards once per open/source so
+  // selecting a width is instant and preview/apply always use the same motif.
+  useEffect(() => {
+    if (!fitOpen) { setFitWidthChoices(null); return; }
+    let alive = true;
+    setFitWidthChoices(null);
+    const list = [5, 6, 8, 10, 12, 16];
+    (async () => {
+      const out: WidthChoice[] = [];
+      for (const s of list) {
+        await new Promise((r) => setTimeout(r, 0));
+        if (!alive) return;
+        const made = makeProjectWidth(s);
+        if (made) out.push({ ...made, recommended: s === plan.cols, keepsDetails: undefined, sourceDetails: null });
+      }
+      if (alive) setFitWidthChoices(out);
+    })();
+    return () => { alive = false; };
+  }, [fitOpen, makeProjectWidth, plan.cols]);
   const applyWidth = async (choice: { strings: number; widthCm: number; motif: Project['motif']; resampled?: boolean }) => {
     const progress = proj.progress.knot > 0 || (proj.progress.action ?? 0) > 0 || proj.progress.done;
     if (progress && !window.confirm(lang === 'fa' ? 'تغییر عرض، الگو را عوض می‌کند و پیشرفت بافت را از ابتدا شروع می‌کند. ادامه می‌دهید؟' : 'Changing width replaces the pattern and restarts weaving progress. Continue?')) return;
@@ -89,6 +120,7 @@ function ProjectInner({ proj }: { proj: Project }) {
       motif: choice.motif,
       manualEdited: proj.manualEdited || !!choice.resampled,
       status: progress ? 'design' : proj.status,
+      stage: progress ? 'prepare' : deriveProjectStage(proj),
       bracelet: { ...b, widthRequestCm: choice.widthCm, baseColor: Math.min(b.baseColor, choice.motif.palette.length - 1) },
       progress: progress ? { knot: 0, action: 0, done: false, seconds: 0, updatedAt: Date.now() } : proj.progress,
     });
@@ -97,7 +129,7 @@ function ProjectInner({ proj }: { proj: Project }) {
   const setB = (patch: Partial<BraceletSettings>) => {
     if(proj.progress.knot>0||(proj.progress.action??0)>0||proj.progress.done){
       if(!window.confirm(lang==='fa'?'تغییر تنظیمات بافت را از ابتدا شروع می‌کند. مطمئن هستید؟':'Changing the pattern settings resets weaving progress. Continue?'))return;
-      return saveProject({...proj,bracelet:{...b,...patch},status:'design',progress:{knot:0,action:0,done:false,seconds:0,updatedAt:Date.now()}});
+      return saveProject({...proj,bracelet:{...b,...patch},status:'design',stage:'prepare',progress:{knot:0,action:0,done:false,seconds:0,updatedAt:Date.now()}});
     }
     return saveProject({...proj,bracelet:{...b,...patch}});
   };
@@ -160,6 +192,22 @@ function ProjectInner({ proj }: { proj: Project }) {
   const started = proj.progress.knot > 0 || proj.status === 'weaving';
   const pct = Math.round((proj.progress.done ? 1 : proj.progress.knot / plan.knots.length) * 100);
   const target = wovenLength(b);
+  const derivedStage = deriveProjectStage(proj);
+  const [stageView, setStageView] = useState<ProjectStage | null>(null);
+  const stage = stageView ?? derivedStage;
+  const firstKnot = plan.knots[0];
+  const firstKnotInfo = firstKnot ? colorSwitchInfo(plan, firstKnot, lang) : null;
+  const stageOrder: ProjectStage[] = ['design', 'prepare', 'weave', 'complete'];
+  const stageIndex = stageOrder.indexOf(stage);
+  const confirmDesign = async () => {
+    await saveProject({ ...proj, status: 'design', stage: 'prepare' }, { thumb: false });
+    setStageView('prepare');
+  };
+  const startWeaving = async () => {
+    await saveProject({ ...proj, status: 'weaving', stage: 'weave' }, { thumb: false });
+    go(`weave/${proj.id}`);
+  };
+  const stagePct = Math.min(100, Math.round(100 * prepared.length / Math.max(1, meas.threads.length + 2)));
 
   return (
     <div className="page project">
@@ -175,41 +223,119 @@ function ProjectInner({ proj }: { proj: Project }) {
         }
       />
 
-      <BraceletPreview grid={comp.grid} plan={plan} aspect={d.aspect} closure={b.closure} baseColor={plan.palette[plan.baseColor]} name={proj.name} />
+      <nav className="project-stages" aria-label={lang==='fa'?'مراحل پروژه':'Project stages'} data-testid="project-stage-rail">
+        {stageOrder.map((s, i) => {
+          const done = !!proj.progress.done || i < stageIndex;
+          const active = s === stage;
+          const label = s === 'design' ? (lang==='fa'?'طرح':'Design') : s === 'prepare' ? (lang==='fa'?'آماده‌سازی':'Prepare') : s === 'weave' ? (lang==='fa'?'بافت':'Weave') : (lang==='fa'?'تمام':'Complete');
+          const sub = s === 'design' ? (lang==='fa'?'طرح و اندازه':'Pattern & size') : s === 'prepare' ? (lang==='fa'?'نخ‌ها و آماده‌سازی':'Threads & setup') : s === 'weave' ? (lang==='fa'?'گره‌های راهنما':'Guided knots') : (lang==='fa'?'پایان کار':'Finish');
+          return <button key={s} type="button" className={(active ? 'on ' : '') + (done && !active ? 'done ' : '')} onClick={() => setStageView(s)} disabled={s === 'complete' && !proj.progress.done} aria-current={active ? 'step' : undefined} data-testid={'project-stage-' + s}>
+            <span className="project-stage-num">{done && !active ? <Icon name="check" size={14}/> : n(i + 1)}</span>
+            <span className="project-stage-copy"><b>{label}</b><small>{sub}</small></span>
+          </button>;
+        })}
+      </nav>
 
-      <section className="project-hub card" data-testid="project-hub">
-        <div className="project-hub-copy">
-          <span className="studio-eyebrow">{proj.progress.done ? 'COMPLETED' : started ? 'IN PROGRESS' : 'READY TO WEAVE'}</span>
-          <h2>{proj.progress.done ? t('finished') : started ? (lang==='fa'?'ادامه بافت':'Continue weaving') : (lang==='fa'?'شروع بافت':'Start weaving')}</h2>
-          {started || proj.progress.done ? <><div className="bar"><i style={{width:pct+'%'}}/></div><small className="muted">{n(pct)}% · {n(proj.progress.knot)} / {n(plan.knots.length)} {lang==='fa'?'گره':'knots'}</small></> : <p>{lang==='fa'?'نخ‌ها را آماده کن و اولین گره را با مربی بزن.':'Prepare your threads and tie the first knot with the coach.'}</p>}
+      <div className="project-essentials" data-testid="project-essentials">
+        <span><small>{lang==='fa'?'اندازه':'Size'}</small><b dir="ltr">{n(d.spec.achievableWidthCm,1)} × {n(d.spec.wovenLengthCm,1)} cm</b></span>
+        <span><small>{lang==='fa'?'نخ پایه':'Base strings'}</small><b>{n(plan.cols)}</b></span>
+        <span><small>{lang==='fa'?'دور مچ':'Wrist'}</small><b dir="ltr">{n(b.wristCm,1)} cm</b></span>
+        <span><small>{t('timeLabel')}</small><b dir="ltr">{fmtMinutes(meas.minutesLow,lang)}–{fmtMinutes(meas.minutesHigh,lang)}</b></span>
+      </div>
+
+      <div className="project-guided-grid">
+        <div className="project-preview-col">
+          <BraceletPreview grid={comp.grid} plan={plan} aspect={d.aspect} closure={b.closure} baseColor={plan.palette[plan.baseColor]} name={proj.name} />
+          <div className="project-preview-tools">
+            <Btn small icon="ruler" onClick={() => setFitOpen(true)} data-testid="project-fit">{lang==='fa'?'روی مچ ببین':'Preview on wrist'}</Btn>
+            <Btn small icon="print" onClick={() => setActualOpen(true)} data-testid="project-actual-size">{lang==='fa'?'اندازه واقعی':'Actual size'}</Btn>
+            <Btn small icon="pencil" onClick={() => go(`edit/${proj.id}`)} data-testid="project-edit-pattern">{lang==='fa'?'ویرایش کامل طرح':'Open full editor'}</Btn>
+          </div>
         </div>
-        <Btn kind="primary" icon="spool" block onClick={async () => { if (proj.status === 'design') await saveProject({ ...proj, status: 'weaving' }, { thumb: false }); go(`weave/${proj.id}`); }} data-testid="start-weaving">
-          {proj.progress.done ? t('reviewWeaving') : started ? t('continueWeaving', { p: pct }) : t('startWeaving')}
-        </Btn>
-        <div className="project-hub-tools">
-          <Btn small icon="ruler" onClick={() => setFitOpen(true)} data-testid="project-fit">{lang==='fa'?'روی مچ ببین':'Preview on wrist'}</Btn>
-          <Btn small icon="print" onClick={() => setActualOpen(true)} data-testid="project-actual-size">{lang==='fa'?'اندازه واقعی':'Actual size'}</Btn>
-        </div>
-      </section>
-      <section className="card studio-prepare">
-        <span className="studio-eyebrow">{lang==='fa'?'پیش از اولین گره':'BEFORE THE FIRST KNOT'}</span>
-        <h2>{lang==='fa'?'۱. نخ‌ها را آماده کن':'1. Prepare your threads'}</h2><p>{lang==='fa'?'نخ پایه ثابت است؛ نخ رنگی جداگانه دور آن گره می‌زند.':'Base strings stay fixed; separate working threads tie around them.'}</p>
-        <p className="muted small">{lang==='fa'?'طول‌ها تخمینی‌اند. نخ‌ها را با توجه به کشش و ضخامت واقعی کمی بلندتر ببرید.':'Lengths are estimates. Allow extra for your actual tension and thread thickness.'}</p>
-        <div className="mono-estimate"><span><b>{n(meas.widthCm,1)}</b> {t('cm')}</span><span><b>{n(meas.baseStrings)}</b> {t('baseStrings')}</span><span><b>{fmtMinutes(meas.minutesLow,lang)}–{fmtMinutes(meas.minutesHigh,lang)}</b></span></div>
-        <div className="studio-check-progress"><small>{n(prepared.length)} / {n(meas.threads.length+2)} {lang==='fa'?'آماده':'ready'}</small><div className="bar"><i style={{width:100*prepared.length/(meas.threads.length+2)+'%'}}/></div></div>
-        <div className="studio-checklist">{meas.threads.map((th,i)=><label key={i}><input type="checkbox" checked={prepared.includes('t'+i)} onChange={()=>tick('t'+i)} data-testid={'material-'+i}/><ColorDot hex={plan.palette[th.color]} letter={th.role==='base'?'|':letter(th.color)}/><span><b>{threadLabel(th)}</b><small>{th.role === 'base' ? <span dir="ltr">{n(th.count)} × {n(th.lengthCm)} {t('cm')}</span> : <><span dir="ltr">{lang === 'fa' ? `نیاز تخمینی ${n(th.lengthCm)} cm` : `est. ${n(th.lengthCm)} cm`}</span> · <span dir="ltr">{lang === 'fa' ? `شروع ${n(th.pieces)} × ${n(th.practicalStartCm)} cm` : `start ${n(th.pieces)} × ${n(th.practicalStartCm)} cm`}</span></>}</small></span></label>)}
-          <label><input type="checkbox" checked={prepared.includes('tools')} onChange={()=>tick('tools')}/><Icon name="ruler"/><span>{lang==='fa'?'قیچی، متر و چسب یا تخته‌شاسی':'Scissors, ruler and tape or clipboard'}</span></label>
-          <label><input type="checkbox" checked={prepared.includes('setup')} onChange={()=>tick('setup')}/><Icon name="spool"/><span>{lang==='fa'?'نخ‌های پایه را به ترتیب ثابت کرده‌ام':'Base strings secured and arranged'}</span></label>
-        </div>
-        <div className="prepare-summary"><span><b>{n(meas.baseStrings)}</b> {lang==='fa'?'نخ پایه':'base strings'}</span><span><b>{n(meas.leadingStrings)}</b> {lang==='fa'?'نخ گره‌زن':'working threads'}</span><span><b>{n(meas.colors)}</b> {lang==='fa'?'رنگ':'colours'}</span></div>
-        <p className="muted small">{lang==='fa'?'هر رنگ گره‌زن یک نخ بلند است. اگر کلاف کوتاه‌تر بود، یک تکه جدید را پشت کار وصل کن.':'Each working colour is one long thread. If your skein is shorter, join a new piece at the back.'}</p>
-        <p className="muted small">{lang==='fa'?'چک‌لیست اختیاری است؛ اگر آماده‌ای، از کارت بالا بافت را شروع یا ادامه بده.':'The checklist is optional; start or continue weaving from the card above.'}</p>
-        <div className="project-design-note">
-          <span>{lang==='fa'?'تغییر طرح از بافت جدا است. ویرایش الگو معمولاً پیشرفت بافت را نگه می‌دارد؛ تغییر عرض یا تنظیمات پایه فقط با تأیید تو پیشرفت را بازنشانی می‌کند.':'Design editing is separate from weaving. Editing the pattern keeps your progress; width or base-setting changes reset it only after you confirm.'}</span>
-          <Btn small icon="pencil" onClick={() => go(`edit/${proj.id}`)} data-testid="project-edit-pattern">{lang==='fa'?'ویرایش طرح':'Edit design'}</Btn>
-        </div>
-        <div className="journey-tools"><Btn small onClick={()=>go('learn/first-knot')}>{lang==='fa'?'هیچ گره‌ای بلد نیستم':'I have never tied a knot'}</Btn><Btn small onClick={()=>go('learn/alpha-course')}>{lang==='fa'?'آشنایی با آلفا':'Learn Alpha'}</Btn><Btn small kind="ghost" onClick={()=>go('learn/prep')}>{lang==='fa'?'آماده کردن نخ‌ها':'Thread prep guide'}</Btn></div>
-      </section>
+
+        <section className="project-stage-panel" data-testid="project-hub">
+          {stage === 'design' && <div className="stage-card stage-design">
+            <span className="studio-eyebrow">{lang==='fa'?'مرحله ۱ · طرح':'STAGE 1 · DESIGN'}</span>
+            <h2>{lang==='fa'?'خوب است؟ آماده‌اش کنیم.':'Look good? Let’s get it ready.'}</h2>
+            <p>{lang==='fa'?'طرح و اندازه ذخیره شده‌اند. با تأیید طرح، فهرست نخ‌ها و مراحل آماده‌سازی برای همین اندازه‌ها باز می‌شود.':'Your design and measurements are saved. Confirming opens the thread checklist and setup for these exact measurements.'}</p>
+            <div className="project-summary-rows">
+              <div><span>{lang==='fa'?'اندازه':'Size'}</span><b dir="ltr">{n(d.spec.achievableWidthCm,1)} × {n(d.spec.wovenLengthCm,1)} cm</b></div>
+              <div><span>{lang==='fa'?'چیدمان':'Layout'}</span><b>{b.layout==='repeat'?(lang==='fa'?'تکرار نقش':'Repeated motif'):(lang==='fa'?'یک نقش':'One motif')}</b></div>
+              <div><span>{lang==='fa'?'رنگ‌های گره‌زن':'Working colours'}</span><b>{n(meas.leadingStrings)}</b></div>
+              <div><span>{lang==='fa'?'سختی':'Difficulty'}</span><b>{t(meas.difficulty)}</b></div>
+            </div>
+            <div className="stage-actions">
+              <Btn kind="primary" block onClick={confirmDesign} data-testid="project-confirm-design">{lang==='fa'?'تأیید طرح ← آماده‌سازی':'Confirm design → Prepare'}</Btn>
+              <Btn kind="ghost" block onClick={() => go(`edit/${proj.id}`)} data-testid="project-edit-design">{lang==='fa'?'تنظیم دقیق طرح در ویرایشگر':'Fine-tune design in the full editor'}</Btn>
+              <button className="link" onClick={startWeaving} data-testid="start-weaving">{lang==='fa'?'شروع بافت بدون آماده‌سازی':'Start weaving now'}</button>
+            </div>
+            <p className="guided-safe-note"><Icon name="check" size={15}/> {lang==='fa'?'ویرایش طرح پیشرفت بافت را نگه می‌دارد؛ تغییر عرض یا تنظیمات پایه فقط با تأیید تو پیشرفت را بازنشانی می‌کند.':'Editing the pattern keeps weaving progress; width or base-setting changes reset it only after you confirm.'}</p>
+          </div>}
+
+          {stage === 'prepare' && <div className="stage-card stage-prepare studio-prepare">
+            <span className="studio-eyebrow">{lang==='fa'?'مرحله ۲ · آماده‌سازی':'STAGE 2 · PREPARE'}</span>
+            <h2>{lang==='fa'?'نخ‌ها را آماده کن.':'Gather your threads.'}</h2>
+            <p>{lang==='fa'?'هر کدام را که بریدی یا ثابت کردی تیک بزن. چک‌لیست خودکار ذخیره می‌شود و با رفتن چیزی پاک نمی‌شود.':'Tick items as you cut and anchor them. The checklist saves automatically and nothing resets if you leave.'}</p>
+            <div className="guided-checklist-head">
+              <b>{lang==='fa'?'چک‌لیست نخ‌ها':'Materials checklist'}</b>
+              <small>{n(prepared.length)} / {n(meas.threads.length+2)} {lang==='fa'?'آماده':'ready'}</small>
+            </div>
+            <div className="bar guided-check-bar"><i style={{width:stagePct+'%'}}/></div>
+            <div className="studio-checklist">{meas.threads.map((th,i)=><label key={i} className={prepared.includes('t'+i)?'done':''}><input type="checkbox" checked={prepared.includes('t'+i)} onChange={()=>tick('t'+i)} data-testid={'material-'+i}/><ColorDot hex={plan.palette[th.color]} letter={th.role==='base'?'|':letter(th.color)}/><span><b>{threadLabel(th)}</b><small>{th.role === 'base' ? <span dir="ltr">{n(th.count)} × {n(th.lengthCm)} {t('cm')}</span> : <><span dir="ltr">{lang === 'fa' ? `نیاز تخمینی ${n(th.lengthCm)} cm` : `est. ${n(th.lengthCm)} cm`}</span> · <span dir="ltr">{lang === 'fa' ? `شروع ${n(th.pieces)} × ${n(th.practicalStartCm)} cm` : `start ${n(th.pieces)} × ${n(th.practicalStartCm)} cm`}</span></>}</small></span></label>)}
+              <label className={prepared.includes('tools')?'done':''}><input type="checkbox" checked={prepared.includes('tools')} onChange={()=>tick('tools')} data-testid="material-tools"/><Icon name="ruler"/><span>{lang==='fa'?'قیچی، متر و چسب یا تخته‌شاسی':'Scissors, ruler and tape or clipboard'}</span></label>
+              <label className={prepared.includes('setup')?'done':''}><input type="checkbox" checked={prepared.includes('setup')} onChange={()=>tick('setup')} data-testid="material-setup"/><Icon name="spool"/><span>{lang==='fa'?'نخ‌های پایه را به ترتیب ثابت کرده‌ام':'Base strings secured and arranged'}</span></label>
+            </div>
+            <details className="guided-disclosure" open>
+              <summary>{lang==='fa'?'راهنمای آماده‌سازی و اولین گره':'Setup & first knot'}</summary>
+              <ol className="project-setup-mini">
+                <li><b>{lang==='fa'?'ثابت کن':'Anchor'}</b><span>{lang==='fa'?`هر ${n(plan.cols)} نخ پایه را با چسب یا سنجاق کنار هم ثابت کن؛ نخ پایه ۱ سمت چپ است.`:`Tape or pin all ${n(plan.cols)} base threads together; base thread 1 is on your left.`}</span></li>
+                <li><b>{lang==='fa'?'نگه دار':'Hold'}</b><span>{firstKnotInfo ? firstKnotInfo.holdText : (lang==='fa'?'نخ پایه ۱ را صاف و کشیده نگه دار.':'Hold base thread 1 straight and taut.')}</span></li>
+                <li><b>{lang==='fa'?'حرکت بده':'Move'}</b><span>{firstKnotInfo ? firstKnotInfo.moveText : (lang==='fa'?'نخ گره‌زن را از روی پایه رد کن، از زیر و داخل حلقه بیاور و محکم بکش.':'Move the working colour over the base, under and through the loop, then pull snug.')}</span></li>
+              </ol>
+            </details>
+            <details className="guided-disclosure">
+              <summary>{lang==='fa'?'نکته‌های طول نخ و راهنماها':'Thread lengths & extra help'}</summary>
+              <p className="muted small">{lang==='fa'?'هر رنگ گره‌زن یک نخ بلند است. اگر کلاف کوتاه‌تر بود، یک تکه جدید را با ۶ سانتی‌متر هم‌پوشانی پشت کار وصل کن.':'Each working colour is one long thread. If your skein is shorter, join a new piece at the back with a 6 cm overlap.'}</p>
+              <p className="muted small">{t('materialsNote')}</p>
+              <div className="journey-tools"><Btn small onClick={()=>go('learn/first-knot')}>{lang==='fa'?'هیچ گره‌ای بلد نیستم':'I have never tied a knot'}</Btn><Btn small onClick={()=>go('learn/alpha-course')}>{lang==='fa'?'آشنایی با آلفا':'Learn Alpha'}</Btn><Btn small kind="ghost" onClick={()=>go('learn/prep')}>{lang==='fa'?'آماده کردن نخ‌ها':'Thread prep guide'}</Btn></div>
+            </details>
+            <div className="stage-actions">
+              <Btn kind="primary" block icon="spool" onClick={startWeaving} data-testid="start-weaving">{lang==='fa'?'شروع بافت':'Start weaving'}</Btn>
+              <Btn kind="ghost" block onClick={() => setCalOpen(true)}>{t('calibrate')}</Btn>
+            </div>
+            <p className="guided-safe-note"><Icon name="check" size={15}/> {lang==='fa'?'چک‌لیست اختیاری است. تغییر نام و تیک نخ‌ها هرگز پیشرفت بافت را از نو نمی‌کند.':'The checklist is optional. Renaming or ticking materials never resets weaving progress.'}</p>
+          </div>}
+
+          {stage === 'weave' && <div className="stage-card stage-weave">
+            <span className="studio-eyebrow">{lang==='fa'?'مرحله ۳ · بافت':'STAGE 3 · WEAVE'}</span>
+            <h2>{proj.progress.done ? t('finished') : proj.progress.knot > 0 ? (lang==='fa'?`از گره ${n(proj.progress.knot+1)} ادامه بده.`:`Pick up at knot ${n(proj.progress.knot+1)}.`) : (lang==='fa'?'آماده اولین گره‌ای.':'Ready for your first knot.')}</h2>
+            <p>{lang==='fa'?`${n(proj.progress.knot)} از ${n(plan.knots.length)} گره تمام شده است. پیشرفت بعد از هر گره ذخیره می‌شود؛ هر وقت خواستی توقف کن.`:`${n(proj.progress.knot)} of ${n(plan.knots.length)} knots done. Progress saves after every knot, so you can leave any time.`}</p>
+            <div className="weave-progress-card"><div className="bar"><i style={{width:pct+'%'}}/></div><b dir="ltr">{n(pct)}% · {n(proj.progress.knot)} / {n(plan.knots.length)}</b></div>
+            <div className="stage-actions">
+              <Btn kind="primary" block icon="spool" onClick={startWeaving} data-testid="start-weaving">{proj.progress.done ? t('reviewWeaving') : proj.progress.knot > 0 ? t('continueWeaving', { p: pct }) : t('startWeaving')}</Btn>
+              <div className="row-gap stage-inline-actions">
+                <Btn small kind="ghost" onClick={() => setStageView('prepare')}>{lang==='fa'?'نخ‌ها و آماده‌سازی':'Materials & setup'}</Btn>
+                <Btn small kind="ghost" onClick={() => setCalOpen(true)}>{t('calibrate')}</Btn>
+              </div>
+            </div>
+            <p className="guided-safe-note"><Icon name="check" size={15}/> {lang==='fa'?'ویرایش طرح پیشرفت را نگه می‌دارد؛ تغییر عرض یا تنظیمات پایه اول اجازه می‌گیرد.':'Editing the pattern keeps progress; width or base-setting changes ask before resetting.'}</p>
+          </div>}
+
+          {stage === 'complete' && <div className="stage-card stage-complete">
+            <span className="studio-eyebrow">{lang==='fa'?'مرحله ۴ · تمام':'STAGE 4 · COMPLETE'}</span>
+            <h2>{lang==='fa'?'بافتی‌اش!':'You wove it!'}</h2>
+            <p>{lang==='fa'?'همه گره‌ها در این پروژه ذخیره شده‌اند. هر وقت خواستی مرور کن یا دستبند بعدی را شروع کن.':'All knots are saved in this project. Review it any time or start your next bracelet.'}</p>
+            <div className="project-summary-rows">
+              <div><span>{lang==='fa'?'گره‌های زده‌شده':'Knots tied'}</span><b dir="ltr">{n(plan.knots.length)} / {n(plan.knots.length)}</b></div>
+              <div><span>{lang==='fa'?'اندازه':'Size'}</span><b dir="ltr">{n(d.spec.achievableWidthCm,1)} × {n(d.spec.wovenLengthCm,1)} cm</b></div>
+            </div>
+            <div className="stage-actions">
+              <Btn kind="primary" block icon="spool" onClick={startWeaving} data-testid="start-weaving">{t('reviewWeaving')}</Btn>
+              <Btn kind="ghost" block icon="plus" onClick={() => go('create')}>{lang==='fa'?'دستبند جدید':'Start a new bracelet'}</Btn>
+            </div>
+          </div>}
+        </section>
+      </div>
 
       {d.issues.length === 0 ? (
         <div className="ok-line"><Icon name="check" size={18} /> {t('validated', { k: meas.knots, r: meas.rows })}</div>
@@ -221,7 +347,7 @@ function ProjectInner({ proj }: { proj: Project }) {
         <div className={`notice ${d.detail.level === 'too-detailed' ? 'warn' : ''}`}><Icon name="alert" /><div><b>{d.detail.level === 'too-detailed' ? t('tooDetailed') : t('busyDesign')}</b><p>{t('detailSuggest', { a: plan.cols + 4, b: plan.cols + 8 })}</p></div></div>
       )}
 
-      <Btn block data-testid="project-details" aria-expanded={showDetails} onClick={()=>setShowDetails(v=>!v)}>{lang==='fa'?'تنظیمات، نقشه و خروجی‌ها':'Settings, pattern & exports'}</Btn>
+      <Btn block data-testid="project-details" aria-expanded={showDetails} onClick={()=>setShowDetails(v=>!v)}>{lang==='fa'?'تنظیمات، نقشه و خروجی‌ها (پیشرفته)':'Advanced settings, pattern & exports'}</Btn>
       <div hidden={!showDetails}>
       <section className="stats">
         <Stat label={t('widthLabel')} value={`${n(d.spec.achievableWidthCm, 1)} ${t('cm')}`} hint={lang==='fa'?`درخواستی ${n(d.spec.requestedWidthCm,1)} cm`:`requested ${n(d.spec.requestedWidthCm,1)} cm`} />
@@ -324,16 +450,16 @@ function ProjectInner({ proj }: { proj: Project }) {
       </div>
       <Sheet open={menu} onClose={() => setMenu(false)} title={proj.name}>
         <div className="menu-list">
-          <Btn block icon="copy" onClick={async () => { const c = newProject(proj.name + ' ' + t('copySuffix'), structuredClone(proj.motif), {}, proj.bracelet); const s = await saveProject(c); setMenu(false); go(`project/${s.id}`); }}>{t('duplicate')}</Btn>
-          <Btn block icon="replay" onClick={() => { saveProject({ ...proj, status: 'design', progress: { knot: 0, done: false, seconds: 0, updatedAt: Date.now() } }, { thumb: false }); setMenu(false); }}>{t('resetProgress')}</Btn>
+          <Btn block icon="copy" onClick={async () => { const c = newProject(proj.name + ' ' + t('copySuffix'), structuredClone(proj.motif), { builtinId: proj.builtinId, imageId: proj.imageId, manualEdited: proj.manualEdited, sourceConversion: proj.sourceConversion ? structuredClone(proj.sourceConversion) : undefined, stage: proj.sourceConversion ? 'prepare' : 'design' }, proj.bracelet); const s = await saveProject(c); try { const srcBlob = await getKV<Blob>('project-source:' + proj.id); if (srcBlob) await setKV('project-source:' + s.id, srcBlob); } catch { /* older project */ } setMenu(false); go(`project/${s.id}`); }}>{t('duplicate')}</Btn>
+          <Btn block icon="replay" onClick={() => { void saveProject({ ...proj, status: 'design', stage: 'prepare', progress: { knot: 0, action: 0, hitchPhase: 0, done: false, seconds: 0, updatedAt: Date.now() } }, { thumb: false }); setStageView('prepare'); setMenu(false); }}>{t('resetProgress')}</Btn>
           <label className="field-label">{t('rename')}</label>
           <input className="name-input" defaultValue={proj.name} onBlur={(e) => e.target.value.trim() && saveProject({ ...proj, name: e.target.value.trim() }, { thumb: false })} />
-          <Btn block kind="danger" icon="trash" onClick={async () => { if (confirmDelete()) { await removeProject(proj.id); go('projects'); } }}>{t('delete')}</Btn>
+          <Btn block kind="danger" icon="trash" onClick={async () => { if (confirmDelete()) { void deleteKV('project-source:' + proj.id).catch(() => {}); await removeProject(proj.id); go('projects'); } }}>{t('delete')}</Btn>
         </div>
       </Sheet>
 
       <CalibrationSheet open={calOpen} onClose={() => setCalOpen(false)} thread={b.thread} />
-      {fitOpen && <WristFit motif={proj.motif} bracelet={b} calibration={settings.calibration} makeWidthChoice={makeProjectWidth} currentStrings={plan.cols} onClose={() => setFitOpen(false)} onApplyWrist={(v) => { setB({ wristCm: v }); setFitOpen(false); }} onApplyWidth={applyWidth} />}
+      {fitOpen && <WristFit motif={proj.motif} bracelet={b} calibration={settings.calibration} widthChoices={fitWidthChoices ?? []} makeWidthChoice={fitWidthChoices ? makeProjectWidth : undefined} currentStrings={plan.cols} onClose={() => setFitOpen(false)} onApplyWrist={(v) => { setB({ wristCm: v }); setFitOpen(false); }} onApplyWidth={applyWidth} />}
       {actualOpen && <ActualSize motif={proj.motif} bracelet={b} calibration={settings.calibration} onClose={() => setActualOpen(false)} />}
     </div>
   );

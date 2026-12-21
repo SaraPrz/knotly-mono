@@ -46,10 +46,10 @@ directly routable; Settings stays behind the Home header.
   (when one exists), Start learning. The old Quick start grid, Featured
   carousel and project/library counts were removed.
 - **Create** — one guided five-step journey with one primary action per step.
-- **My Projects** — status tabs: All, Drafts, Ready, In progress, Completed.
-  Drafts resume in Create; in-progress cards have a full-width Continue
-  action that opens the weaving coach directly; ready/completed open the
-  project hub.
+- **My Projects** — status tabs: All, Design, Prepare, Weave, Complete.
+  Drafts appear in All/Design and resume in Create; Weave cards open the
+  weaving coach directly; Design/Prepare/Complete open the stage workspace.
+  Legacy projects derive these stages from existing status/progress fields.
 - **Learn** — seven categories and learning-path chips; independent Alpha
   course remains the recommended start when it is unfinished.
 - **Settings** — unchanged destination, kept out of the main tabs.
@@ -62,18 +62,18 @@ directly routable; Settings stays behind the Home header.
    the auto-chosen conversion settings. Image cleanup, background choice,
    colour count and advanced conversion controls live inside the collapsed
    "Adjust image & style" disclosure.
-2. **Choose size** — wrist circumference first (14 cm tested), automatic
-   recommendation card (recommended width, base strings, woven length and
-   wearable circumference), synchronized width cm/base-string controls, quick
-   width presets and visual per-width previews with detail trade-offs. Wrist
-   14 cm produces an automatic 12.5 cm woven length with the default 2.5 cm
-   closure gap. Shape/thickness, section shape, orientation and repeats stay
-   behind advanced disclosures.
+2. **Choose size** — width first: three directly selectable cards with real
+   generated previews (nearest narrower, recommended, nearest wider), cm,
+   base strings and detail count, plus a custom-width card. Choosing a width
+   recalculates the pattern, dimensions and materials. Wrist circumference is
+   second, with automatic woven length, shape/thickness, orientation and
+   repeats in advanced disclosures.
 3. **Review & customize** — woven/grid/photo preview first, concise summary
-   and Edit size, then narrow-width strategies (Closest to original /
-   Simplified / Easy to weave), optional feature protection, manual knot
-   editing and an "Advanced pattern options" disclosure. Optional wrist
-   preview and actual-size preview stay available without being forced.
+   and Edit size, then optional wrist preview and actual-size preview. Pattern
+   strategies (Closest to original / Simplified / Easy to weave), feature
+   protection, manual knot editing and advanced pattern options live inside a
+   collapsed "Fine-tune the pattern (optional)" disclosure that stays open
+   through conversion updates.
 4. **Prepare materials** — measured vs estimated dimensions are separated:
    wrist circumference (measured by the user), width/woven length (estimated
    from calibration) and closure/loose ties (estimate). Exact base strings,
@@ -94,12 +94,17 @@ data remains compatible.
 
 - Drafts (IndexedDB create-draft) appear as their own card and resume in
   Create.
-- Ready to weave, In progress and Completed are distinct states based on
-  actual progress.
-- Project hub puts Continue/Start weaving first, with wrist preview and
-  actual size beside it. Prepare materials and advanced settings sit below.
+- Design, Prepare, Weave and Complete are distinct stages derived from actual
+  progress (and an optional saved `stage`); legacy projects map without
+  migration.
+- The project workspace shows a stage rail, immediate measurements (size, base
+  strings, wrist, estimated time), preview tools (wrist simulator with width
+  comparison, actual size, full editor) and one stage card. Advanced settings,
+  pattern grid/exports and thumbs stay behind disclosure.
 - Design editing is explicitly separated from weaving: editing the pattern
   keeps progress; changing width/base settings warns before resetting progress.
+  Width previews never mutate until explicit “Use width”; manual edits are
+  resampled rather than silently regenerated.
 - The coach still saves each confirmed action and can be resumed after reload.
 
 ## Usability measurements
@@ -110,7 +115,7 @@ data remains compatible.
 | Home action groups above the fold / competing cards | 5+ (hero, learn, continue, quick-start, featured) | 3 (Create, Continue, Learn) |
 | Creation stages | 3, with four sub-cards in Size and duplicated review/materials | 5 guided steps, one primary action each |
 | Advanced conversion/protection choices on Design step | visible on step 1 | hidden in Review disclosures |
-| Project status filters | 3 (Active / All / Done) | 5 explicit states incl. Drafts and Ready |
+| Project status filters | 3 (Active / All / Done) | 5 explicit states: All / Design / Prepare / Weave / Complete |
 | From import to first weaving screen | import → Design → Size → Review → create project → project hub → Start weaving | import → Design → Size → Review → Materials → Weave → Save & start weaving (5 steps, direct to coach) |
 | Draft fidelity after reload | lossy WebP could change automatic pattern | lossless PNG; identical pattern signature verified |
 
@@ -124,10 +129,13 @@ data remains compatible.
   Materials (checklist) → Weave setup → first coach actions → reload/resume.
 - Experienced-user path verified: open existing project, edit pattern,
   advanced options, width preview/apply, materials/PDF/JSON exports.
-- `npm run typecheck`, 25 Node tests and the full Playwright suite pass;
-  CI build and GitHub Pages deploy pass.
-- Wrist simulator untouched functionally (width-invariant hand/camera and 2D
-  fallback checks remain in the suite).
+- `npm run typecheck`, 30 Node tests and the full Playwright suite pass (183
+  conversion-matrix cases plus guided UI assertions); CI build and GitHub
+  Pages deploy pass.
+- The approved anatomical wrist simulator remains intact; width previews keep
+  hand/camera/wrist/view/zoom fixed and 2D fallback checks stay in the suite.
+  The later guided Craft implementation and width/project-stage follow-up are
+  documented in `docs/refinement-pass.md`.
 
 ## Honest remaining limitations
 

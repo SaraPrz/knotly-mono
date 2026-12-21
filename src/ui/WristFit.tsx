@@ -247,14 +247,14 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
     const current = currentStrings ?? built.plan.cols;
     if (strings === current) { setPreview(null); return; }
     const found = widthChoices?.find((c) => c.strings === strings);
-    if (found) { setPreview(found); setView('front'); return; }
+    if (found) { setPreview(found); return; }
     if (!makeWidthChoice) return;
     setWidthBusy(strings);
     // Let the click paint before running the conversion.
     setTimeout(() => {
       const made = makeWidthChoice(strings);
       setWidthBusy(null);
-      if (made) { setPreview(made); setView('front'); }
+      if (made) setPreview(made);
     }, 30);
   };
   const status = fit.status === 'short'
@@ -289,7 +289,9 @@ export function WristFit({ motif, bracelet, calibration, widthChoices, makeWidth
             {c.recommended && <span className="rec">{fa ? 'پیشنهادی' : 'Recommended'}</span>}
             {widthBusy === c.strings && <span className="mini-spin" aria-label={fa ? 'در حال ساخت' : 'Generating'} />}
           </button>)}
-          <p>{fa ? 'هر کارت از تصویر اصلی در همان عرض ساخته می‌شود. با انتخاب کارت، پیش‌نمایش عوض می‌شود؛ تا «استفاده از این عرض» را نزنی، پروژه تغییر نمی‌کند.' : 'Each card is generated from the original image at that width. Selecting previews it; the project does not change until you use the width.'}</p>
+          <p>{cards.some((c) => c.resampled)
+            ? (fa ? 'کارت‌های «تغییر اندازه‌شده» اصلاحات دستی شما را حفظ می‌کنند؛ بقیه از تصویر اصلی در همان عرض ساخته می‌شوند. با انتخاب کارت فقط پیش‌نمایش عوض می‌شود؛ پروژه تا زدن «استفاده از این عرض» تغییر نمی‌کند.' : 'Cards marked “resampled” preserve your manual edits; the rest are generated from the original image at that width. Selecting previews it; the project does not change until you use the width.')
+            : (fa ? 'هر کارت از تصویر اصلی در همان عرض ساخته می‌شود. با انتخاب کارت، پیش‌نمایش عوض می‌شود؛ تا «استفاده از این عرض» را نزنی، پروژه تغییر نمی‌کند.' : 'Each card is generated from the original image at that width. Selecting previews it; the project does not change until you use the width.')}</p>
         </div>}
         {preview && <div className="wrist-preview-actions">
           <span>{fa ? 'پیش‌نمایش' : 'Preview'}: <b><span dir="ltr">{n(active.meas.widthCm, 1)} cm · {n(active.plan.cols)}</span> {fa ? 'نخ' : 'strings'}</b></span>

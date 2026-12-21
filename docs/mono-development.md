@@ -18,7 +18,7 @@ Candidate selection scores real conversions against a shared unsharpened referen
 
 
 ## Flat Alpha: independent experimental switch mode
-Reference: BraceletBook, arf820, “How To Make Color Switches In An Alpha” (https://www.braceletbook.com/tutorials/106_how-to-make-color-switches-in-an-alpha/). The standard method traps the old working thread between halves of the new knot on interior switches; at first/last positions use ordinary switches to avoid visible side loops. This is separate from straight-edge knots. The new optional setting uses float carry, tracks the old thread's destination and retirement, inserts the tuck instruction, and includes a schematic overlay. Existing projects retain the original behavior. Thread lengths and time adjustments are heuristic; the new technique and diagram have not been physically woven or validated. UI explicitly labels this experimental.
+Reference: BraceletBook, arf820, “How To Make Color Switches In An Alpha” (https://www.braceletbook.com/tutorials/106_how-to-make-color-switches-in-an-alpha/). The tutorial's ordinary colour switch moves the old working thread behind the work and out of the knot path to the side, and the new thread ties both half-hitches over the base. Its Flat Alpha interior switch additionally lays the old thread across between the first and second half-hitches; at first/last base-string positions Flat Alpha falls back to an ordinary edge switch. The earlier wording in this document that described the standard method as trapping the old thread between half-hitches was wrong and is corrected here. This is separate from straight-edge knots. The optional Flat Alpha setting uses float carry, tracks the old thread's destination and retirement, inserts the tuck instruction only at interior switches, and includes a schematic overlay. Existing projects retain the original behavior. Thread lengths and time adjustments are heuristic; the new technique and diagram have not been physically woven or validated. UI explicitly labels this experimental.
 
 
 ## Shape-specific candidate and comparative reports
@@ -105,7 +105,7 @@ The Size stage now compares detail-safe patterns and reports a stable source det
 ### Validation and remaining limits
 Node tests: 15. Chromium: 183 checks (the conversion matrix plus the new UI routes), all passing locally and in CI. `npm run benchmark` writes `.test/bench/results.json` and `comparison.html`; it is a manual/local step in this milestone because the available GitHub token cannot modify workflow files. CI still runs the browser matrix and uploads its existing comparison artifacts.
 
-Still outstanding: physical weaving of every knot and technique, real Android device testing, perceptual review of complex multi-colour illustrations, and a full security audit. No wrist simulator has been reintroduced.
+Still outstanding: physical weaving of every knot and technique, real Android device testing, perceptual review of complex multi-colour illustrations, and a full security audit. (This historical note predates the later approved anatomical wrist simulator; the current simulator is documented in `docs/hand-simulator.md` and `docs/fit-and-dimensions.md`.)
 
 ## Source-only details, width consistency and independent holdout
 
@@ -173,3 +173,67 @@ The coach now derives `ColorSwitchInfo` from the plan's actual thread state and 
 - The wrist scene moved from a canvas renderer to a lazy-loaded Three.js scene: smooth swept forearm/wrist surface, PBR skin with subtle bump, warm key/fill/rim plus camera fill, contact shadow, real band thickness, UV-mapped woven texture and closure ties. The lazy chunk is about 492 KB minified, precached by the service worker; WebGL failure shows an honest message and the measured cross-section. No hand anatomy is invented.
 - UX hierarchy: Design now shows the two previews and one secondary fine-tune action, with all image styling behind “Adjust image & style”. Review places width/length, base strings, working colours, fit and difficulty before the large preview; the full spec table is a disclosure. Materials distinguishes base strings, working threads, colours, quantities and cutting lengths. The coach places the current action and diagram before secondary thread cards. The project CTA row wraps instead of squeezing buttons into vertical letters.
 - Validation: 20 Node tests and the full browser suite pass, including camera invariance, clickable widths, temporary/apply, width/string sync, materials quantities, 16→8→5→12→16 and 8→12→8 round trips, WebGL wrist canvas at 320/390/430, RTL/dark/offline. Actual screenshots are in `docs/fit/`. No physical weaving or printer check has been performed.
+
+## Guided craft redesign, width selection and project stages
+
+Concept A (Guided craft) was approved as the primary direction, retaining the
+stronger project management and optional advanced editing from Concept B
+without adopting its studio density.
+
+- **Guided shell:** `src/guided.css` adds the guided design layer on top of the
+  existing semantic tokens and components; all production editor, calibration,
+  PDF/PNG/JSON, conversion, protection, simulator, persistence, EN/FA RTL,
+  dark-mode and PWA routes remain in place.
+- **Home & Projects:** Home puts Continue/Open current work first when work
+  exists, then Create, then Learn. Projects filters by **All / Design /
+  Prepare / Weave / Complete** and shows a draft card in All/Design.
+- **Project workspace:** a four-stage rail (Design, Prepare, Weave, Complete),
+  permanently visible essentials (size, base strings, wrist, estimated time),
+  preview tools (wrist simulator, actual size, full editor) and one stage card
+  with the primary action. Advanced settings, pattern sheet and exports remain
+  under explicit disclosure. `src/core/project-stage.ts` derives stages from
+  existing `status`, `progress` and optional `stage`; legacy projects without
+  `stage` or `sourceConversion` load unchanged and derive Design/Prepare/Weave/
+  Complete from the older fields. Legacy width previews without a source fall
+  back to resampling their saved motif.
+- **Direct width selection in Create:** Size starts with width. Three real
+  pattern cards (nearest narrower, recommended or fallback anchor, nearest
+  wider) show a generated thumbnail, centimetres, base-string count and detail
+  count; a custom-width card opens/focuses the cm and base-string controls.
+  Choosing any width recalculates the pattern, dimensions, summary, review and
+  materials from the same composed plan. Review's strategy, feature
+  protection, manual knot editing and advanced options stay available inside
+  an optional disclosure whose open state survives conversion recomputation.
+- **Materials:** the duplicate checklist was merged into one Materials step:
+  thread cards are the checklist, followed by tools/setup and calibration.
+- **Simulator width comparison in saved projects:** Project opens the accepted
+  3D wrist simulator with six interactive width cards precomputed from the
+  project's prepared conversion source (`project-source:<id>` in IndexedDB
+  `kv`), falling back to the imported image, then to motif resampling. The
+  original imported image library entry is never replaced. Selecting a card
+  only previews; wrist circumference, view, zoom, hand geometry and camera stay
+  fixed. "Use width" is explicit. If weaving progress exists, the app asks
+  before replacing the pattern and restarting progress; cancelling leaves the
+  project untouched. Manually edited projects are resampled (`manualEdited`
+  stays true) rather than silently regenerated from the photo.
+- **Coach:** the switch card is compact above the action and live animation at
+  mobile widths, while preserving all existing coach controls, saved action
+  and hitch-phase restoration. Standard Alpha edge switches now consistently
+  describe moving the old thread behind the work and out of the knot path;
+  interior Standard carry-inside wording and Flat Alpha interior tuck wording
+  are distinct. The Flat Alpha tutorial 106 cross-check above is the source
+  of the correction; no physical sample was woven.
+- **Validation:** `npm run typecheck`; `npm test` — 30/30 (added edge-switch
+  wording and `deriveProjectStage` legacy compatibility tests); full Playwright
+  suite exit 0 with 183 conversion matrix cases plus guided UI assertions:
+  three real width cards and custom width, dimension/materials recalculation,
+  Create and Project simulator width previews with fixed hand/camera/wrist/
+  zoom, explicit apply and progress-confirmation cancel/accept, prepared-source
+  and imported-image digests unchanged, manual-edit preservation, edge-switch
+  coach text in EN/FA, legacy seeded projects for all stages, Projects filters,
+  draft resume, mobile 320/390/430 and desktop screenshots, dark/RTL/offline
+  and 2D fallback. Screenshots were inspected in light/dark and EN/FA.
+- **Remaining limits:** legacy projects with no source blob use motif
+  resampling for width previews; manually edited projects also resample rather
+  than regenerate from the photo; no physical weaving validation, anatomical/
+  clinical claim or security audit is made.

@@ -12,7 +12,8 @@ import { wristCamera, projectWorld } from '../src/core/wrist-scene';
 import { LIBRARY } from '../src/core/library';
 import * as ops from '../src/core/gridops';
 import { holeIsIntact } from '../src/core/topology';
-import type { WeaveGrid, Motif } from '../src/core/types';
+import type { Project, WeaveGrid, Motif } from '../src/core/types';
+import { deriveProjectStage, projectStageLabel } from '../src/core/project-stage';
 import { applyProtection, assessProtection, simplifyMotif, withStrategies, type ProtectedPoint } from '../src/core/narrow-strategies';
 import handMesh from '../src/assets/hand-mesh.json';
 import { handView, HAND_MESH_WRIST_CM, HAND_REFERENCE_WRIST_CM } from '../src/core/hand-view';
@@ -354,6 +355,32 @@ test('colour-switch guidance comes from actual thread state, not a generic seque
   assert.ok(keys.indexOf('first') < keys.indexOf('tuck') && keys.indexOf('tuck') < keys.indexOf('second'));
   const flatEdge = flatPlan.knots.find((k) => k.row === 3 && k.col === 1)!;
   assert.equal(colorSwitchInfo(flatPlan, flatEdge, 'en')!.tuck, false);
+  // Standard Alpha edge switches keep the old thread behind the work and out
+  // of the knot path; they are never tucked inside the edge knot.
+  assert.match(ei.oldPlacement, /behind the work/);
+  assert.match(ei.oldPlacement, /out of this knot/);
+  assert.match(ei.expected, /outside this knot/);
+  assert.ok(!ei.sequence.some((s) => /hidden inside/i.test(s.text)));
+  const faEdge = colorSwitchInfo(plan, edge, 'fa')!;
+  assert.match(faEdge.oldPlacement, /پشت کار/);
+  assert.match(faEdge.expected, /داخل این گره نیست/);
+  const returningEdge = plan.knots.find((k) => k.edge && k.colorChange && !k.firstUse);
+  assert.ok(returningEdge, 'pattern must contain a non-first-use edge switch');
+  for (const lang of ['en', 'fa'] as const) {
+    const switchSteps = stepsForKnot(plan, returningEdge, lang).filter((s) => s.kind === 'switch');
+    assert.ok(switchSteps.length > 0, 'edge change produces a switch action');
+    const text = switchSteps.map((s) => s.text).join(' ');
+    if (lang === 'en') {
+      assert.match(text, /behind the work/);
+      assert.match(text, /out of the knot path/);
+      assert.doesNotMatch(text, /hidden inside/i);
+    } else {
+      assert.match(text, /پشت کار/);
+      assert.doesNotMatch(text, /داخل گره پنهان/);
+    }
+  }
+  const interiorSwitch = stepsForKnot(plan, interior, 'en').filter((s) => s.kind === 'switch').map((s) => s.text).join(' ');
+  assert.match(interiorSwitch, /hidden inside the knot/);
 });
 
 test('manual edits are resampled from the original master, not cumulatively degraded', () => {
@@ -614,4 +641,33 @@ test('deformed wrist stays inside the bracelet band for every tested width (no c
       }
     }
   }
+});
+
+test('project stage derivation stays backward compatible with legacy saved projects', () => {
+  const base: Project = {
+    schema: 1,
+    id: 'legacy-project',
+    name: 'Legacy',
+    createdAt: 1,
+    updatedAt: 1,
+    favorite: false,
+    status: 'design',
+    motif: { w: 2, h: 2, cells: [0, 0, 0, 0], palette: ['#ffffff'], bg: 0 },
+    bracelet: defaultBracelet(),
+    progress: { knot: 0, done: false, seconds: 0, updatedAt: 1 },
+  };
+  assert.equal(deriveProjectStage(base), 'design', 'old design project without stage/source stays in design');
+  assert.equal(deriveProjectStage({ ...base, sourceConversion: {} as Project['sourceConversion'] }), 'prepare', 'old project with conversion provenance derives Prepare');
+  assert.equal(deriveProjectStage({ ...base, progress: { ...base.progress, action: 2 } }), 'weave', 'partial first knot resumes weaving');
+  assert.equal(deriveProjectStage({ ...base, progress: { ...base.progress, knot: 3 } }), 'weave', 'existing knot progress resumes weaving');
+  assert.equal(deriveProjectStage({ ...base, status: 'weaving' }), 'weave', 'legacy weaving status derives Weave');
+  assert.equal(deriveProjectStage({ ...base, status: 'done' }), 'complete');
+  assert.equal(deriveProjectStage({ ...base, progress: { ...base.progress, done: true } }), 'complete');
+  assert.equal(deriveProjectStage({ ...base, stage: 'prepare' }), 'prepare', 'explicit stage is honored when no progress exists');
+  assert.equal(deriveProjectStage({ ...base, stage: 'design', status: 'weaving', progress: { ...base.progress, knot: 1 } }), 'weave', 'progress always wins over a stale stage');
+  assert.equal(projectStageLabel('design', false), 'Design');
+  assert.equal(projectStageLabel('prepare', false), 'Prepare');
+  assert.equal(projectStageLabel('weave', false), 'Weave');
+  assert.equal(projectStageLabel('complete', false), 'Complete');
+  assert.equal(projectStageLabel('prepare', true), 'آماده‌سازی');
 });

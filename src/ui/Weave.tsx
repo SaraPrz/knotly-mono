@@ -6,6 +6,7 @@ import { KnotAnim } from './KnotAnim';
 import { stepsForKnot, colorLabel, colorSwitchInfo, letter, knotName, type Step } from '../core/instructions';
 import { SwitchDiagram } from './SwitchDiagram';
 import { renderBracelet } from '../core/render';
+import { colorName } from '../core/color';
 import type { Project } from '../core/types';
 
 export function Weave({ id }: { id: string }) {
@@ -53,7 +54,7 @@ function WeaveInner({ proj }: { proj: Project }) {
     const progress={knot:isDone?total:knot,action:isDone?0:action,hitchPhase:isDone?0:subphase,done:isDone,seconds:Math.round(elapsed.current),updatedAt:Date.now()};
     cursor.current={knot:progress.knot,action:progress.action,done:isDone,hitchPhase:progress.hitchPhase};
     inFlight.current++;setSaving(true);
-    const task=writeQueue.current.catch(()=>{}).then(()=>saveProject({...projRef.current,status:isDone?'done':'weaving',progress},{thumb:false}));
+    const task=writeQueue.current.catch(()=>{}).then(()=>saveProject({...projRef.current,status:isDone?'done':'weaving',stage:isDone?'complete':'weave',progress},{thumb:false}));
     writeQueue.current=task;
     void task.then(()=>setSavedAction(progress.action)).finally(()=>{inFlight.current--;if(!inFlight.current)setSaving(false);});
     return task;
@@ -118,28 +119,29 @@ function WeaveInner({ proj }: { proj: Project }) {
   const nextStep = steps[si + 1];
   const nextText = nextStep ? stepSummary(nextStep, lang, n) : ki < total - 1 ? (lang==='fa'?'گره بعدی':'the next knot') : (lang==='fa'?'پایان دستبند':'the end of the bracelet');
   const cl = (c: number) => colorLabel(plan, c, lang);
+  const cn = (c: number) => colorName(plan.palette[c], lang);
   const color = plan.palette[k.color];
   const sw = colorSwitchInfo(plan, k, lang);
   const holdText = sw
     ? sw.holdText
     : step.kind==='hitch'
-    ? (lang==='fa'?`نخ پایه ${n(k.col)} را با شست و اشاره سفت و صاف نگه دار.`:`Pin base string ${n(k.col)} taut and straight with thumb and finger.`)
+    ? (lang==='fa'?`نخ پایه ${n(k.col)} را با شست و اشاره سفت و صاف نگه دار.`:`Keep base thread ${n(k.col)} straight and taut with thumb and finger.`)
     : step.kind==='tuck'
       ? (lang==='fa'?'گره‌های رج را با انگشت نگه دار تا نخ قبلی از پشت جا بیفتد.':'Keep the finished row steady while the old thread goes behind.')
-      : (lang==='fa'?'نخ‌های پایه را یک‌جا صاف و کشیده نگه دار.':'Keep the base strings straight and under light tension.');
+      : (lang==='fa'?'نخ‌های پایه را یک‌جا صاف و کشیده نگه دار.':'Keep the base threads straight and under light tension.');
   const moveText = sw
     ? sw.moveText
     : step.kind==='hitch'
     ? lang==='fa'
-      ? `نخ ${cl(k.color)} — ${['از روی نخ پایه به سمت '+(k.dir==='R'?'راست':'چپ')+' رد کن','از زیر پایه و داخل حلقه بالا بیاور','به سمت '+(k.dir==='R'?'راست':'چپ')+' بکش تا نیم‌گره بنشیند'][hitchPhase]}.`
-      : `Working thread ${cl(k.color)} — ${['cross it OVER the base toward the '+(k.dir==='R'?'right':'left'),'pass it UNDER and up through the loop','pull it up and to the '+(k.dir==='R'?'right':'left')+' until snug'][hitchPhase]}.`
+      ? `نخ ${cn(k.color)} — ${['از روی نخ پایه به سمت '+(k.dir==='R'?'راست':'چپ')+' رد کن','از زیر پایه و داخل حلقه بالا بیاور','به سمت '+(k.dir==='R'?'راست':'چپ')+' بکش تا نیم‌گره بنشیند'][hitchPhase]}.`
+      : `${cn(k.color)} — ${['cross it OVER the base toward the '+(k.dir==='R'?'right':'left'),'pass it UNDER and up through the loop','pull it up and to the '+(k.dir==='R'?'right':'left')+' until snug'][hitchPhase]}.`
     : step.kind==='float'
-      ? (lang==='fa'?`نخ ${cl(k.color)} را کامل از پشت رج رد کن؛ در نمای رویم نباید دیده شود.`:`Carry ${cl(k.color)} behind the row; it must not show on the front.`)
+      ? (lang==='fa'?`نخ ${cn(k.color)} را کامل از پشت رج رد کن؛ در نمای رویم نباید دیده شود.`:`Carry ${cn(k.color)} behind the row; it must not show on the front.`)
       : step.kind==='switch'
-        ? (lang==='fa'?`نخ قبلی را پایین ببر و نخ ${cl(k.color)} را از پشت پایه‌ها بالا بیاور.`:`Take the old thread down and bring ${cl(k.color)} up from behind the base strings.`)
+        ? (lang==='fa'?`نخ قبلی را کنار بگذار و نخ ${cn(k.color)} را از پشت پایه‌ها بالا بیاور.`:`Move the old thread aside and bring ${cn(k.color)} up from behind the base threads.`)
         : step.kind==='introduce' || step.kind==='retire'
-          ? (lang==='fa'?`نخ ${cl(k.color)} را از پشت رج، هم‌جهت با پایه‌ها بخوابان.`:`Lay ${cl(k.color)} behind the row, parallel to the base strings.`)
-          : (lang==='fa'?`نخ ${cl(k.color)} را از لبه ${k.dir==='R'?'چپ':'راست'} شروع کن و روی پایه‌ها حرکت بده.`:`Start ${cl(k.color)} at the ${k.dir==='R'?'left':'right'} edge and move across the base.`);
+          ? (lang==='fa'?`نخ ${cn(k.color)} را از پشت رج، هم‌جهت با پایه‌ها بخوابان.`:`Lay ${cn(k.color)} behind the row, parallel to the base threads.`)
+          : (lang==='fa'?`نخ ${cn(k.color)} را از لبه ${k.dir==='R'?'چپ':'راست'} شروع کن و روی پایه‌ها حرکت بده.`:`Start ${cn(k.color)} at the ${k.dir==='R'?'left':'right'} edge and move across the base.`);
 
   // keyboard (for tablets with keyboards / pedals)
   useEffect(() => {
@@ -196,7 +198,7 @@ function WeaveInner({ proj }: { proj: Project }) {
           <ColorDot hex={color} letter={letter(k.color)} />
           <div>
             <div className="muted small">{t('tieWith')}</div>
-            <b className="big">{cl(k.color)}</b>
+            <b className="big">{cn(k.color)}</b>
           </div>
           <div className="knot-badge" dir="ltr">
             <b>{k.type}</b>
