@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { buildPlan, validatePlan, rowRuns, simulateSide, gapBefore, gapAfter } from '../src/core/engine';
 import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION, fitAllowance, motifToWeave, weaveToArt, wovenLength } from '../src/core/compose';
 import { sizeBracelet } from '../src/core/sizing';
+import { adjacentInList, buildCoachNavigation, firstSwitchStepIndex, knotIndexAt, knotIndexAtCell } from '../src/core/coach-nav';
 import { measure } from '../src/core/calc';
 import { MAX_WORKING_PIECE_CM } from '../src/core/calc';
 import { buildBracelet } from '../src/core/bracelet-spec';
@@ -795,4 +796,82 @@ test('practical cutting instructions separate estimated consumption from join al
   assert.equal(fitAllowance({ fitAllowanceCm: 0.5 }), 0.5);
   const autoLong = wovenLength({ ...defaultBracelet(), wristCm: 14, closure: 'braids', fitAllowanceCm: 2, lengthMode: 'auto' });
   assert.equal(autoLong, 13.5);
+});
+
+test('coach navigation derives events, row/knot targets and Standard/Flat switches from the real plan', () => {
+  const rows = [
+    '001122',
+    '221000',
+    '011220',
+    '102012',
+    '000111',
+  ];
+  const motif = ops.fromAscii(rows, { '1': 1, '2': 2 }, ['#f3ead8', '#d7262c', '#1f4fa0'], 0);
+  const grid = motifToWeave(motif, 'vertical');
+  const flat = buildPlan(grid, { straightEdges: true, carry: 'float', colorSwitch: 'flat', introduceWhenNeeded: true, baseColor: 0 });
+  const standard = buildPlan(grid, { straightEdges: true, carry: 'inside', colorSwitch: 'regular', introduceWhenNeeded: true, baseColor: 0 });
+  assert.equal(flat.rows, 5);
+  assert.equal(flat.cols, 6);
+  assert.equal(flat.knots.length, 30);
+  assert.equal(flat.rows > 2, true);
+  assert.ok(flat.knots.some((k) => k.row === 1 && k.dir === 'R') && flat.knots.some((k) => k.row === 2 && k.dir === 'L'), 'row direction changes');
+
+  const nav = buildCoachNavigation(flat);
+  assert.ok(nav.events.some((e) => e.tags.includes('first') && e.knotIndex === 0));
+  assert.equal(nav.events.filter((e) => e.tags.includes('row')).length, flat.rows - 1, 'one row-turn event per row after the first');
+  assert.ok(nav.events.some((e) => e.tags.includes('new-color')));
+  assert.ok(nav.events.some((e) => e.tags.includes('reuse-color')));
+  assert.ok(nav.events.some((e) => e.tags.includes('interior-switch')));
+  assert.ok(nav.events.some((e) => e.tags.includes('edge-switch')));
+  const finish = nav.events.find((e) => e.tags.includes('finish'));
+  assert.ok(finish && finish.kind === 'finish' && finish.knotIndex === flat.knots.length);
+  assert.ok(nav.switches.some((i) => i > flat.cols * 2), 'a colour switch exists far into the pattern');
+  assert.ok(nav.switches.some((i) => flat.knots[i].edge) && nav.switches.some((i) => !flat.knots[i].edge));
+
+  // Row/knot and pattern-cell targets map to the real knot.
+  for (const row of [1, 2, flat.rows]) {
+    for (const pos of [1, 3, flat.cols]) {
+      const idx = knotIndexAt(flat, row, pos);
+      assert.notEqual(idx, null);
+      assert.equal(flat.knots[idx!].row, row);
+      assert.equal(flat.knots[idx!].pos, pos);
+      const cell = knotIndexAtCell(flat, row, flat.knots[idx!].col);
+      assert.equal(cell, idx);
+    }
+  }
+  assert.equal(knotIndexAt(flat, 0, 1), null);
+  assert.equal(knotIndexAtCell(flat, 1, flat.cols + 1), null);
+  assert.equal(adjacentInList(nav.switches, -1, 1), nav.switches[0]);
+  assert.equal(adjacentInList(nav.switches, flat.knots.length, -1), nav.switches[nav.switches.length - 1]);
+  assert.equal(adjacentInList(nav.switches, nav.switches[0], -1), null);
+
+  // Flat Alpha interior switches tuck; Flat edges remain ordinary. Standard never tucks.
+  const flatInterior = flat.knots.find((k) => k.tuckPrevious !== undefined)!;
+  assert.ok(flatInterior && flatInterior.edge === null);
+  const flatInteriorInfo = colorSwitchInfo(flat, flatInterior, 'en')!;
+  assert.equal(flatInteriorInfo.technique, 'flat');
+  assert.equal(flatInteriorInfo.tuck, true);
+  assert.equal(flatInteriorInfo.location, 'inside the row');
+  assert.match(flatInteriorInfo.expected, /trapped between the two half-hitches/);
+  assert.ok(flatInteriorInfo.sequence.some((m) => m.key === 'tuck'));
+  const flatSteps = stepsForKnot(flat, flatInterior, 'en');
+  assert.ok(flatSteps.some((s) => s.kind === 'tuck'));
+  assert.equal(flatSteps[firstSwitchStepIndex(flatSteps)].kind === 'switch' || flatSteps[firstSwitchStepIndex(flatSteps)].kind === 'introduce', true);
+
+  const flatEdge = flat.knots.find((k) => k.edge && k.colorChange && k.tuckPrevious === undefined)!;
+  assert.ok(flatEdge, 'fixture has an ordinary edge switch under Flat Alpha');
+  const flatEdgeInfo = colorSwitchInfo(flat, flatEdge, 'en')!;
+  assert.equal(flatEdgeInfo.technique, 'flat');
+  assert.equal(flatEdgeInfo.tuck, false);
+  assert.notEqual(flatEdgeInfo.location, 'inside the row');
+  assert.match(flatEdgeInfo.expected, /outside this knot/);
+  assert.equal(flatEdgeInfo.sequence.some((m) => m.key === 'tuck'), false);
+  assert.equal(stepsForKnot(flat, flatEdge, 'en').some((s) => s.kind === 'tuck'), false);
+
+  const stdSwitch = standard.knots.find((k) => k.i > 0 && !k.edge && k.colorChange)!;
+  assert.ok(stdSwitch);
+  const stdInfo = colorSwitchInfo(standard, stdSwitch, 'en')!;
+  assert.equal(stdInfo.technique, 'standard');
+  assert.equal(stdInfo.tuck, false);
+  assert.equal(standard.knots.some((k) => k.tuckPrevious !== undefined), false);
 });

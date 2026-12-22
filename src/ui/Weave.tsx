@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, derive, go } from './store';
-import { Btn, IconBtn, Seg, CanvasView, ColorDot } from './components';
+import { Btn, IconBtn, Seg, CanvasView, ColorDot, Sheet } from './components';
 import { Icon } from './icons';
 import { KnotAnim } from './KnotAnim';
 import { stepsForKnot, colorLabel, colorSwitchInfo, letter, knotName, type Step } from '../core/instructions';
 import { SwitchDiagram } from './SwitchDiagram';
 import { renderBracelet } from '../core/render';
 import { colorName } from '../core/color';
+import {
+  adjacentInList, buildCoachNavigation, firstSwitchStepIndex, knotIndexAt, knotIndexAtCell,
+  type CoachEvent, type CoachEventKind,
+} from '../core/coach-nav';
 import type { Project } from '../core/types';
 
 export function Weave({ id }: { id: string }) {
@@ -21,21 +25,33 @@ function WeaveInner({ proj }: { proj: Project }) {
   const d = useMemo(() => derive(proj, settings.calibration), [proj.motif, proj.bracelet, settings.calibration]);
   const { plan } = d;
   const total = plan.knots.length;
+  const nav = useMemo(() => buildCoachNavigation(plan), [plan]);
+  const initialAction = Math.max(0, proj.progress.action ?? 0);
+  const initialHitchPhase = Math.max(0, Math.min(2, proj.progress.hitchPhase ?? 0));
+  const [mode, setMode] = useState<'weave' | 'preview'>('weave');
+  const modeRef = useRef<'weave' | 'preview'>('weave');
+  modeRef.current = mode;
   const [ki, setKi] = useState(Math.min(proj.progress.knot, total - 1));
-  const [si, setSi] = useState(Math.max(0,proj.progress.action??0));
-  const [savedAction,setSavedAction]=useState(proj.progress.action??0);
-  const [saving,setSaving]=useState(false);
-  const writeQueue=useRef<Promise<unknown>>(Promise.resolve());
-  const inFlight=useRef(0);
+  const [si, setSi] = useState(initialAction);
+  const [savedAction, setSavedAction] = useState(proj.progress.action ?? 0);
+  const [saving, setSaving] = useState(false);
+  const writeQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const inFlight = useRef(0);
   const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [hitchPhase,setHitchPhase]=useState(Math.max(0,Math.min(2,proj.progress.hitchPhase??0)));
-  const [phase,setPhase]=useState<number|undefined>([.35,.719,1][Math.max(0,Math.min(2,proj.progress.hitchPhase??0))]);
-  const [help,setHelp]=useState(false);
+  const [hitchPhase, setHitchPhase] = useState(initialHitchPhase);
+  const [phase, setPhase] = useState<number | undefined>([.35, .719, 1][initialHitchPhase]);
+  const [help, setHelp] = useState(false);
   const [fast, setFast] = useState(false);
   const [view, setView] = useState<'front' | 'back'>('front');
   const [replay, setReplay] = useState(0);
   const [done, setDone] = useState(proj.progress.done);
+  const [previewFinish, setPreviewFinish] = useState(false);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [jumpRow, setJumpRow] = useState(1);
+  const [jumpPos, setJumpPos] = useState(1);
+  const [eventFilter, setEventFilter] = useState<CoachEventKind | 'all'>('all');
+  const [showSwitchSteps, setShowSwitchSteps] = useState(false);
   const speed = settings.animSpeed;
   const k = plan.knots[ki];
   const steps = useMemo(() => stepsForKnot(plan, k, lang), [plan, k, lang]);
@@ -46,25 +62,43 @@ function WeaveInner({ proj }: { proj: Project }) {
   const elapsed = useRef(proj.progress.seconds);
   const projRef = useRef(proj);
   projRef.current = proj;
+  const realRef = useRef({
+    knot: proj.progress.knot,
+    action: proj.progress.action ?? 0,
+    hitchPhase: proj.progress.hitchPhase ?? 0,
+    done: proj.progress.done,
+  });
 
   // Capture an explicit progress snapshot. A single write queue prevents older
   // saves (including visibility changes) from overtaking a newer confirmation.
-  const cursor=useRef({knot:ki,action:si,done,hitchPhase});
-  const persist=(knot:number=cursor.current.knot,isDone=cursor.current.done,action=cursor.current.action,subphase=cursor.current.hitchPhase)=>{
-    const progress={knot:isDone?total:knot,action:isDone?0:action,hitchPhase:isDone?0:subphase,done:isDone,seconds:Math.round(elapsed.current),updatedAt:Date.now()};
-    cursor.current={knot:progress.knot,action:progress.action,done:isDone,hitchPhase:progress.hitchPhase};
-    inFlight.current++;setSaving(true);
-    const task=writeQueue.current.catch(()=>{}).then(()=>saveProject({...projRef.current,status:isDone?'done':'weaving',stage:isDone?'complete':'weave',progress},{thumb:false}));
-    writeQueue.current=task;
-    void task.then(()=>setSavedAction(progress.action)).finally(()=>{inFlight.current--;if(!inFlight.current)setSaving(false);});
+  const cursor = useRef({ knot: ki, action: si, done, hitchPhase });
+  const persist = (knot?: number, isDone?: boolean, action?: number, subphase?: number) => {
+    const src = knot === undefined
+      ? (modeRef.current === 'weave' ? cursor.current : realRef.current)
+      : { knot, done: isDone ?? false, action: action ?? 0, hitchPhase: subphase ?? 0 };
+    const isComplete = !!src.done;
+    const progress = {
+      knot: isComplete ? total : Math.max(0, Math.min(total, src.knot)),
+      action: isComplete ? 0 : src.action,
+      hitchPhase: isComplete ? 0 : src.hitchPhase,
+      done: isComplete,
+      seconds: Math.round(elapsed.current),
+      updatedAt: Date.now(),
+    };
+    realRef.current = { knot: progress.knot, action: progress.action, hitchPhase: progress.hitchPhase, done: progress.done };
+    if (modeRef.current === 'weave') cursor.current = { ...realRef.current };
+    inFlight.current++; setSaving(true);
+    const task = writeQueue.current.catch(() => {}).then(() => saveProject({ ...projRef.current, status: isComplete ? 'done' : 'weaving', stage: isComplete ? 'complete' : 'weave', progress }, { thumb: false }));
+    writeQueue.current = task;
+    void task.then(() => setSavedAction(progress.action)).finally(() => { inFlight.current--; if (!inFlight.current) setSaving(false); });
     return task;
   };
-  useEffect(()=>{
-    const iv=setInterval(()=>{if(document.visibilityState==='visible')elapsed.current+=1;},1000);
-    const vis=()=>{if(document.visibilityState==='hidden')void persist();};
-    document.addEventListener('visibilitychange',vis);
-    return()=>{clearInterval(iv);document.removeEventListener('visibilitychange',vis);};
-  },[]);
+  useEffect(() => {
+    const iv = setInterval(() => { if (document.visibilityState === 'visible') elapsed.current += 1; }, 1000);
+    const vis = () => { if (document.visibilityState === 'hidden') void persist(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
+  }, []);
 
   // screen wake lock
   useEffect(() => {
@@ -92,29 +126,160 @@ function WeaveInner({ proj }: { proj: Project }) {
   useEffect(() => () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); }, []);
 
   // Physical actions never advance automatically. Only the animation plays.
-  useEffect(() => {setPlaying(false);setPhase([.35,.719,1][hitchPhase]);setHelp(false);}, [ki,si,step.kind,hitchPhase]);
+  useEffect(() => { setPlaying(false); setPhase([.35, .719, 1][hitchPhase]); setHelp(false); }, [ki, si, step.kind, hitchPhase]);
 
+  // Real weaving progress actions (only used while mode === 'weave').
   const goKnot = (i: number) => {
     const c = Math.max(0, Math.min(total - 1, i));
     setKi(c);
-    setSi(0);setHitchPhase(0);
-    void persist(c,false,0,0);
+    setSi(0); setHitchPhase(0);
+    cursor.current = { knot: c, action: 0, done: false, hitchPhase: 0 };
+    void persist(c, false, 0, 0);
     setReplay((r) => r + 1);
+  };
+  const finishWeaving = () => {
+    setDone(true);
+    void persist(total, true, 0, 0);
   };
   const nextKnot = () => {
     if (ki >= total - 1) {
-      setDone(true);
-      void persist(total, true,0,0);
+      finishWeaving();
       return;
     }
     goKnot(ki + 1);
   };
-  const prevKnot = () => goKnot(ki - 1);
-  const goAction=(a:number,subphase=0)=>{const v=Math.max(0,Math.min(steps.length-1,a));setSi(v);setHitchPhase(subphase);void persist(ki,false,v,subphase);};
-  const nextAction=()=>{if(inFlight.current)return;if(!fast&&step.kind==='hitch'&&hitchPhase<2){goAction(si,hitchPhase+1);return;}if(fast||si>=steps.length-1)nextKnot();else goAction(si+1);};
-  const prevAction=()=>{if(inFlight.current)return;if(!fast&&step.kind==='hitch'&&hitchPhase>0){goAction(si,hitchPhase-1);return;}if(fast||si===0)prevKnot();else goAction(si-1,steps[si-1]?.kind==='hitch'?2:0);};
-  const nextRow = () => goKnot(plan.rowStart[Math.min(plan.rows - 1, k.row)] ?? total - 1);
-  const prevRow = () => goKnot(plan.rowStart[Math.max(0, k.row - 2)]);
+
+  // Preview / practice navigation. It never writes to project progress.
+  const jumpToKnot = (target: number, opts?: { switchJump?: boolean; finish?: boolean }) => {
+    const idx = Math.max(0, Math.min(total - 1, target));
+    modeRef.current = 'preview';
+    if (opts?.finish) {
+      setPreviewFinish(true);
+      setMode('preview');
+      setKi(idx);
+      setSi(0); setHitchPhase(0);
+      setShowSwitchSteps(false);
+      setReplay((r) => r + 1);
+      return;
+    }
+    const knot = plan.knots[idx];
+    const targetSteps = stepsForKnot(plan, knot, lang);
+    const focusStep = opts?.switchJump ? firstSwitchStepIndex(targetSteps) : 0;
+    setPreviewFinish(false);
+    setMode('preview');
+    setKi(idx);
+    setSi(focusStep);
+    setHitchPhase(0);
+    setPhase(.35);
+    setShowSwitchSteps(!!opts?.switchJump);
+    setReplay((r) => r + 1);
+  };
+  const returnToWeave = () => {
+    const r = realRef.current;
+    modeRef.current = 'weave';
+    setMode('weave');
+    setPreviewFinish(false);
+    setShowSwitchSteps(false);
+    if (r.done) {
+      setDone(true);
+      return;
+    }
+    const active = Math.max(0, Math.min(total - 1, r.knot));
+    const action = Math.max(0, r.action);
+    const sub = Math.max(0, Math.min(2, r.hitchPhase));
+    setDone(false);
+    setKi(active);
+    setSi(action);
+    setHitchPhase(sub);
+    setPhase([.35, .719, 1][sub]);
+    cursor.current = { knot: active, action, done: false, hitchPhase: sub };
+    setReplay((r) => r + 1);
+  };
+  const setProgressHere = () => {
+    if (previewFinish) return;
+    const target = ki;
+    const r = realRef.current;
+    const savedActive = Math.min(total - 1, r.knot);
+    if (target === savedActive && r.action === 0 && r.hitchPhase === 0 && !r.done) return;
+    const ahead = target > r.knot;
+    const msg = lang === 'fa'
+      ? `پیشرفت بافت به رج ${n(k.row)}، گره ${n(k.pos)} (گره کلی ${n(target + 1)}) منتقل شود؟ ${ahead ? 'گره‌های قبل از این نقطه کامل علامت می‌خورند؛ گره‌هایی که در برنامه رد کرده‌ای تأیید نمی‌شوند.' : 'گره‌های بعدی تا زمانی که واقعاً ببافی کامل حساب نمی‌شوند.'}`
+      : `Set your weaving progress to Row ${n(k.row)}, knot ${n(k.pos)} (overall knot ${n(target + 1)})? ${ahead ? 'Knots before this point will be marked complete; skipped knots are not verified.' : 'Later knots will not count as complete until you weave them again.'}`;
+    if (!window.confirm(msg)) return;
+    modeRef.current = 'weave';
+    setMode('weave');
+    setPreviewFinish(false);
+    setShowSwitchSteps(false);
+    setDone(false);
+    setKi(target);
+    setSi(0); setHitchPhase(0);
+    cursor.current = { knot: target, action: 0, done: false, hitchPhase: 0 };
+    void persist(target, false, 0, 0);
+    setReplay((r) => r + 1);
+  };
+  const openJump = () => {
+    setJumpRow(previewFinish ? plan.rows : k.row);
+    setJumpPos(previewFinish ? plan.cols : k.pos);
+    setJumpOpen(true);
+  };
+  const currentRow = k.row;
+  const prevRowIndex = currentRow > 1 ? plan.rowStart[currentRow - 2] : null;
+  const nextRowIndex = currentRow < plan.rows ? plan.rowStart[currentRow] : null;
+  const prevSwitchIndex = previewFinish ? null : adjacentInList(nav.switches, ki, -1);
+  const nextSwitchIndex = previewFinish ? null : adjacentInList(nav.switches, ki, 1);
+  const navPrevRow = () => { if (prevRowIndex != null) jumpToKnot(prevRowIndex); };
+  const navNextRow = () => { if (nextRowIndex != null) jumpToKnot(nextRowIndex); };
+  const navPrevKnot = () => { if (previewFinish) { jumpToKnot(total - 1); return; } if (ki > 0) jumpToKnot(ki - 1); };
+  const navNextKnot = () => { if (!previewFinish && ki < total - 1) jumpToKnot(ki + 1); };
+  const navPrevSwitch = () => { if (prevSwitchIndex != null) jumpToKnot(prevSwitchIndex, { switchJump: true }); };
+  const navNextSwitch = () => { if (nextSwitchIndex != null) jumpToKnot(nextSwitchIndex, { switchJump: true }); };
+  const jumpEvent = (e: CoachEvent) => {
+    setJumpOpen(false);
+    if (e.tags.includes('finish')) {
+      jumpToKnot(total - 1, { finish: true });
+      return;
+    }
+    jumpToKnot(e.knotIndex, { switchJump: e.tags.includes('interior-switch') || e.tags.includes('edge-switch') });
+  };
+  const jumpToRowKnot = () => {
+    const idx = knotIndexAt(plan, jumpRow, jumpPos);
+    if (idx == null) return;
+    setJumpOpen(false);
+    jumpToKnot(idx);
+  };
+
+  const goAction = (a: number, subphase = 0) => {
+    const v = Math.max(0, Math.min(steps.length - 1, a));
+    setSi(v); setHitchPhase(subphase);
+    if (modeRef.current === 'weave') {
+      cursor.current = { knot: ki, action: v, done: false, hitchPhase: subphase };
+      void persist(ki, false, v, subphase);
+    }
+    setReplay((r) => r + 1);
+  };
+  const nextAction = () => {
+    if (modeRef.current === 'preview') {
+      if (!fast && step.kind === 'hitch' && hitchPhase < 2) { setHitchPhase(hitchPhase + 1); setReplay((r) => r + 1); return; }
+      if (si < steps.length - 1) { setSi(si + 1); setHitchPhase(0); setReplay((r) => r + 1); return; }
+      setReplay((r) => r + 1);
+      return;
+    }
+    if (inFlight.current) return;
+    if (!fast && step.kind === 'hitch' && hitchPhase < 2) { goAction(si, hitchPhase + 1); return; }
+    if (fast || si >= steps.length - 1) nextKnot(); else goAction(si + 1);
+  };
+  const prevAction = () => {
+    if (modeRef.current === 'preview') {
+      if (!fast && step.kind === 'hitch' && hitchPhase > 0) { setHitchPhase(hitchPhase - 1); setReplay((r) => r + 1); return; }
+      if (si > 0) { const p = si - 1; setSi(p); setHitchPhase(steps[p]?.kind === 'hitch' ? 2 : 0); setReplay((r) => r + 1); }
+      return;
+    }
+    if (inFlight.current) return;
+    if (!fast && step.kind === 'hitch' && hitchPhase > 0) { goAction(si, hitchPhase - 1); return; }
+    if (fast || si === 0) { if (ki > 0) goKnot(ki - 1); } else goAction(si - 1, steps[si - 1]?.kind === 'hitch' ? 2 : 0);
+  };
+  const nextRow = () => navNextRow();
+  const prevRow = () => navPrevRow();
   const pct = Math.round(((done ? total : ki) / total) * 100);
   const nextStep = steps[si + 1];
   const nextText = nextStep ? stepSummary(nextStep, lang, n) : ki < total - 1 ? (lang==='fa'?'گره بعدی':'the next knot') : (lang==='fa'?'پایان دستبند':'the end of the bracelet');
@@ -160,6 +325,183 @@ function WeaveInner({ proj }: { proj: Project }) {
     () => renderBracelet(d.comp.grid, plan, { px: 7, aspect: d.aspect, view: 'front', shape: 'flat', closure: proj.bracelet.closure, ends: false, baseColor: plan.palette[plan.baseColor], progress: ki, highlight: ki }),
     [d, ki],
   );
+  const realDoneLimit = realRef.current.done ? total : Math.min(total, realRef.current.knot);
+  const savedKnot = plan.knots[Math.max(0, Math.min(total - 1, realRef.current.done ? total - 1 : realRef.current.knot))];
+  const canSetProgress = mode === 'preview' && !previewFinish && (
+    ki !== Math.min(total - 1, realRef.current.knot) ||
+    realRef.current.action !== 0 || realRef.current.hitchPhase !== 0 || realRef.current.done
+  );
+  const eventLabels: Record<CoachEventKind, string> = {
+    'first': lang === 'fa' ? 'اولین گره' : 'First knot',
+    'row': lang === 'fa' ? 'تغییر جهت رج' : 'Row turn',
+    'new-color': lang === 'fa' ? 'رنگ جدید' : 'New color',
+    'reuse-color': lang === 'fa' ? 'استفاده دوباره از رنگ' : 'Reused color',
+    'interior-switch': lang === 'fa' ? 'تعویض داخل رج' : 'Interior switch',
+    'edge-switch': lang === 'fa' ? 'تعویض لبه' : 'Edge switch',
+    'finish': lang === 'fa' ? 'پایان و بستن' : 'Finishing',
+  };
+  const filterKinds: (CoachEventKind | 'all')[] = ['all', 'first', 'row', 'new-color', 'reuse-color', 'interior-switch', 'edge-switch', 'finish'];
+  const filteredEvents = eventFilter === 'all'
+    ? nav.events
+    : nav.events.filter((e) => e.tags.includes(eventFilter as CoachEventKind));
+  const modeBar = (
+    <div className={`coach-mode-bar ${mode}`} data-testid="coach-mode" data-mode={mode}>
+      {mode === 'weave' ? (
+        <>
+          <span className="coach-mode-label">
+            <i className="coach-mode-dot" aria-hidden="true" />
+            <b>{lang === 'fa' ? 'حالت بافت' : 'Weaving mode'}</b>
+            <small>{lang === 'fa'
+              ? `پیشرفت ذخیره‌شده: رج ${n(savedKnot.row)} · گره ${n(savedKnot.pos)}`
+              : `Saved progress: Row ${n(savedKnot.row)} · knot ${n(savedKnot.pos)}`}</small>
+          </span>
+          <button type="button" className="chip" data-testid="coach-enter-preview" onClick={() => jumpToKnot(ki)}>
+            {lang === 'fa' ? 'پیش‌نمایش / تمرین' : 'Preview / Practice'}
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="coach-preview-banner" data-testid="coach-preview-banner">
+            <b><i className="coach-mode-dot preview" aria-hidden="true" /> {lang === 'fa' ? 'حالت پیش‌نمایش / تمرین' : 'Preview / Practice mode'}</b>
+            <small>{lang === 'fa'
+              ? `بافت واقعی تو محفوظ است: رج ${n(savedKnot.row)} · گره ${n(savedKnot.pos)}. اینجا فقط تماشا و تمرین است و پیشرفت واقعی تغییر نمی‌کند.`
+              : `Your real weaving is saved at Row ${n(savedKnot.row)} · knot ${n(savedKnot.pos)}. Nothing here changes your saved progress.`}</small>
+          </div>
+          <div className="coach-preview-actions">
+            <Btn small kind="primary" data-testid="coach-return-weave" onClick={returnToWeave}>
+              {lang === 'fa' ? 'بازگشت به بافت من' : 'Return to my weaving'}
+            </Btn>
+            {canSetProgress && <Btn small kind="soft" data-testid="coach-set-progress" onClick={setProgressHere}>
+              {lang === 'fa' ? 'پیشرفتم را اینجا تنظیم کن' : 'Set my progress here'}
+            </Btn>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+  const topBar = (
+    <div className="weave-top">
+      <button className="iconbtn flipx" onClick={async () => { if (modeRef.current === 'weave') await persist(); go(`project/${proj.id}`); }} aria-label={t('close')}><Icon name="back" /></button>
+      <div className="weave-progress">
+        <div className="bar"><i style={{ width: pct + '%' }} /></div>
+        <span className="small">{t('progressLine', { p: pct, r: k.row, rt: plan.rows, k: ki + 1, kt: total })}</span>
+      </div>
+      <IconBtn icon={settings.voice ? 'volume' : 'mute'} label={t('voice')} active={settings.voice} onClick={() => setSettings({ voice: !settings.voice })} />
+    </div>
+  );
+  const jumpSheet = (
+    <Sheet open={jumpOpen} onClose={() => setJumpOpen(false)} title={lang === 'fa' ? 'پرش به گره، رج یا تعویض رنگ' : 'Jump to a knot, row or color switch'}>
+      <div className="coach-jump-sheet" data-testid="coach-jump-panel">
+        <p className="muted small">{lang === 'fa'
+          ? 'پرش‌ها حالت پیش‌نمایش/تمرین را باز می‌کنند و هرگز پیشرفت واقعی بافت را تغییر نمی‌دهند.'
+          : 'Jumping opens Preview / Practice mode and never changes your real weaving progress.'}</p>
+        <section className="coach-jump-form" aria-label={lang === 'fa' ? 'پرش به رج و گره' : 'Jump to row and knot'}>
+          <label>
+            <span>{lang === 'fa' ? 'رج' : 'Row'}</span>
+            <input type="number" inputMode="numeric" min={1} max={plan.rows} value={jumpRow} data-testid="coach-jump-row-input"
+              onChange={(e) => setJumpRow(Math.max(1, Math.min(plan.rows, Math.round(Number(e.target.value) || 1))))} />
+          </label>
+          <label>
+            <span>{lang === 'fa' ? 'گره در رج' : 'Knot in row'}</span>
+            <input type="number" inputMode="numeric" min={1} max={plan.cols} value={jumpPos} data-testid="coach-jump-pos-input"
+              onChange={(e) => setJumpPos(Math.max(1, Math.min(plan.cols, Math.round(Number(e.target.value) || 1))))} />
+          </label>
+          <Btn small kind="primary" onClick={jumpToRowKnot} disabled={knotIndexAt(plan, jumpRow, jumpPos) == null} data-testid="coach-jump-go">
+            {lang === 'fa' ? 'برو' : 'Go'}
+          </Btn>
+        </section>
+        <section className="coach-map-wrap">
+          <div className="coach-map-head">
+            <b>{lang === 'fa' ? 'پیش‌نمایش الگو' : 'Pattern preview'}</b>
+            <small>{lang === 'fa' ? 'روی هر خانه بزن تا همان گره باز شود' : 'Tap any knot to open it'}</small>
+          </div>
+          <div className="coach-map-scroll" dir="ltr">
+            <div className="coach-pattern-map" data-testid="coach-pattern-map" role="grid" aria-label={lang === 'fa' ? 'نقشه گره‌ها' : 'Pattern knot map'}
+              style={{ gridTemplateColumns: `repeat(${plan.cols}, minmax(16px, 1fr))` }}>
+              {Array.from({ length: plan.rows }, (_, r) => Array.from({ length: plan.cols }, (_, c) => {
+                const row = r + 1, col = c + 1;
+                const idx = knotIndexAtCell(plan, row, col);
+                if (idx == null) return <span key={`${row}-${col}`} className="coach-map-cell empty" aria-hidden="true" />;
+                const knot = plan.knots[idx];
+                const colorIdx = d.comp.grid.cells[r * plan.cols + c];
+                const isSwitch = knot.firstUse || knot.colorChange || knot.tuckPrevious !== undefined;
+                const isCurrent = !previewFinish && idx === ki;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    role="gridcell"
+                    className={`coach-map-cell${isCurrent ? ' current' : ''}${idx < realDoneLimit ? ' real-done' : ''}${isSwitch ? ' switch' : ''}${knot.i === 0 ? ' first' : ''}`}
+                    style={{ background: plan.palette[colorIdx] }}
+                    data-testid={'coach-cell-' + knot.i}
+                    data-row={row}
+                    data-col={col}
+                    data-knot={knot.i}
+                    aria-label={lang === 'fa'
+                      ? `رج ${n(row)}، گره ${n(col)}، گره کلی ${n(knot.i + 1)}${isSwitch ? '، تعویض رنگ' : ''}`
+                      : `Row ${n(row)}, knot ${n(col)}, overall knot ${n(knot.i + 1)}${isSwitch ? ', color switch' : ''}`}
+                    aria-pressed={isCurrent}
+                    onClick={() => { setJumpOpen(false); jumpToKnot(knot.i); }}
+                  />
+                );
+              }))}
+            </div>
+          </div>
+          <div className="coach-map-legend muted small">
+            <span><i className="src-current" />{lang === 'fa' ? 'گره فعلی' : 'Current'}</span>
+            <span><i className="src-done" />{lang === 'fa' ? 'بافته‌شده' : 'Real progress'}</span>
+            <span><i className="src-switch" />{lang === 'fa' ? 'تعویض رنگ' : 'Color switch'}</span>
+          </div>
+        </section>
+        <section className="coach-events" data-testid="coach-events">
+          <div className="coach-map-head">
+            <b>{lang === 'fa' ? 'رویدادهای مهم' : 'Important events'}</b>
+            <small>{lang === 'fa' ? `${n(filteredEvents.length)} مورد` : `${n(filteredEvents.length)} events`}</small>
+          </div>
+          <div className="coach-event-filters" role="group" aria-label={lang === 'fa' ? 'فیلتر رویدادها' : 'Filter events'}>
+            {filterKinds.map((kind) => (
+              <button key={kind} type="button" className={'chip ' + (eventFilter === kind ? 'on' : '')} aria-pressed={eventFilter === kind} data-testid={'coach-filter-' + kind} onClick={() => setEventFilter(kind)}>
+                {kind === 'all' ? (lang === 'fa' ? 'همه' : 'All') : eventLabels[kind]}
+              </button>
+            ))}
+          </div>
+          <div className="coach-event-list">
+            {filteredEvents.map((e) => (
+              <button key={e.id} type="button" className={'coach-event ' + e.kind} data-testid={'coach-event-' + e.id} data-kind={e.kind} data-tags={e.tags.join(' ')} data-knot={e.knotIndex} onClick={() => jumpEvent(e)}>
+                <b>{e.tags.includes('finish') ? (lang === 'fa' ? 'پایان دستبند' : 'Finishing the bracelet') : (lang === 'fa' ? `رج ${n(e.row)} · گره ${n(e.position)} (کلی ${n(e.knotIndex + 1)})` : `Row ${n(e.row)} · Knot ${n(e.position)} · overall ${n(e.knotIndex + 1)}`)}</b>
+                <span>{e.tags.map((tag) => <em key={tag} data-tag={tag}>{eventLabels[tag]}</em>)}</span>
+                {(e.tags.includes('edge-switch') || e.tags.includes('interior-switch')) && (
+                  <small>{e.technique === 'flat'
+                    ? (e.tuck ? (lang === 'fa' ? 'آلفای تخت · ورود نخ قبلی بین دو نیم‌گره' : 'Flat Alpha · interior tuck (old thread between half-hitches)') : (lang === 'fa' ? 'آلفای تخت · تعویض معمولی لبه' : 'Flat Alpha · ordinary edge switch'))
+                    : (lang === 'fa' ? 'آلفای معمولی' : 'Standard Alpha')}</small>
+                )}
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    </Sheet>
+  );
+  const jumpBar = (
+    <section className="coach-jumpbar" data-testid="coach-jumpbar" aria-label={lang === 'fa' ? 'پیمایش گره‌ها' : 'Knot navigation'}>
+      <div className="jump-group">
+        <span>{lang === 'fa' ? 'رج' : 'Row'}</span>
+        <button type="button" aria-label={lang === 'fa' ? 'رج قبل' : 'Previous row'} data-testid="coach-prev-row" disabled={previewFinish || prevRowIndex == null} onClick={navPrevRow}>‹</button>
+        <button type="button" aria-label={lang === 'fa' ? 'رج بعد' : 'Next row'} data-testid="coach-next-row" disabled={previewFinish || nextRowIndex == null} onClick={navNextRow}>›</button>
+      </div>
+      <div className="jump-group">
+        <span>{lang === 'fa' ? 'گره' : 'Knot'}</span>
+        <button type="button" aria-label={lang === 'fa' ? 'گره قبل' : 'Previous knot'} data-testid="coach-prev-knot" disabled={!previewFinish && ki === 0} onClick={navPrevKnot}>‹</button>
+        <button type="button" aria-label={lang === 'fa' ? 'گره بعد' : 'Next knot'} data-testid="coach-next-knot" disabled={previewFinish || ki >= total - 1} onClick={navNextKnot}>›</button>
+      </div>
+      <div className="jump-group">
+        <span>{lang === 'fa' ? 'تعویض' : 'Switch'}</span>
+        <button type="button" aria-label={lang === 'fa' ? 'تعویض رنگ قبل' : 'Previous color switch'} data-testid="coach-prev-switch" disabled={prevSwitchIndex == null} onClick={navPrevSwitch}>‹</button>
+        <button type="button" aria-label={lang === 'fa' ? 'تعویض رنگ بعد' : 'Next color switch'} data-testid="coach-next-switch" disabled={nextSwitchIndex == null} onClick={navNextSwitch}>›</button>
+      </div>
+      <button type="button" className="chip jump-open" data-testid="coach-jump-open" onClick={openJump}>{lang === 'fa' ? 'پرش…' : 'Jump…'}</button>
+    </section>
+  );
 
   if (done) {
     return (
@@ -179,19 +521,36 @@ function WeaveInner({ proj }: { proj: Project }) {
     );
   }
 
+  if (previewFinish && mode === 'preview') {
+    return (
+      <div className="page weave coach-finish-preview" data-testid="coach-finish-preview">
+        {topBar}
+        {modeBar}
+        <section className="card coach-finish-card">
+          <span className="studio-eyebrow">{lang === 'fa' ? 'پیش‌نمایش پایان' : 'FINISHING PREVIEW'}</span>
+          <h2>{lang === 'fa' ? 'آخرین گره را بزن، بعد دنباله‌ها را تمام کن' : 'Weave the last knot, then finish the tails'}</h2>
+          <p className="muted">{lang === 'fa'
+            ? 'این فقط پیش‌نمایش است. پس از آخرین گره، دنباله‌ها را پشت کار پنهان و با احتیاط کوتاه کن؛ پیشرفت واقعی تو دست‌نخورده مانده است.'
+            : 'This is a preview. After the last knot, secure the working tails at the back and trim carefully. Your real weaving progress has not changed.'}</p>
+          <div className="live-img" dir="ltr"><CanvasView canvas={renderBracelet(d.comp.grid, plan, { px: 9, aspect: d.aspect, view: 'front', shape: 'flat', closure: proj.bracelet.closure, ends: true, baseColor: plan.palette[plan.baseColor], progress: total })} alt={t('previewAlt')} /></div>
+          <div className="row-gap">
+            <Btn small kind="ghost" onClick={() => jumpToKnot(total - 1)}>{lang === 'fa' ? 'گره آخر' : 'Last knot'}</Btn>
+            <Btn small kind="soft" onClick={() => go('learn/finishing')}>{t('howToFinish')}</Btn>
+            <Btn small kind="primary" onClick={returnToWeave} data-testid="coach-return-weave-finish">{lang === 'fa' ? 'بازگشت به بافت من' : 'Return to my weaving'}</Btn>
+          </div>
+        </section>
+        {jumpSheet}
+      </div>
+    );
+  }
+
   return (
     <div className="page weave">
-      <div className="weave-top">
-        <button className="iconbtn flipx" onClick={async () => { await persist(); go(`project/${proj.id}`); }} aria-label={t('close')}><Icon name="back" /></button>
-        <div className="weave-progress">
-          <div className="bar"><i style={{ width: pct + '%' }} /></div>
-          <span className="small">{t('progressLine', { p: pct, r: k.row, rt: plan.rows, k: ki + 1, kt: total })}</span>
-        </div>
-        <IconBtn icon={settings.voice ? 'volume' : 'mute'} label={t('voice')} active={settings.voice} onClick={() => setSettings({ voice: !settings.voice })} />
-      </div>
-
-      <section className="coach-location" data-testid="coach-location"><div><b>{lang==='fa'?'رج':'Row'} {n(k.row)} / {n(plan.rows)}</b><small>{k.dir==='R'?'→':'←'} {lang==='fa'?(k.dir==='R'?'چپ به راست':'راست به چپ'):(k.dir==='R'?'Left to right':'Right to left')}</small></div><div><b>{lang==='fa'?'گره':'Knot'} {n(k.pos)} / {n(plan.cols)}</b><small>{lang==='fa'?'نخ پایه شماره':'Base string'} {n(k.col)}</small></div><div className="coach-row-preview" dir="ltr">{Array.from({length:plan.cols},(_,i)=>{const index=(k.row-1)*plan.cols+i;const target=d.comp.grid.cells[index];const found=plan.knots[plan.rowStart[k.row-1]+(k.dir==='R'?i:plan.cols-1-i)];return <div key={i} className={i+1===k.col?'active':found.i<ki?'tied':''}><i style={{background:plan.palette[target]}}/><small>{n(i+1)}</small></div>})}</div></section>
-      {expanded && <RowStrip plan={plan} ki={ki} />}
+      {topBar}
+      {modeBar}
+      <section className="coach-location" data-testid="coach-location" data-knot-index={ki} data-row={k.row} data-pos={k.pos} data-col={k.col} data-mode={mode}><div><b>{lang==='fa'?'رج':'Row'} {n(k.row)} / {n(plan.rows)}</b><small>{k.dir==='R'?'→':'←'} {lang==='fa'?(k.dir==='R'?'چپ به راست':'راست به چپ'):(k.dir==='R'?'Left to right':'Right to left')}</small></div><div><b>{lang==='fa'?'گره':'Knot'} {n(k.pos)} / {n(plan.cols)}</b><small>{lang==='fa'?'نخ پایه شماره':'Base string'} {n(k.col)}</small></div><div className="coach-row-preview" dir="ltr">{Array.from({length:plan.cols},(_,i)=>{const index=(k.row-1)*plan.cols+i;const target=d.comp.grid.cells[index];const found=plan.knots[plan.rowStart[k.row-1]+(k.dir==='R'?i:plan.cols-1-i)];return <div key={i} className={i+1===k.col?'active':found.i<ki?'tied':''}><i style={{background:plan.palette[target]}}/><small>{n(i+1)}</small></div>})}</div></section>
+      {jumpBar}
+      {expanded && <RowStrip plan={plan} ki={ki} onJump={(i) => jumpToKnot(i)} />}
 
       <div className="current card" style={{ ['--thread' as any]: color }}>
         <div className="current-head">
@@ -214,10 +573,11 @@ function WeaveInner({ proj }: { proj: Project }) {
         </div>
       </div>
 
-      {sw && <section className="switch-card" data-testid="coach-switch" data-technique={sw.technique} data-location={sw.location} data-from={sw.from ?? ''} data-tuck={sw.tuck ? '1' : '0'} data-first-use={sw.firstUse ? '1' : '0'} data-reuse={sw.reuse ? '1' : '0'} data-old-last={sw.oldLastUse ? '1' : '0'}>
-        <div className="switch-card-head"><h3>{sw.firstUse ? (lang==='fa'?'معرفی نخ جدید':'Introduce the new thread') : sw.technique==='flat' ? (lang==='fa'?'تعویض رنگ آلفای تخت':'Flat Alpha colour switch') : (lang==='fa'?'تعویض رنگ':'Colour switch')}</h3><div className="switch-badges">
+      {sw && <section className="switch-card" data-testid="coach-switch" data-mode={mode} data-technique={sw.technique} data-location={sw.location} data-from={sw.from ?? ''} data-tuck={sw.tuck ? '1' : '0'} data-first-use={sw.firstUse ? '1' : '0'} data-reuse={sw.reuse ? '1' : '0'} data-old-last={sw.oldLastUse ? '1' : '0'}>
+        <div className="switch-card-head"><h3>{sw.firstUse ? (lang==='fa'?'معرفی نخ جدید':'Introduce the new thread') : sw.technique==='flat' && sw.tuck ? (lang==='fa'?'تعویض رنگ آلفای تخت':'Flat Alpha colour switch') : (lang==='fa'?'تعویض رنگ':'Colour switch')}</h3><div className="switch-badges">
           <span>{sw.technique==='flat'?(lang==='fa'?'آلفای تخت':'Flat Alpha'):(lang==='fa'?'آلفای معمولی':'Standard Alpha')}</span>
           <span>{lang==='fa'?{ 'left edge':'لبه چپ','right edge':'لبه راست','inside the row':'داخل رج' }[sw.location]:sw.location}</span>
+          {sw.technique==='flat' && !sw.tuck && sw.location!=='inside the row' && <span>{lang==='fa'?'تعویض معمولی لبه':'ordinary edge switch'}</span>}
           {sw.firstUse && <span>{lang==='fa'?'اولین استفاده':'first use'}</span>}
           {sw.reuse && !sw.firstUse && <span>{lang==='fa'?'استفاده دوباره':'reuse'}</span>}
           {sw.oldLastUse && <span>{lang==='fa'?'آخرین گره نخ قبلی':'last use of old thread'}</span>}
@@ -229,7 +589,7 @@ function WeaveInner({ proj }: { proj: Project }) {
         </div>
         <SwitchDiagram plan={plan} info={sw} lang={lang} />
         <div className="switch-holdmove"><span><b>{lang==='fa'?'نگه دار':'Hold'}:</b> {sw.holdText}</span><span><b>{lang==='fa'?'حرکت بده':'Move'}:</b> {sw.moveText}</span>{sw.from!==null&&<span><b>{lang==='fa'?'نخ قبلی':'Old thread'}:</b> {sw.oldPlacement}</span>}<span><b>{lang==='fa'?'نخ جدید':'New thread'}:</b> {sw.newPlacement}</span></div>
-        <details className="switch-details"><summary>{lang==='fa'?`حرکت‌های این تعویض (${n(sw.sequence.length)})`:`Movements in this switch (${n(sw.sequence.length)})`}</summary><ol className="switch-sequence">{sw.sequence.map((m)=><li key={m.key}>{m.text}</li>)}</ol></details>
+        <details className="switch-details" open={showSwitchSteps} onToggle={(e) => setShowSwitchSteps((e.currentTarget as HTMLDetailsElement).open)}><summary>{lang==='fa'?`حرکت‌های این تعویض (${n(sw.sequence.length)})`:`Movements in this switch (${n(sw.sequence.length)})`}</summary><ol className="switch-sequence" data-testid="coach-switch-sequence">{sw.sequence.map((m)=><li key={m.key}>{m.text}</li>)}</ol></details>
         <p className="switch-note" data-testid="switch-expected">{sw.expected}</p>
       </section>}
 
@@ -291,7 +651,9 @@ function WeaveInner({ proj }: { proj: Project }) {
       </div>
       <button className="link" onClick={()=>setHelp(v=>!v)} aria-expanded={help}>{lang==='fa'?'این حرکت را متوجه نشدم':'I need help with this action'}</button>
       {help&&<div className="studio-tip"><p>{lang==='fa'?'اگر خود گره را بلد نیستی، درس آن را ببین. پیشرفت پروژه حفظ می‌شود.':'If you do not know this knot, open its lesson. Your project progress is retained.'}</p><Btn small onClick={async()=>{await persist();go('learn/'+({F:'forward',B:'backward',FB:'fb',BF:'bf'}[k.type]));}}>{lang==='fa'?'آموزش همین نوع گره':'Learn this knot type'}</Btn></div>}
-      <p className="muted small center">{lang==='fa'?'پس از انجام حرکت با نخ واقعی، دکمه پایین را بزن.':'Tap the bottom button after completing this action with real thread.'}</p>
+      <p className="muted small center">{mode === 'preview'
+        ? (lang === 'fa' ? 'حالت تمرین: نمایش را جلو ببر و آزادانه تمرین کن؛ پیشرفت واقعی بافت تغییر نمی‌کند.' : 'Practice mode: step through and replay freely; your saved weaving progress will not change.')
+        : (lang === 'fa' ? 'پس از انجام حرکت با نخ واقعی، دکمه پایین را بزن.' : 'Tap the bottom button after completing this action with real thread.')}</p>
       <Btn block onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>{lang==='fa'?'نقشه و گزینه‌های بیشتر':'Pattern & more options'}</Btn>
       {expanded && <>
       <Seg value={fast?'fast':'guided'} onChange={(v:'fast'|'guided')=>setFast(v==='fast')} options={[{v:'guided',l:lang==='fa'?'مرحله‌به‌مرحله':'Guided actions'},{v:'fast',l:lang==='fa'?'گره‌به‌گره':'Fast knots'}]} label={lang==='fa'?'روش راهنمایی':'Coach mode'}/>
@@ -318,10 +680,17 @@ function WeaveInner({ proj }: { proj: Project }) {
       </>}
       <div className="weave-bottom" dir="ltr">
         {fast && <button className="wbtn" onClick={prevRow} aria-label={t('prevRow')}><Icon name="up" /><small>{t('row')}</small></button>}
-        <button className="wbtn" onClick={prevAction} aria-label={t('back')} disabled={ki===0&&(fast||si===0)}><Icon name="back" /><small>{t('back')}</small></button>
-        <button className="wbtn primary" onClick={nextAction} disabled={saving} data-testid="next-knot"><Icon name="check" /><span>{!fast&&step.kind==='hitch'&&hitchPhase<2?(lang==='fa'?'انجام دادم، حرکت بعد':'Done, next motion'):fast||si>=steps.length-1?t('nextKnot'):lang==='fa'?'انجام دادم، بعدی':'Done, next step'}</span></button>
+        <button className="wbtn" onClick={prevAction} aria-label={t('back')} disabled={mode === 'preview' ? (fast ? ki === 0 : (si === 0 && (step.kind !== 'hitch' || hitchPhase === 0))) : (ki === 0 && (fast || si === 0))}><Icon name="back" /><small>{t('back')}</small></button>
+        <button className="wbtn primary" onClick={nextAction} disabled={saving && mode === 'weave'} data-testid="next-knot"><Icon name="check" /><span>{mode === 'preview'
+          ? (lang === 'fa' ? 'حرکت بعدی نمایش' : 'Next demo step')
+          : (!fast && step.kind === 'hitch' && hitchPhase < 2
+            ? (lang === 'fa' ? 'انجام دادم، حرکت بعد' : 'Done, next motion')
+            : fast || si >= steps.length - 1
+              ? t('nextKnot')
+              : (lang === 'fa' ? 'انجام دادم، بعدی' : 'Done, next step'))}</span></button>
         {fast && <button className="wbtn" onClick={nextRow} aria-label={t('nextRow')}><Icon name="down" /><small>{t('row')}</small></button>}
       </div>
+      {jumpSheet}
     </div>
   );
 }
@@ -342,8 +711,8 @@ function stepSummary(s: Step, lang: 'en'|'fa', n: (v:number)=>string): string {
   }
 }
 
-function RowStrip({ plan, ki }: { plan: ReturnType<typeof derive>['plan']; ki: number }) {
-  const { t, n } = useStore();
+function RowStrip({ plan, ki, onJump }: { plan: ReturnType<typeof derive>['plan']; ki: number; onJump?: (i: number) => void }) {
+  const { t, n, lang } = useStore();
   const k = plan.knots[ki];
   const rows = [k.row - 2, k.row - 1, k.row, k.row + 1].filter((r) => r >= 1 && r <= plan.rows);
   return (
@@ -361,9 +730,14 @@ function RowStrip({ plan, ki }: { plan: ReturnType<typeof derive>['plan']; ki: n
             {cells.map((c) => (
               <span
                 key={c.i}
+                role={onJump ? 'button' : undefined}
+                tabIndex={onJump ? 0 : undefined}
                 className={`rs-cell ${c.i === ki ? 'on' : ''} ${c.i < ki ? 'done' : ''}`}
                 style={{ background: plan.palette[c.color] }}
                 title={`${c.type}`}
+                aria-label={onJump ? (lang === 'fa' ? `رج ${n(c.row)}، گره ${n(c.pos)}` : `Row ${n(c.row)}, knot ${n(c.pos)}`) : undefined}
+                onClick={onJump ? () => onJump(c.i) : undefined}
+                onKeyDown={onJump ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onJump(c.i); } } : undefined}
               >
                 {c.i === ki ? c.type : ''}
               </span>

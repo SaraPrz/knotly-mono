@@ -3,11 +3,12 @@
 // requested knot grid: preserves silhouette mass and negative space, locks
 // source holes/marks, detects near-symmetry, and produces four genuinely
 // different interpretations without changing the requested physical width.
-import { rgbToOklab, hexToLab, labDist, type Lab } from './color';
+import { rgbToOklab, hexToLab, labDist, hexToRgb, oklabToRgb, rgbToHex, type Lab } from './color';
 import { compactPalette, resampleEdited } from './gridops';
 import { exteriorMask } from './subject-background';
 import { holeIsIntact, type TopologyResult } from './topology';
 import { simplifyMotif, applyProtection, type ProtectedPoint } from './narrow-strategies';
+import { kmeans } from './imageproc';
 import type { Motif, Orientation } from './types';
 
 export type NarrowRole = 'recognizable' | 'minimalist' | 'closest' | 'easy';
@@ -53,6 +54,91 @@ function nearestPalette(labs: Lab[], p: Lab): number {
 function motifFromLabels(cells: number[], palette: string[], bg: number, w: number, h: number): Motif {
   const m: Motif = { w, h, cells: cells.slice(), palette: palette.slice(), bg };
   return compactPalette(m);
+}
+
+/** Build a subject-focused palette from the framed source. Existing foreground
+ * colours and feature colours are kept first; extra palette slots (for example
+ * pale fills/outline colours lost when a global quantizer merged them into a
+ * similar background) are filled by clustering only foreground pixels. */
+function buildSubjectPalette(
+  reduced: Uint8ClampedArray,
+  RW: number,
+  RH: number,
+  fgMask: Uint8Array | null,
+  originalPalette: string[],
+  originalBg: number,
+  budget: number,
+  featureColors: string[],
+): string[] {
+  const bgHex = originalPalette[originalBg] ?? originalPalette[0] ?? '#ffffff';
+  const bgLab = hexToLab(bgHex);
+  const maxColors = Math.max(1, Math.floor(budget));
+  if (maxColors <= 1) return [bgHex];
+  const out: string[] = [bgHex];
+  const labs: Lab[] = [bgLab];
+  const add = (hex: string, minDist = 0.04) => {
+    if (out.length >= maxColors) return false;
+    const lab = hexToLab(hex);
+    if (labDist(lab, bgLab) < 0.025) return false;
+    if (labs.some((l) => labDist(l, lab) < minDist)) return false;
+    out.push(hex);
+    labs.push(lab);
+    return true;
+  };
+  // Preserve the converter's active foreground palette and large flat fills
+  // before considering feature/extra clusters.
+  for (let i = 0; i < originalPalette.length; i++) if (i !== originalBg) add(originalPalette[i], 0.055);
+  if (out.length >= maxColors) return out;
+
+  const points: Lab[] = [];
+  const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
+  const step = Math.max(1, Math.floor((RW * RH) / 6000));
+  for (let s = 0; s < RW * RH; s += step) {
+    const si = s * 4;
+    if (reduced[si + 3] < 128) continue;
+    if (fgMask && !fgMask[s]) continue;
+    const r = reduced[si], g = reduced[si + 1], b = reduced[si + 2];
+    points.push(rgbToOklab([r, g, b]));
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    const bucket = buckets.get(key);
+    if (bucket) { bucket.n++; bucket.r += r; bucket.g += g; bucket.b += b; }
+    else buckets.set(key, { n: 1, r, g, b });
+  }
+  if (points.length < 4) return out;
+  // Flat-colour artwork has large exact-colour regions; preserve those crisp
+  // fills before falling back to clustering for gradients/photos.
+  const frequent = [...buckets.values()]
+    .filter((b) => b.n / points.length >= 0.02)
+    .sort((a, b) => b.n - a.n);
+  for (const b of frequent) {
+    if (out.length >= maxColors) break;
+    add(rgbToHex([Math.round(b.r / b.n), Math.round(b.g / b.n), Math.round(b.b / b.n)]), 0.055);
+  }
+  for (const hex of featureColors) {
+    if (out.length >= maxColors) break;
+    add(hex, 0.055);
+  }
+  if (out.length >= maxColors) return out;
+  const k = Math.max(1, Math.min(6, maxColors - 1));
+  const centers = kmeans(points, points.map(() => 1), k, 7);
+  const counts = new Array(centers.length).fill(0);
+  for (const p of points) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < centers.length; i++) {
+      const d = labDist(centers[i], p);
+      if (d < bd) { bd = d; best = i; }
+    }
+    counts[best]++;
+  }
+  const ordered = centers
+    .map((c, i) => ({ lab: c, count: counts[i] }))
+    .sort((a, b) => b.count - a.count);
+  for (const c of ordered) {
+    if (out.length >= maxColors) break;
+    const rgb = oklabToRgb(c.lab);
+    add(rgbToHex(rgb), 0.048);
+  }
+  return out;
 }
 
 function optimizeLabels(
@@ -294,7 +380,7 @@ function selectShapeMask(
   // cells. If one surrounding cell is missing, add the strongest source-
   // supported neighbour (cov >= 0.14) rather than inventing a large new shape.
   const holePlacements: { f: ShapeFeature; ci: number }[] = [];
-  const minHoleSamples = Math.max(1.5, SAMPLE * SAMPLE * 0.1);
+  const minHoleSamples = Math.max(0.5, SAMPLE * SAMPLE * 0.035);
   for (const f of features.filter((x) => x.kind === 'hole')) {
     let placed = false;
     const ordered = [...new Set([f.cell, ...f.cells])].filter((ci) => ci >= 0 && ci < cells);
@@ -382,7 +468,6 @@ function selectShapeMask(
         const b = mirrorOf(a);
         if (!qCells.has(b) || a === b) continue;
         if (a === oldP || a === oldQ || b === oldP || b === oldQ) continue;
-        if (holeSamples[a] < minHoleSamples || holeSamples[b] < minHoleSamples) continue;
         if (lockedFg[a] || lockedBg[a] || lockedFg[b] || lockedBg[b] || markColor.has(a) || markColor.has(b)) continue;
         if (orth(a).includes(b)) continue;
         if (orth(a).some((n) => lockedBg[n] && n !== oldP && n !== oldQ)) continue;
@@ -479,7 +564,7 @@ function reducePalette(
     for (let k = 0; k < K; k++) if (k !== bg) weight.set(k, (weight.get(k) ?? 0) + counts[i * K + k]);
   }
   for (const k of markColor.values()) if (k !== bg) weight.set(k, (weight.get(k) ?? 0) + 0.01);
-  const maxFg = Math.max(1, Math.min(role === 'recognizable' ? 3 : 2, Math.max(1, input.colors - 1)));
+  const maxFg = Math.max(1, Math.min(role === 'recognizable' ? 6 : 2, Math.max(1, input.colors - 1)));
   const sorted = [...weight.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([k]) => k);
   const featureColors = [...new Set([...markColor.values()].filter((k) => k !== bg))];
   const kept: number[] = [];
@@ -630,7 +715,11 @@ function maskCandidate(
         }
       }
       for (const [i, src] of locked) restoreMark(easy.motif, i, src);
-      final = compactPalette(easy.motif);
+      const beforeFg = final.cells.reduce((n, v) => n + (v !== final.bg ? 1 : 0), 0);
+      const easyFg = easy.motif.cells.reduce((n, v) => n + (v !== easy.motif.bg ? 1 : 0), 0);
+      // Do not let generic simplification erase a large part of a thin shape
+      // (for example a ring outline); keep it recognizable within the width.
+      if (easyFg >= Math.ceil(beforeFg * 0.75)) final = compactPalette(easy.motif);
     }
   }
   let survived = 0;
@@ -645,7 +734,7 @@ function maskCandidate(
 }
 
 export function generateNarrowCandidates(input: ShapeReduceInput): NarrowCandidate[] {
-  const { w, h, palette, bg, colors } = input;
+  const { w, h, colors } = input;
   const cells = w * h;
   const W = input.framed.width, H = input.framed.height;
   const data = input.framed.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data;
@@ -659,9 +748,6 @@ export function generateNarrowCandidates(input: ShapeReduceInput): NarrowCandida
     for (let k = 0; k < 4; k++) reduced[di + k] = data[si + k];
     if (data[si + 3] < 128) transparentSamples++;
   }
-  const labs = palette.map(hexToLab);
-  const K = palette.length;
-  const counts = new Float32Array(cells * K);
   let fgMask: Uint8Array | null = null;
   const transparentShare = transparentSamples / (RW * RH);
   if (transparentShare > 0.02) {
@@ -677,6 +763,73 @@ export function generateNarrowCandidates(input: ShapeReduceInput): NarrowCandida
       if (fgc === 0 || fgc > RW * RH * 0.995) fgMask = null;
     }
   }
+  // Background colour distance and enclosed pale-fill classification are
+  // computed from raw source colours before palette reduction, so a light fill
+  // enclosed by an outline is not mistaken for an eye-style hole.
+  const origBgHex = input.palette[input.bg] ?? input.palette[0] ?? '#ffffff';
+  const bgRgb = hexToRgb(origBgHex);
+  const bgDist = new Float32Array(RW * RH);
+  for (let s = 0; s < RW * RH; s++) {
+    const si = s * 4;
+    if (reduced[si + 3] < 128) { bgDist[s] = 255; continue; }
+    bgDist[s] = Math.hypot(reduced[si] - bgRgb[0], reduced[si + 1] - bgRgb[1], reduced[si + 2] - bgRgb[2]) / Math.sqrt(3);
+  }
+  const paleFill = new Uint8Array(RW * RH);
+  if (fgMask && transparentShare <= 0.02) {
+    const bgLikeRaw = new Uint8Array(RW * RH);
+    for (let s = 0; s < RW * RH; s++) if (reduced[s * 4 + 3] >= 128 && bgDist[s] <= 16) bgLikeRaw[s] = 1;
+    const exteriorRaw = new Uint8Array(RW * RH);
+    const q = new Int32Array(RW * RH);
+    let qhRaw = 0, qtRaw = 0;
+    const pushRaw = (s: number) => { if (!exteriorRaw[s] && bgLikeRaw[s]) { exteriorRaw[s] = 1; q[qtRaw++] = s; } };
+    for (let x = 0; x < RW; x++) { pushRaw(x); pushRaw((RH - 1) * RW + x); }
+    for (let y = 0; y < RH; y++) { pushRaw(y * RW); pushRaw(y * RW + RW - 1); }
+    while (qhRaw < qtRaw) {
+      const s = q[qhRaw++], x = s % RW, y = (s / RW) | 0;
+      if (x && bgLikeRaw[s - 1] && !exteriorRaw[s - 1]) { exteriorRaw[s - 1] = 1; q[qtRaw++] = s - 1; }
+      if (x + 1 < RW && bgLikeRaw[s + 1] && !exteriorRaw[s + 1]) { exteriorRaw[s + 1] = 1; q[qtRaw++] = s + 1; }
+      if (y && bgLikeRaw[s - RW] && !exteriorRaw[s - RW]) { exteriorRaw[s - RW] = 1; q[qtRaw++] = s - RW; }
+      if (y + 1 < RH && bgLikeRaw[s + RW] && !exteriorRaw[s + RW]) { exteriorRaw[s + RW] = 1; q[qtRaw++] = s + RW; }
+    }
+    const seen = new Uint8Array(RW * RH);
+    const stack = new Int32Array(RW * RH);
+    for (let start = 0; start < RW * RH; start++) {
+      if (seen[start] || !bgLikeRaw[start] || exteriorRaw[start]) continue;
+      let top = 0; const comp: number[] = [];
+      let minX = RW, maxX = 0, minY = RH, maxY = 0, sumDist = 0, border = false;
+      stack[top++] = start; seen[start] = 1;
+      while (top) {
+        const s = stack[--top]; comp.push(s);
+        const x = s % RW, y = (s / RW) | 0;
+        if (!x || !y || x === RW - 1 || y === RH - 1) border = true;
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        sumDist += bgDist[s];
+        for (const n of [x ? s - 1 : -1, x + 1 < RW ? s + 1 : -1, y ? s - RW : -1, y + 1 < RH ? s + RW : -1]) {
+          if (n >= 0 && !seen[n] && !exteriorRaw[n] && bgLikeRaw[n]) { seen[n] = 1; stack[top++] = n; }
+        }
+      }
+      if (border) continue;
+      const area = comp.length;
+      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+      const small = bw <= SAMPLE * 2.5 && bh <= SAMPLE * 2.5 && area <= SAMPLE * SAMPLE * 4;
+      const exact = sumDist / Math.max(1, area) <= 6;
+      if (!small && !exact) for (const s of comp) paleFill[s] = 1;
+    }
+  }
+  // Recover subject-specific colours (including pale fills lost when a global
+  // quantizer merged them with the background) before classifying pixels.
+  const featureColors = (input.topology?.features ?? []).filter((f) => f.kind === 'mark').map((f) => f.color);
+  const paletteMask = fgMask ? Uint8Array.from(fgMask, (v, i) => (v || paleFill[i] ? 1 : 0)) : null;
+  const enhancedPalette = buildSubjectPalette(reduced, RW, RH, paletteMask, input.palette, input.bg, input.colors, featureColors);
+  if (enhancedPalette.length > 1) {
+    input = { ...input, palette: enhancedPalette, bg: 0 };
+  }
+  const palette = input.palette;
+  const bg = input.bg;
+  const labs = palette.map(hexToLab);
+  const K = palette.length;
+  const counts = new Float32Array(cells * K);
   // Palette classification per reduced sample; transparent samples are bg.
   const pixK = new Uint8Array(RW * RH);
   for (let s = 0; s < RW * RH; s++) {
@@ -707,8 +860,9 @@ export function generateNarrowCandidates(input: ShapeReduceInput): NarrowCandida
     const transparent = reduced[s * 4 + 3] < 128;
     let fg = false;
     if (!transparent) {
-      if (fgMask) fg = fgMask[s] === 1 && !(isBgLike[s] && !extBg[s]);
-      else fg = !isBgLike[s];
+      fg = fgMask ? fgMask[s] === 1 : !isBgLike[s];
+      if (paleFill[s]) fg = true;
+      else if (fgMask && isBgLike[s] && !extBg[s]) fg = false;
     }
     contentFg[s] = fg ? 1 : 0;
   }

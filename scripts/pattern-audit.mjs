@@ -48,8 +48,26 @@ try {
   if (!heart?.candidates[0].palette.some((h) => h.toLowerCase() === '#fce9ee' || h.toLowerCase() === '#fbe2e9') || heart.candidates[0].details < 1) throw new Error('heart highlight/negative space lost at 2.4 cm');
   if ((at('small_eyes', 2.4)?.candidates[0].details ?? 0) < 2) throw new Error('small_eyes did not preserve both eyes at 2.4 cm');
   if ((at('character', 3.0)?.candidates[0].details ?? 0) < 2) throw new Error('character did not preserve both eyes at 3.0 cm');
+  if ((at('char_transparent', 3.0)?.candidates[0].details ?? 0) < 1) throw new Error('transparent character lost its eyes at 3.0 cm');
+  if ((at('mushroom_flat', 3.6)?.candidates[0].colors ?? 0) < 5 || (at('mushroom_flat', 3.6)?.candidates[0].details ?? 0) < 1) throw new Error('low-contrast flat illustration did not recover pale house/fill colours at 3.6 cm');
   if ((at('logo_ring', 2.4)?.candidates[0].featureRecall ?? 0) < 1) throw new Error('logo star feature lost at 2.4 cm');
   if ((at('holdout_logo', 2.4)?.candidates[0].featureRecall ?? 0) < 0) throw new Error('holdout audit missing');
+  const silhouetteSymmetry = (row) => {
+    const m = row.candidates[0];
+    const cells = m.cells.split(',').map(Number);
+    let same = 0, total = 0;
+    for (let y = 0; y < row.h; y++) for (let x = 0; x < Math.floor(row.w / 2); x++) {
+      const a = cells[y * row.w + x] !== 0, b = cells[y * row.w + (row.w - 1 - x)] !== 0;
+      if (!a && !b) continue;
+      total++;
+      if (a === b) same++;
+    }
+    return total ? same / total : 1;
+  };
+  for (const [src, w] of [['small_eyes', 2.4], ['character', 3.0], ['char_transparent', 3.0]]) {
+    const row = at(src, w);
+    if (!row || silhouetteSymmetry(row) < 0.95) throw new Error(`${src} ${w}cm silhouette became asymmetric (${row ? silhouetteSymmetry(row).toFixed(2) : 'missing'})`);
+  }
   console.log('Wrote .test/pattern-audit/results.json and comparison.html');
 } finally {
   await browser.close();
