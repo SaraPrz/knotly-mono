@@ -3,7 +3,7 @@
 // only re-encoded when their identity changes. The original image is kept.
 import * as db from './storage';
 import { defaultFrame, defaultParams, loadImage, type ConvertParams } from './imageproc';
-import type { Motif, Orientation } from './types';
+import type { Closure, Motif, Orientation, ThreadSize } from './types';
 import type { PatternStrategy, ProtectedPoint } from './narrow-strategies';
 
 const KEY = 'create-draft';
@@ -28,6 +28,9 @@ export interface DraftState {
   editedMaster: Motif | null;
   strategy?: PatternStrategy | 'recommended';
   protectedPoints?: ProtectedPoint[];
+  thread?: ThreadSize;
+  closure?: Closure;
+  fitAllowanceCm?: number;
 }
 
 interface StoredDraft extends DraftState {
@@ -76,6 +79,9 @@ export async function loadDraft(): Promise<LoadedDraft | null> {
     const motif = d.editedMaster && validMotif(d.editedMaster) ? d.editedMaster : null;
     const strategy = d.strategy === 'closest' || d.strategy === 'simplified' || d.strategy === 'easy' ? d.strategy : 'recommended';
     const protectedPoints = validProtected(d.protectedPoints) ? d.protectedPoints : [];
+    const thread: ThreadSize = d.thread === 'fine' || d.thread === 'thick' ? d.thread : 'standard';
+    const closure: Closure = d.closure === 'loop' || d.closure === 'sliding' ? d.closure : 'braids';
+    const fitAllowanceCm = clampNum(d.fitAllowanceCm, 0, 4, 1);
     // Merge with current defaults so a draft written by an older build keeps
     // working when new conversion fields are added.
     const params = { ...defaultParams(24, 16, 1), ...d.params, frame: { ...defaultFrame(), ...(d.params as any).frame } };
@@ -98,6 +104,9 @@ export async function loadDraft(): Promise<LoadedDraft | null> {
         editedMaster: motif,
         strategy,
         protectedPoints,
+        thread,
+        closure,
+        fitAllowanceCm,
       },
       src,
       sourceOriginal: sourceOriginal ?? src,

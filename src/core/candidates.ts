@@ -8,6 +8,7 @@ import {optimizeRows} from './row-optimize';
 import {maskedPatterns} from './masked-pattern';
 import {topologyPatterns, holeIsIntact, type TopologyResult} from './topology';
 import { withStrategies, type PatternStrategy, type ProtectedPoint } from './narrow-strategies';
+import { generateNarrowCandidates } from './shape-reduce';
 import type { Motif, Orientation } from './types';
 
 export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number; strategy?: PatternStrategy };
@@ -140,10 +141,25 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     const visible=(c:Candidate)=>new Set(c.motif.cells.filter(i=>i!==c.motif.bg)).size;
     const maxVisible=Math.max(...all.map(visible));
     for(const c of all)topologyLosses(c,topo,p.w);
+    // Shape-aware narrow-width candidates derived from the same framed,
+    // background-prepared source at the same requested grid. Never widen.
+    const closestMasked=masked.patterns.find(c=>c.id==='masked-detail')?.motif??masked.patterns.find(c=>c.id==='masked-balanced')?.motif??masked.patterns[0]?.motif;
+    if(closestMasked){
+      const narrowRaw=generateNarrowCandidates({
+        framed:topoFramed,w:p.w,h:p.h,orientation,
+        palette:closestMasked.palette,bg:closestMasked.bg,colors:p.colors,
+        topology:topo.detected?topo:null,protectedPoints,closest:closestMasked,
+      });
+      for(const nc of narrowRaw){
+        const candidate:Candidate={id:nc.id,motif:nc.motif,bgRemovedPx:masked.patterns[0]?.bgRemovedPx??0,...evaluate(nc.motif,r,orientation)};
+        topologyLosses(candidate,topo,p.w);
+        all.push(candidate);
+      }
+    }
     const oldScore=(c:Candidate)=>visual(c)+.12*c.complexity+.035*(maxVisible-visible(c));
     const featurePriority=p.colors<=4;
     const newScore=(c:Candidate)=>featurePriority?oldScore(c)+.40*(c.featureLoss??0)+.12*(c.silhouetteLoss??0):oldScore(c);
-    const previous=all.filter(c=>!c.id.startsWith('topo-')).slice().sort((a,b)=>oldScore(a)-oldScore(b))[0]??all[0];
+    const previous=all.filter(c=>!c.id.startsWith('topo-')&&!c.id.startsWith('narrow-')).slice().sort((a,b)=>oldScore(a)-oldScore(b))[0]??all[0];
     const ranked=all.slice().sort((a,b)=>newScore(a)-newScore(b));
     // Feature priority may only win when it actually keeps a source feature.
     // If every candidate loses them all, preserve the overall shape instead of
@@ -154,9 +170,10 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     const maxArea=Math.max(1,...all.map(area));
     const solid=(c:Candidate)=>area(c)>=0.5*maxArea;
     const shapeFirst=all.slice().sort((a,b)=>(a.silhouetteLoss??1)-(b.silhouetteLoss??1)||newScore(a)-newScore(b));
-    const recommended=featurePriority
+    const oldRecommended=featurePriority
       ?(ranked.find(c=>solid(c)&&(c.silhouetteLoss??0)<=0.55&&keepsFeature(c))??shapeFirst.find(c=>(c.silhouetteLoss??0)<=0.55)??shapeFirst[0])
       :ranked[0];
+    const recommended=all.find(c=>c.id==='narrow-recognizable')??oldRecommended;
     const distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
     const easy=distinct.find(c=>c.complexity<recommended.complexity),detail=distinct.find(c=>c!==easy&&visual(c)<visual(recommended));
     const topology=all.filter(c=>c.id.startsWith('topo-')).sort((a,b)=>(a.featureLoss??1)-(b.featureLoss??1)||newScore(a)-newScore(b))[0];
@@ -208,6 +225,17 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     ?topologyPatterns({framed:manualConvert.framed,palette:manualConvert.motif.palette,bg:manualConvert.motif.bg,w:p.w,h:p.h,base:baseMotif})
     :{patterns:[],sourceHoles:0,sourceMarks:0,sourceThin:0,features:[],silhouette:new Uint8Array(p.w*p.h),detected:false};
   for(const candidate of topo.patterns)if(!finalBase.some(c=>signature(c.motif)===signature(candidate.motif)))all.push({...candidate,bgRemovedPx:manualConvert.bgRemovedPx,...evaluate(candidate.motif,r,orientation)});
+  // Four shape-aware interpretations at the exact same requested grid.
+  const narrowRaw=generateNarrowCandidates({
+    framed:manualConvert.framed,w:p.w,h:p.h,orientation,
+    palette:manualConvert.motif.palette,bg:manualConvert.motif.bg,colors:p.colors,
+    topology:topo.detected?topo:null,protectedPoints,closest:manualConvert.motif,
+  });
+  const narrowList:Candidate[]=[];
+  for(const nc of narrowRaw){
+    const candidate:Candidate={id:nc.id,motif:nc.motif,bgRemovedPx:manualConvert.bgRemovedPx,...evaluate(nc.motif,r,orientation)};
+    all.push(candidate);narrowList.push(candidate);
+  }
   if(topo.detected){for(const c of all)topologyLosses(c,topo,p.w);topologyLosses(baseline,topo,p.w);}
   const featurePriority=p.colors<=2&&topo.detected;
   const score=(c:Candidate)=>visual(c)+.12*c.complexity+(featurePriority?(.40*(c.featureLoss??0)+.12*(c.silhouetteLoss??0)):.20*(c.silhouetteLoss??0));
@@ -217,9 +245,11 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
   const maxArea=Math.max(1,...finalRanked.map(area));
   const solid=(c:Candidate)=>area(c)>=0.5*maxArea;
   const shapeFirst=finalRanked.slice().sort((a,b)=>(a.silhouetteLoss??1)-(b.silhouetteLoss??1)||score(a)-score(b));
-  const recommended=featurePriority
+  const oldRecommended=featurePriority
     ?(finalRanked.find(c=>solid(c)&&(c.silhouetteLoss??0)<=0.55&&keepsFeature(c))??shapeFirst.find(c=>(c.silhouetteLoss??0)<=0.55)??shapeFirst[0])
     :finalRanked[0];
+  const narrowRecommended=narrowList.find(c=>c.id==='narrow-recognizable');
+  const recommended=narrowRecommended??oldRecommended;
   const distinct=finalRanked.filter(c=>signature(c.motif)!==signature(recommended.motif));
   const easy=distinct.filter(c=>c.complexity<recommended.complexity && visual(c)<=visual(recommended)+0.10).sort((a,b)=>a.complexity-b.complexity||visual(a)-visual(b))[0];
   const detail=distinct.filter(c=>c!==easy && visual(c)<visual(recommended)).sort((a,b)=>visual(a)-visual(b))[0];

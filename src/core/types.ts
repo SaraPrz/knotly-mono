@@ -42,6 +42,9 @@ export interface BraceletSettings {
   /** Width the user asked for in cm, before whole-knot rounding. Optional for
    * projects saved before this field existed. */
   widthRequestCm?: number;
+  /** Extra circumference ease/allowance in cm on top of the measured wrist.
+   * Optional so projects saved before this field keep the 1 cm default. */
+  fitAllowanceCm?: number;
 }
 
 export interface Calibration {

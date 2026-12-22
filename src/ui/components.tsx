@@ -67,7 +67,10 @@ export function Slider({ label, value, min, max, step = 1, onChange, unit, fmt }
 
 export function Stepper({ label, value, min, max, step = 1, onChange, unit }: { label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; unit?: string }) {
   const { n } = useStore();
-  const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
+  const set = (v: number) => {
+    const next = Math.min(max, Math.max(min, Math.round(v / step) * step));
+    onChange(Number(next.toFixed(6)));
+  };
   return (
     <div className="stepper">
       <span className="stepper-label">{label}</span>

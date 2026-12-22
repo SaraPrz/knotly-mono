@@ -17,6 +17,10 @@ export const TRIM_TAIL = 4; // cm tail left when a colour is retired
  * presented as one unwieldy cut. */
 export const MAX_WORKING_PIECE_CM = 200;
 export const JOIN_WHEN_REMAINING_CM = 15;
+/** Overlap allowance (cm) added per practical join when a working colour is
+ * split into manageable pieces. This is included in practical cutting
+ * instructions, not in the raw estimated consumption. */
+export const JOIN_OVERLAP_CM = 6;
 
 export interface ThreadLine {
   color: number;
@@ -26,13 +30,25 @@ export interface ThreadLine {
   pieces: number; // practical starting pieces (1 for base strings)
   practicalStartCm: number; // length of each practical starting piece
   knots: number;
+  /** Additional practical allowance for joining split working pieces. */
+  joinAllowanceCm: number;
+  /** Total practical cutting length for this line (count included). */
+  practicalCutCm: number;
 }
 
-function practicalPieces(totalCm: number): { pieces: number; practicalStartCm: number } {
-  const pieces = Math.max(1, Math.ceil(totalCm / MAX_WORKING_PIECE_CM));
-  let start = roundUp5(totalCm / pieces);
-  while (start * pieces < totalCm) start += 5;
-  return { pieces, practicalStartCm: start };
+function practicalForLeading(totalCm: number): { pieces: number; practicalStartCm: number; joinAllowanceCm: number } {
+  let pieces = Math.max(1, Math.ceil(totalCm / MAX_WORKING_PIECE_CM));
+  let joinAllowanceCm = Math.max(0, pieces - 1) * JOIN_OVERLAP_CM;
+  let total = totalCm + joinAllowanceCm;
+  let needed = Math.max(1, Math.ceil(total / MAX_WORKING_PIECE_CM));
+  if (needed > pieces) {
+    pieces = needed;
+    joinAllowanceCm = Math.max(0, pieces - 1) * JOIN_OVERLAP_CM;
+    total = totalCm + joinAllowanceCm;
+  }
+  let start = roundUp5(total / pieces);
+  while (start * pieces < total) start += 5;
+  return { pieces, practicalStartCm: start, joinAllowanceCm };
 }
 
 export interface Measurements {
@@ -47,6 +63,12 @@ export interface Measurements {
   colorChanges: number;
   threads: ThreadLine[];
   totalThreadM: number;
+  /** Total estimated consumption (all lines, safety margin included), cm. */
+  estimatedTotalCm: number;
+  /** Total practical cutting length including join overlap and rounding, cm. */
+  practicalTotalCm: number;
+  /** Additional join overlap allowance included in practical starts, cm. */
+  joinAllowanceCm: number;
   difficulty: Difficulty;
   difficultyScore: number;
   difficultyReasons: string[];
@@ -68,7 +90,7 @@ export function measure(plan: Plan, s: BraceletSettings, cal: Calibration): Meas
   const threads: ThreadLine[] = [];
   // Base strings: straight through the work with slight take-up.
   const baseLen = roundUp5((lengthCm * 1.06 + allow.start + allow.end + 4) * SAFETY);
-  threads.push({ color: plan.baseColor, role: 'base', count: W, lengthCm: baseLen, pieces: 1, practicalStartCm: baseLen, knots: 0 });
+  threads.push({ color: plan.baseColor, role: 'base', count: W, lengthCm: baseLen, pieces: 1, practicalStartCm: baseLen, knots: 0, joinAllowanceCm: 0, practicalCutCm: baseLen * W });
 
   let maxFloat = 0;
   for (const t of plan.threads) {
@@ -87,11 +109,18 @@ export function measure(plan: Plan, s: BraceletSettings, cal: Calibration): Meas
     len += endsAtBottom ? allow.end : TRIM_TAIL;
     maxFloat = Math.max(maxFloat, t.maxFloat);
     const totalLen = roundUp5(len * SAFETY);
-    threads.push({ color: t.color, role: 'leading', count: 1, lengthCm: totalLen, ...practicalPieces(totalLen), knots: t.tied });
+    const practical = practicalForLeading(totalLen);
+    threads.push({
+      color: t.color, role: 'leading', count: 1, lengthCm: totalLen,
+      ...practical, practicalCutCm: practical.pieces * practical.practicalStartCm, knots: t.tied,
+    });
   }
-  if (allow.extra) threads.push({ color: plan.baseColor, role: 'base', count: 1, lengthCm: allow.extra, pieces: 1, practicalStartCm: allow.extra, knots: 0 });
+  if (allow.extra) threads.push({ color: plan.baseColor, role: 'base', count: 1, lengthCm: allow.extra, pieces: 1, practicalStartCm: allow.extra, knots: 0, joinAllowanceCm: 0, practicalCutCm: allow.extra });
 
-  const totalThreadM = threads.reduce((a, t) => a + t.count * t.lengthCm, 0) / 100;
+  const estimatedTotalCm = threads.reduce((a, t) => a + t.count * t.lengthCm, 0);
+  const totalThreadM = estimatedTotalCm / 100;
+  const practicalTotalCm = threads.reduce((a, t) => a + t.practicalCutCm, 0);
+  const joinAllowanceCm = threads.reduce((a, t) => a + t.joinAllowanceCm * t.count, 0);
 
   // Difficulty.
   const reasons: string[] = [];
@@ -131,6 +160,9 @@ export function measure(plan: Plan, s: BraceletSettings, cal: Calibration): Meas
     colorChanges: plan.colorChanges,
     threads,
     totalThreadM,
+    estimatedTotalCm,
+    practicalTotalCm,
+    joinAllowanceCm,
     difficulty,
     difficultyScore: Math.round(score),
     difficultyReasons: reasons,

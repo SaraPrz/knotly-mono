@@ -3,7 +3,8 @@ import { stepsForKnot, colorSwitchInfo } from '../src/core/instructions';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPlan, validatePlan, rowRuns, simulateSide, gapBefore, gapAfter } from '../src/core/engine';
-import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION, motifToWeave, weaveToArt } from '../src/core/compose';
+import { composeBracelet, defaultBracelet, DEFAULT_CALIBRATION, fitAllowance, motifToWeave, weaveToArt, wovenLength } from '../src/core/compose';
+import { sizeBracelet } from '../src/core/sizing';
 import { measure } from '../src/core/calc';
 import { MAX_WORKING_PIECE_CM } from '../src/core/calc';
 import { buildBracelet } from '../src/core/bracelet-spec';
@@ -713,4 +714,85 @@ test('manual width resizes derive from an immutable master, not the latest resiz
   const editorMaster = projectWithEditedMaster(withoutSource, master);
   assert.equal(editorMaster.sourceConversion, undefined);
   assert.deepEqual(projectManualMaster(editorMaster), master, 'projects without conversion provenance keep a separate immutable editMaster');
+});
+
+test('sizing planner: 14 cm wrist scenario, independent inputs and real plan sync', () => {
+  const baseInput = {
+    start: 'wrist' as const,
+    wristCm: 14,
+    widthCm: 2.4,
+    thread: 'standard' as const,
+    closure: 'braids' as const,
+    fitAllowanceCm: 1,
+    calibration: DEFAULT_CALIBRATION,
+  };
+  const auto = sizeBracelet(baseInput);
+  assert.equal(auto.baseStrings, 8);
+  assert.ok(Math.abs(auto.achievableWidthCm - 2.4) < 1e-9);
+  assert.ok(Math.abs(auto.requestedWovenLengthCm - 12.5) < 1e-9, '14 + 1 allowance - 2.5 braid gap');
+  assert.ok(auto.rows > 0 && auto.knots > 0);
+  assert.equal(auto.spec.wristCm, 14);
+  assert.equal(auto.spec.easeCm, 1);
+  assert.ok(auto.baseThreadLines.length >= 1 && auto.workingThreads.length >= 1);
+  assert.ok(auto.estimatedTotalCm > 0 && auto.practicalTotalCm >= auto.estimatedTotalCm);
+  assert.ok(auto.threads.every((t) => t.practicalStartCm > 0 && t.practicalCutCm > 0 && t.joinAllowanceCm >= 0));
+
+  const wrist = sizeBracelet({ ...baseInput, wristCm: 16 });
+  assert.equal(wrist.baseStrings, auto.baseStrings);
+  assert.ok(Math.abs(wrist.achievableWidthCm - auto.achievableWidthCm) < 1e-9);
+  assert.ok(wrist.requestedWovenLengthCm > auto.requestedWovenLengthCm);
+
+  const known = sizeBracelet({ ...baseInput, start: 'known', wovenLengthCm: 15 });
+  assert.equal(known.requestedWovenLengthCm, 15);
+  const knownBigWrist = sizeBracelet({ ...baseInput, start: 'known', wovenLengthCm: 15, wristCm: 20 });
+  assert.equal(knownBigWrist.requestedWovenLengthCm, 15, 'changing wrist does not change a chosen woven length');
+  assert.equal(knownBigWrist.wovenLengthCm, known.wovenLengthCm);
+
+  const wide = sizeBracelet({ ...baseInput, widthCm: 3.0 });
+  assert.equal(wide.baseStrings, 10);
+  assert.ok(Math.abs(wide.achievableWidthCm - 3.0) < 1e-9);
+  assert.equal(wide.requestedWovenLengthCm, auto.requestedWovenLengthCm);
+
+  const fineCal = { ...DEFAULT_CALIBRATION, fine: { knotW: 0.24, rowH: 0.2, tiePerKnot: 0.75 } };
+  const fine = sizeBracelet({ ...baseInput, thread: 'fine', calibration: fineCal });
+  assert.equal(fine.baseStrings, 10, '2.4 cm / 0.24 cm = 10 base strings');
+  assert.ok(Math.abs(fine.achievableWidthCm - 2.4) < 1e-9);
+  assert.ok(fine.rows > auto.rows, 'smaller rows fit more rows in the same length');
+
+  const loose = sizeBracelet({ ...baseInput, fitAllowanceCm: 2 });
+  assert.ok(Math.abs(loose.requestedWovenLengthCm - 13.5) < 1e-9);
+  const loop = sizeBracelet({ ...baseInput, closure: 'loop' });
+  assert.ok(Math.abs(loop.requestedWovenLengthCm - 13.5) < 1e-9, 'loop gap is smaller than braids');
+  assert.ok(loop.closureTieCm !== auto.closureTieCm);
+
+  const motif = ops.fromAscii(['1010', '0101', '1111'], { '1': 1 }, ['#f3ead8', '#c5442e'], 0);
+  const params = { ...baseInput, orientation: 'horizontal' as const, layout: 'single' as const, motif };
+  const sized = sizeBracelet(params);
+  const built = buildBracelet(motif, { ...defaultBracelet(), wristCm: 14, widthRequestCm: 2.4, orientation: 'horizontal', layout: 'single', fitAllowanceCm: 1, baseColor: 0 }, DEFAULT_CALIBRATION);
+  assert.equal(sized.rows, built.meas.rows);
+  assert.equal(sized.knots, built.meas.knots);
+  assert.deepEqual(sized.threads, built.meas.threads);
+  assert.equal(sized.motifRepeats, built.spec.repeatCount);
+  assert.equal(sized.motifLengthCm, built.spec.motifLengthCm);
+  assert.equal(sized.hasMotif, true);
+});
+
+test('practical cutting instructions separate estimated consumption from join allowance', () => {
+  const rows = Array.from({ length: 30 }, (_, y) => Array.from({ length: 16 }, (_, x) => ((x + y) % 2 ? '1' : '0')).join(''));
+  const motif = ops.fromAscii(rows, { '1': 1 }, ['#f3ead8', '#d7262c'], 0);
+  const b = { ...defaultBracelet(), wristCm: 16, lengthMode: 'manual' as const, wovenLengthCm: 20, layout: 'single' as const, baseColor: 0 };
+  const built = buildBracelet(motif, b, DEFAULT_CALIBRATION);
+  const leading = built.meas.threads.filter((t) => t.role === 'leading' && t.pieces > 1);
+  assert.ok(leading.length >= 1, 'fixture should need at least one join');
+  for (const t of leading) {
+    assert.ok(t.joinAllowanceCm >= 6, 'join allowance is explicit');
+    assert.ok(t.practicalCutCm >= t.lengthCm + t.joinAllowanceCm - 1, 'practical cut includes join overlap');
+    assert.ok(t.practicalStartCm * t.pieces >= t.lengthCm + t.joinAllowanceCm - 1);
+  }
+  assert.ok(built.meas.practicalTotalCm >= built.meas.estimatedTotalCm);
+  assert.equal(built.meas.joinAllowanceCm, leading.reduce((a, t) => a + t.joinAllowanceCm, 0));
+  assert.equal(fitAllowance(defaultBracelet()), 1);
+  assert.equal(fitAllowance({ fitAllowanceCm: 0.5 }), 0.5);
+  const autoLong = wovenLength({ ...defaultBracelet(), wristCm: 14, closure: 'braids', fitAllowanceCm: 2, lengthMode: 'auto' });
+  assert.equal(autoLong, 13.5);
 });

@@ -1,7 +1,7 @@
 // One physical description of the finished bracelet, derived from the same
 // composed grid and plan used by the preview, materials list and weaving coach.
 // Nothing here estimates a second time from a different grid.
-import { DEFAULT_CALIBRATION, WRIST_EASE_CM, composeBracelet, effectiveCal, wovenLength } from './compose';
+import { DEFAULT_CALIBRATION, composeBracelet, effectiveCal, fitAllowance, wovenLength } from './compose';
 import { buildPlan, validatePlan } from './engine';
 import { measure, type Measurements } from './calc';
 import type { BraceletSettings, Calibration, Motif, Plan, ThreadSize, WeaveGrid } from './types';
@@ -74,13 +74,14 @@ export function buildBracelet(motif: Motif, bracelet: BraceletSettings, calibrat
   const backgroundBeforeCm = Math.max(0, first * cal.rowH);
   const backgroundAfterCm = Math.max(0, (comp.grid.rows - (last + comp.motifRows)) * cal.rowH);
   const requestedLengthCm = wovenLength(bracelet);
-  const wearableCircumferenceCm = bracelet.wristCm + WRIST_EASE_CM;
+  const easeCm = fitAllowance(bracelet);
+  const wearableCircumferenceCm = bracelet.wristCm + easeCm;
   const closureGapCm = wearableCircumferenceCm - meas.lengthCm;
   const closureTieCm = CLOSURE_TIE_CM[bracelet.closure] ?? 0;
   const calibrationSource = sameCalibration(baseCal, DEFAULT_CALIBRATION[thread]) ? 'default' : 'sample';
   const spec: BraceletSpec = {
     wristCm: bracelet.wristCm,
-    easeCm: WRIST_EASE_CM,
+    easeCm,
     wearableCircumferenceCm,
     requestedWidthCm: bracelet.widthRequestCm ?? meas.widthCm,
     achievableWidthCm: meas.widthCm,

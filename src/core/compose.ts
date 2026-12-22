@@ -34,12 +34,20 @@ export function defaultBracelet(): BraceletSettings {
     carry: 'inside',
     introduceWhenNeeded: true,
     baseColor: 0,
+    fitAllowanceCm: WRIST_EASE_CM,
   };
+}
+
+/** Optional fit allowance around the wrist (cm), defaulting to 1 cm for
+ * older saved projects that do not have the field. */
+export function fitAllowance(s: Pick<BraceletSettings, 'fitAllowanceCm'>): number {
+  const v = s.fitAllowanceCm;
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(4, v)) : WRIST_EASE_CM;
 }
 
 export function wovenLength(s: BraceletSettings): number {
   if (s.lengthMode === 'manual') return Math.max(2, s.wovenLengthCm);
-  return Math.max(4, s.wristCm + WRIST_EASE_CM - CLOSURE_GAP_CM[s.closure]);
+  return Math.max(4, s.wristCm + fitAllowance(s) - CLOSURE_GAP_CM[s.closure]);
 }
 
 /** Number of base strings implied by the motif and orientation. */

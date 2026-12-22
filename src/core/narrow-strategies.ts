@@ -328,6 +328,11 @@ export function simplifyMotif(input: Motif, mode: 'simplified' | 'easy', points:
   return { motif: compactPalette(protectedResult.motif), report: protectedResult.report };
 }
 
+function clampProtection(motif: Motif, points: ProtectedPoint[]): Motif {
+  if (!points.length) return motif;
+  return applyProtection(motif, points).motif;
+}
+
 function recomputeComplexity(m: Motif, orientation: Orientation): number {
   const d = analyzeDetail(m, orientation);
   const across = orientation === 'horizontal' ? m.h : m.w;
@@ -374,43 +379,50 @@ export function withStrategies(set: CandidateSet, orientation: Orientation, poin
     }
     return hits / srcFeatures.length;
   };
-  const closestBase = pool.slice().sort((a, b) =>
+  const narrow = (role: string) => set.all.find((c) => c.id === `narrow-${role}`);
+  const fallbackClosest = pool.slice().sort((a, b) =>
     (match(b) - match(a)) || (visual(a) + loss(a) + 0.05 * a.complexity - (visual(b) + loss(b) + 0.05 * b.complexity)))[0];
-  const closestProtect = applyProtection(closestBase.motif, points);
-  const closest = cloneCandidate(closestBase, closestProtect.motif, 'strategy-closest', orientation);
+  const closestBase = narrow('closest') ?? fallbackClosest;
+  const closestProtect = clampProtection(closestBase.motif, points);
+  const closest = cloneCandidate(closestBase, closestProtect, 'strategy-closest', orientation);
 
-  // Simplified: remove resolution-level noise/isolated speckles while keeping
-  // the main shapes, contours and enclosed openings.
-  let simplifiedBase = pool.find((c) => c.id === 'topo-balanced') ?? closestBase;
-  let simplifiedResult = simplifyMotif(closest.motif, 'simplified', points);
-  if (sig(simplifiedResult.motif) === sig(closest.motif)) {
+  // Minimalist interpretation: shape-first simplified silhouette at the same
+  // requested width (falls back to the legacy simplification path).
+  let simplifiedBase = narrow('minimalist') ?? pool.find((c) => c.id === 'topo-balanced') ?? closestBase;
+  let simplifiedMotif = narrow('minimalist')
+    ? clampProtection(narrow('minimalist')!.motif, points)
+    : simplifyMotif(closest.motif, 'simplified', points).motif;
+  if (sig(simplifiedMotif) === sig(closest.motif) && !narrow('minimalist')) {
     const alt = pool
       .filter((c) => sig(c.motif) !== sig(closest.motif) && visual(c) <= visual(closestBase) + 0.12)
       .sort((a, b) => a.complexity - b.complexity || visual(a) - visual(b))[0];
     if (alt) {
       simplifiedBase = alt;
-      simplifiedResult = simplifyMotif(alt.motif, 'simplified', points);
+      simplifiedMotif = simplifyMotif(alt.motif, 'simplified', points).motif;
     }
   }
-  const simplified = cloneCandidate(simplifiedBase, simplifiedResult.motif, 'strategy-simplified', orientation);
-  // Easy to weave: fewer components, smoother runs and at most two working
-  // colours (plus the base), so thread changes are genuinely reduced.
-  let easyBase = simplifiedBase;
-  let easyResult = simplifyMotif(simplified.motif, 'easy', points);
-  if (sig(easyResult.motif) === sig(simplified.motif)) {
-    easyResult = simplifyMotif(closest.motif, 'easy', points);
-    easyBase = closestBase;
-  }
-  if (sig(easyResult.motif) === sig(simplified.motif) || sig(easyResult.motif) === sig(closest.motif)) {
-    const alt = pool
-      .filter((c) => sig(c.motif) !== sig(simplified.motif) && sig(c.motif) !== sig(closest.motif))
-      .sort((a, b) => a.complexity - b.complexity || visual(a) - visual(b))[0];
-    if (alt) {
-      easyBase = alt;
-      easyResult = simplifyMotif(alt.motif, 'easy', points);
+  const simplified = cloneCandidate(simplifiedBase, simplifiedMotif, 'strategy-simplified', orientation);
+  // Easiest to weave: same width, fewer colours and smoother runs.
+  let easyBase = narrow('easy') ?? simplifiedBase;
+  let easyMotif = narrow('easy')
+    ? clampProtection(narrow('easy')!.motif, points)
+    : simplifyMotif(simplified.motif, 'easy', points).motif;
+  if (!narrow('easy')) {
+    if (sig(easyMotif) === sig(simplified.motif)) {
+      easyMotif = simplifyMotif(closest.motif, 'easy', points).motif;
+      easyBase = closestBase;
+    }
+    if (sig(easyMotif) === sig(simplified.motif) || sig(easyMotif) === sig(closest.motif)) {
+      const alt = pool
+        .filter((c) => sig(c.motif) !== sig(simplified.motif) && sig(c.motif) !== sig(closest.motif))
+        .sort((a, b) => a.complexity - b.complexity || visual(a) - visual(b))[0];
+      if (alt) {
+        easyBase = alt;
+        easyMotif = simplifyMotif(alt.motif, 'easy', points).motif;
+      }
     }
   }
-  const easyWeave = cloneCandidate(easyBase, easyResult.motif, 'strategy-easy', orientation);
+  const easyWeave = cloneCandidate(easyBase, easyMotif, 'strategy-easy', orientation);
   closest.strategy = 'closest';
   simplified.strategy = 'simplified';
   easyWeave.strategy = 'easy';
