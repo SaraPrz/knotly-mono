@@ -132,7 +132,7 @@ export function KnotAnim(p: KnotAnimProps) {
   // Contrast aid only; this does not change the actual colour in the pattern.
   const similar = hexDist(p.color,p.baseColor)<0.12;
   const baseVisual = similar ? (hexDist(p.color,'#ffffff')>0.5?'#b8b2a7':'#57534e') : p.baseColor;
-  const sw = 11;
+  const sw = 14;
   const done = Math.max(0, Math.min(p.active, p.hitches.length));
   const completed = p.hitches.slice(0, done).map((d, i) => shapeAt(d, Y0 + i * STEP, 1, back));
   const anim = p.active >= 0 && p.active < p.hitches.length ? shapeAt(p.hitches[p.active], Y0 + p.active * STEP, t, back) : null;
@@ -142,9 +142,9 @@ export function KnotAnim(p: KnotAnimProps) {
   const dirSign = anim ? ((p.hitches[p.active] === 'b') !== back ? -1 : 1) : 1;
   const strokeThread = (pts: Pt[], key: string) => (
     <g key={key}>
-      <path d={smoothPath(pts)} stroke={shade(thread, -0.25)} strokeWidth={sw + 2.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={smoothPath(pts)} stroke={shade(thread, -0.32)} strokeWidth={sw + 3.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
       <path d={smoothPath(pts)} stroke={thread} strokeWidth={sw} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      <path d={smoothPath(pts)} stroke="rgba(255,255,255,.35)" strokeWidth={2} fill="none" strokeLinecap="round" strokeDasharray="5 6" />
+      <path d={smoothPath(pts)} stroke="rgba(255,255,255,.4)" strokeWidth={2.4} fill="none" strokeLinecap="round" strokeDasharray="5 6" />
     </g>
   );
   return (
@@ -156,14 +156,15 @@ export function KnotAnim(p: KnotAnimProps) {
         </pattern>
       </defs>
       {/* back layer of the thread */}
-      {all.map((a, i) => runs(a.segs, 'b', back).map((r, j) => <g key={`b${i}${j}`} opacity={0.55}>{strokeThread(r, `b${i}${j}`)}</g>))}
+      {all.map((a, i) => runs(a.segs, 'b', back).map((r, j) => <g key={`b${i}${j}`} opacity={0.6}>{strokeThread(r, `b${i}${j}`)}</g>))}
       {/* base string (+ carried bundle) */}
+      <ellipse cx={bx} cy={150} rx={96} ry={126} fill="none" stroke="currentColor" strokeOpacity=".06" strokeWidth="1.5" strokeDasharray="5 7" />
       {(p.carried ?? []).map((c, i) => (
-        <line key={i} x1={bx + (i % 2 ? 1 : -1) * (5 + 3 * Math.floor(i / 2))} y1={0} x2={bx + (i % 2 ? 1 : -1) * (5 + 3 * Math.floor(i / 2))} y2={300} stroke={c} strokeWidth={5} opacity={0.9} />
+        <line key={i} x1={bx + (i % 2 ? 1 : -1) * (6 + 4 * Math.floor(i / 2))} y1={0} x2={bx + (i % 2 ? 1 : -1) * (6 + 4 * Math.floor(i / 2))} y2={300} stroke={c} strokeWidth={6} opacity={0.9} />
       ))}
-      <line x1={bx} y1={0} x2={bx} y2={300} stroke={shade(baseVisual, -0.3)} strokeWidth={14} strokeLinecap="round" />
-      <line x1={bx} y1={0} x2={bx} y2={300} stroke={baseVisual} strokeWidth={11} />
-      <line x1={bx} y1={0} x2={bx} y2={300} stroke="url(#twist)" strokeWidth={11} />
+      <line x1={bx} y1={0} x2={bx} y2={300} stroke={shade(baseVisual, -0.32)} strokeWidth={18} strokeLinecap="round" />
+      <line x1={bx} y1={0} x2={bx} y2={300} stroke={baseVisual} strokeWidth={14} />
+      <line x1={bx} y1={0} x2={bx} y2={300} stroke="url(#twist)" strokeWidth={14} />
       {/* waiting thread before the first half-hitch */}
       {p.active < 0 && p.hitches.length > 0 && (() => {
         const side = ((p.hitches[0] === 'f') !== back ? -1 : 1);
@@ -180,28 +181,28 @@ export function KnotAnim(p: KnotAnimProps) {
       {all.slice(1).map((a,i)=>runs(a.segs,'f',back).map((r,j)=>strokeThread(r,`f${i+1}${j}`)))}
       {/* hints */}
       {anim && p.playing !== undefined && (
-        <g className="anim-hint" fontSize="15" fontWeight={700} fill="currentColor" style={{ paintOrder: 'stroke', stroke: 'var(--card)', strokeWidth: 5 } as any}>
+        <g className="anim-hint" fontSize="17" fontWeight={800} fill="currentColor" style={{ paintOrder: 'stroke', stroke: 'var(--card)', strokeWidth: 6 } as any}>
           {phase === 0 && (
             <>
-              <path d={`M${bx - dirSign * 55},${Y0 + p.active * STEP + 120} l${dirSign * 90},-12`} stroke="currentColor" strokeWidth={2.5} markerEnd="" fill="none" strokeDasharray="4 4" />
-              <text x={bx + dirSign * 40} y={Y0 + p.active * STEP + 135} textAnchor="middle">{p.labels.over}</text>
+              <path d={`M${bx - dirSign * 58},${Y0 + p.active * STEP + 124} l${dirSign * 98},-12`} stroke="currentColor" strokeWidth={3} markerEnd="" fill="none" strokeDasharray="5 4" />
+              <text x={bx + dirSign * 44} y={Y0 + p.active * STEP + 142} textAnchor="middle">{p.labels.over}</text>
             </>
           )}
           {phase === 1 && (
-            <text x={bx} y={Y0 + p.active * STEP + 170} textAnchor="middle">{p.labels.under} · {p.labels.through}</text>
+            <text x={bx} y={Y0 + p.active * STEP + 174} textAnchor="middle">{p.labels.under} · {p.labels.through}</text>
           )}
           {phase === 2 && (
             <>
-              <path d={`M${bx + dirSign * 30},${Y0 + p.active * STEP + 20} l${dirSign * 45},-40`} stroke="currentColor" strokeWidth={3} fill="none" />
-              <path d={`M${bx + dirSign * 75},${Y0 + p.active * STEP - 20} l${-dirSign * 14},2 M${bx + dirSign * 75},${Y0 + p.active * STEP - 20} l${-dirSign * 2},14`} stroke="currentColor" strokeWidth={3} fill="none" strokeLinecap="round" />
-              <text x={bx + dirSign * 70} y={Y0 + p.active * STEP + 30} textAnchor="middle">{p.labels.pull}</text>
+              <path d={`M${bx + dirSign * 34},${Y0 + p.active * STEP + 22} l${dirSign * 50},-44`} stroke="currentColor" strokeWidth={3.5} fill="none" />
+              <path d={`M${bx + dirSign * 84},${Y0 + p.active * STEP - 22} l${-dirSign * 16},2 M${bx + dirSign * 84},${Y0 + p.active * STEP - 22} l${-dirSign * 2},16`} stroke="currentColor" strokeWidth={3.5} fill="none" strokeLinecap="round" />
+              <text x={bx + dirSign * 78} y={Y0 + p.active * STEP + 32} textAnchor="middle">{p.labels.pull}</text>
             </>
           )}
         </g>
       )}
-      {similar && p.contrastNote && <text x={bx} y={258} textAnchor="middle" fontSize="10" fill="currentColor">{p.contrastNote}</text>}
-      <text x={bx} y={292} textAnchor="middle" fontSize="13" fill="currentColor" opacity={0.75}>{p.baseLabel ?? p.labels.base}</text>
-      {(p.carried?.length ?? 0) > 0 && <text x={bx + 22} y={276} fontSize="11" fill="currentColor" opacity={0.7}>+ {p.labels.carried}</text>}
+      {similar && p.contrastNote && <text x={bx} y={258} textAnchor="middle" fontSize="11" fill="currentColor">{p.contrastNote}</text>}
+      <text x={bx} y={292} textAnchor="middle" fontSize="15" fontWeight={700} fill="currentColor" opacity={0.82}>{p.baseLabel ?? p.labels.base}</text>
+      {(p.carried?.length ?? 0) > 0 && <text x={bx + 24} y={276} fontSize="12" fontWeight={600} fill="currentColor" opacity={0.75}>+ {p.labels.carried}</text>}
     </svg>
   );
 }

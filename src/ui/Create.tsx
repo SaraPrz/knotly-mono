@@ -820,10 +820,10 @@ export function Create() {
             {strategyOptions.map((o) => <button key={o.value} type="button" role="radio" aria-checked={strategy===o.value} aria-pressed={strategy===o.value} className={'strategy-option '+(strategy===o.value?'on':'')} data-testid={'strategy-'+o.value} onClick={()=>selectStrategy(o.value)}>
               <span className="strategy-art" dir="ltr">{o.motif?<MiniPattern motif={o.motif} aspect={cellAspect}/>:<span className="mini-spin" aria-hidden="true"/>}</span>
               <b>{o.title}</b>
-              <small>{o.hint}</small>
               {o.motif&&<em>{n(o.motif.palette.length)} {lang==='fa'?'رنگ':'colors'} · {n(o.changes,1)} {lang==='fa'?'تغییر/رج':'changes/row'}</em>}
             </button>)}
           </div>
+          <p className="strategy-active-hint">{strategyOptions.find((o) => o.value === strategy)?.hint ?? ''}</p>
           {protection&&protection.total>0&&<div className={`protection-status ${protection.kept===protection.total?'ok':'warn'}`} role="status" data-testid="protection-status">
             {protection.kept===protection.total
               ? (lang==='fa'?`همه ${n(protection.total)} جزئیات محافظت‌شده در این عرض نمایش داده می‌شوند.`:`All ${n(protection.total)} protected ${protection.total===1?'detail is':'details are'} visible in this width.`)
@@ -861,11 +861,11 @@ export function Create() {
         </div>}
       </>}
       {stage===3&&estimate&&<>
-        <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۴ از ۵ · آماده‌سازی':'04 / 05 · MATERIALS'}</span><h2>{lang==='fa'?'نخ‌ها را آماده کن':'Prepare your materials'}</h2><p>{lang==='fa'?'این فهرست را کنار کارت بگذار و نخ‌ها را یک‌یکی تیک بزن. هر چه لازم داری همین‌جاست.':'Keep this list beside your work and tick each item off. Everything you need is here.'}</p></div>
+        <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۴ از ۵ · آماده‌سازی':'04 / 05 · MATERIALS'}</span><h2>{lang==='fa'?'نخ‌ها را آماده کن':'Prepare your materials'}</h2><p>{lang==='fa'?'نخ‌ها را ببر و کنار کارت تیک بزن.':'Cut your threads and tick each one off as you go.'}</p></div>
         <div className="measure-strip">
-          <div className="measure-card measured"><small>{lang==='fa'?'اندازه‌گیری شده توسط تو':'MEASURED BY YOU'}</small><b>{lang==='fa'?'دور مچ':'Wrist circumference'}</b><span>{n(estimate.spec!.wristCm,1)} cm</span></div>
-          <div className="measure-card estimate"><small>{lang==='fa'?'تخمین از کالیبراسیون':'ESTIMATED FROM CALIBRATION'}</small><b>{lang==='fa'?'عرض × طول بافت':'Width × woven length'}</b><span>{n(estimate.spec!.achievableWidthCm,1)} × {n(estimate.spec!.wovenLengthCm,1)} cm</span><em>{estimate.spec!.estimated ? (lang==='fa'?'کالیبره‌نشده — نمونه بباف':'Not calibrated — weave a sample') : (lang==='fa'?'بر اساس نمونه شما':'From your woven sample')}</em></div>
-          <div className="measure-card estimate"><small>{lang==='fa'?'تخمین':'ESTIMATE'}</small><b>{lang==='fa'?'بستن و دنباله‌ها':'Closure & loose ties'}</b><span>{bracelet.closure==='braids'?(lang==='fa'?'بند بافته':'Braided ties'):bracelet.closure==='loop'?(lang==='fa'?'حلقه':'Loop'):(lang==='fa'?'گره کشویی':'Sliding knot')} · {n(estimate.spec!.closureTieCm,1)} cm</span><em>{estimate.spec!.closureGapCm>=0 ? (lang==='fa'?`${n(estimate.spec!.closureGapCm,1)} cm فاصله بسته شدن`:`${n(estimate.spec!.closureGapCm,1)} cm gap to close`) : (lang==='fa'?`${n(Math.abs(estimate.spec!.closureGapCm),1)} cm همپوشانی`:`${n(Math.abs(estimate.spec!.closureGapCm),1)} cm overlap`)}</em></div>
+          <div className="measure-card measured"><small>{lang==='fa'?'دور مچ':'WRIST'}</small><span>{n(estimate.spec!.wristCm,1)} cm</span><b>{lang==='fa'?'اندازه‌گیری تو':'measured by you'}</b></div>
+          <div className="measure-card estimate"><small>{lang==='fa'?'دستبند':'BRACELET'}</small><span>{n(estimate.spec!.achievableWidthCm,1)} × {n(estimate.spec!.wovenLengthCm,1)} cm</span><b>{lang==='fa'?'عرض × طول بافت':'width × woven length'}</b><em>{estimate.spec!.estimated ? (lang==='fa'?'تخمینی — با نمونه دقیق‌ترش کن':'estimated — calibrate with a sample') : (lang==='fa'?'از نمونه بافته‌شده تو':'from your woven sample')}</em></div>
+          <div className="measure-card estimate"><small>{lang==='fa'?'بستن':'CLOSURE'}</small><span>{estimate.spec!.closureGapCm>=0 ? (lang==='fa'?`${n(estimate.spec!.closureGapCm,1)} cm فاصله`:`${n(estimate.spec!.closureGapCm,1)} cm gap`) : (lang==='fa'?`${n(Math.abs(estimate.spec!.closureGapCm),1)} cm همپوشانی`:`${n(Math.abs(estimate.spec!.closureGapCm),1)} cm overlap`)}</span><b>{bracelet.closure==='braids'?(lang==='fa'?'بند بافته':'braided ties'):bracelet.closure==='loop'?(lang==='fa'?'حلقه':'loop'):(lang==='fa'?'گره کشویی':'sliding knot')}</b><em>{lang==='fa'?`دنباله ≈${n(estimate.spec!.closureTieCm,1)} cm`:`ties ≈${n(estimate.spec!.closureTieCm,1)} cm`}</em></div>
         </div>
         <section className="size-step size-step-materials" data-testid="size-step-d">
           <div className="size-step-head"><span className="size-step-num">1</span><h3>{lang==='fa'?'نخ‌ها را ببر و تیک بزن':'Cut and tick your threads'}</h3></div>
@@ -899,18 +899,17 @@ export function Create() {
         </section>
       </>}
       {stage===4&&estimate&&<>
-        <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۵ از ۵ · شروع بافت':'05 / 05 · START WEAVING'}</span><h2>{lang==='fa'?'آماده اولین گره‌ای':'Ready for your first knot'}</h2><p>{lang==='fa'?'قبل از شروع، وضعیت نخ‌ها را ببین. مربی بافت از اولین گره کنارت است و پیشرفت را دقیق ذخیره می‌کند.':'Check the setup before you start. The weaving coach stays with you from the first knot and saves your progress exactly.'}</p></div>
+        <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۵ از ۵ · شروع بافت':'05 / 05 · START WEAVING'}</span><h2>{lang==='fa'?'آماده اولین گره‌ای':'Ready for your first knot'}</h2><p>{lang==='fa'?'نخ‌ها را ثابت کن؛ بقیه مسیر را مربی قدم‌به‌قدم نشان می‌دهد.':'Set up your threads, then let the coach guide every knot.'}</p></div>
         <section className="setup-card">
-          <div className="setup-step"><b>1</b><div><strong>{lang==='fa'?'ثابت کردن':'Anchor'}</strong><span>{lang==='fa'?`${n(estimate.plan.cols)} نخ پایه را کنار هم با چسب یا سنجاق ثابت کن؛ نخ پایه ۱ سمت چپ است.`:`Tape or pin all ${n(estimate.plan.cols)} base strings together; base string 1 is on your left.`}</span></div></div>
+          <div className="setup-step"><b>1</b><div><strong>{lang==='fa'?'ثابت کردن':'Anchor'}</strong><span>{lang==='fa'?`${n(estimate.plan.cols)} نخ پایه را کنار هم ثابت کن؛ نخ ۱ سمت چپ است.`:`Tape or pin all ${n(estimate.plan.cols)} base strings; base 1 is on your left.`}</span></div></div>
           <div className="setup-step"><b>2</b><div><strong>{lang==='fa'?'نگه داشتن':'Hold'}</strong><span data-testid="setup-hold">{firstKnotInfo?.holdText ?? (lang==='fa'?'نخ پایه ۱ را با دست آزاد صاف و کشیده نگه دار.':'Hold base string 1 straight and taut with your free hand.')}</span></div></div>
           <div className="setup-step"><b>3</b><div><strong>{lang==='fa'?'حرکت دادن':'Move'}</strong><span data-testid="setup-move">{firstKnotInfo?.moveText ?? (lang==='fa'?`نخ ${colorLabel(estimate.plan, firstKnot?.color ?? 1, lang)} را از روی پایه رد کن، از زیر و داخل حلقه بیاور و محکم بکش؛ دو نیم‌گره یک گره کامل است.`:`Move ${colorLabel(estimate.plan, firstKnot?.color ?? 1, lang)} over the base, under and through the loop, then pull snug; two half-hitches make one knot.`)}</span></div></div>
-          <div className="setup-step"><b>4</b><div><strong>{lang==='fa'?'تعویض رنگ':'Colour changes'}</strong><span>{lang==='fa'?'مربی هر بار که رنگ عوض می‌شود اعلام می‌کند، نخ قبلی را نگه می‌دارد و مسیر حرکت را نشان می‌دهد.':'The coach announces every colour switch, shows what to do with the old thread, and displays the thread path.'}</span></div></div>
         </section>
-        {firstSwitch&&<details className="setup-switch" data-testid="setup-switch"><summary>{lang==='fa'?'پیش‌نمایش تعویض رنگ در این دستبند':'Preview a colour switch in this bracelet'}</summary><SwitchDiagram plan={estimate.plan} info={firstSwitch.info} lang={lang}/><p className="muted small">{lang==='fa'?'این نمودار از وضعیت واقعی همین الگو ساخته شده است.':'This diagram is generated from the actual thread state of this pattern.'}</p></details>}
+        {firstSwitch&&<details className="setup-switch" data-testid="setup-switch"><summary>{lang==='fa'?'پیش‌نمایش تعویض رنگ در این دستبند':'Preview a colour switch in this bracelet'}</summary><SwitchDiagram plan={estimate.plan} info={firstSwitch.info} lang={lang}/><p className="muted small">{lang==='fa'?'این نمودار از وضعیت واقعی همین الگو ساخته شده است.':'Generated from the actual thread state of this pattern.'}</p></details>}
         <div className="final-summary">
           <div><small>{lang==='fa'?'دستبند':'BRACELET'}</small><b>{n(estimate.widthCm,1)} × {n(estimate.lengthCm,1)} cm</b></div>
           <div><small>{lang==='fa'?'نخ‌ها':'THREADS'}</small><b>{n(estimate.baseStrings)} {lang==='fa'?'پایه':'base'} · {n(estimate.leadingStrings)} {lang==='fa'?'گره‌زن':'working'}</b></div>
-          <div><small>{lang==='fa'?'گره‌ها':'KNOTS'}</small><b>{n(estimate.knots)} → {n(estimate.rows)} {lang==='fa'?'رج':'rows'}</b></div>
+          <div><small>{lang==='fa'?'گره‌ها':'KNOTS'}</small><b>{n(estimate.knots)} {lang==='fa'?'گره':'knots'}</b></div>
         </div>
         <label className="check-line setup-check"><input type="checkbox" checked={prepChecks.includes('setup')} onChange={()=>togglePrep('setup')}/> {lang==='fa'?'نخ‌های پایه را ثابت کردم و آماده شروع هستم.':'My base strings are secured and I am ready to begin.'}</label>
       </>}
@@ -1029,9 +1028,9 @@ export function Create() {
 
       </div>
       <CalibrationSheet open={calOpen} onClose={()=>setCalOpen(false)} thread="standard" />
-      <div className="sticky-actions journey-actions">
+      <div className={'sticky-actions journey-actions'+(stage===4?' journey-actions-final':'')}>
         <Btn kind="ghost" onClick={()=>stage===0?go(''):changeStage((stage-1) as 0|1|2|3|4)}>{t('back')}</Btn>
-        {stage<4?<Btn kind="primary" disabled={!result||busy||(stage===1&&(widthCheckBusy||autoWidthPending))} data-testid="journey-next" onClick={()=>changeStage((stage+1) as 1|2|3|4)}>{stage===0?(lang==='fa'?'انتخاب اندازه':'Choose size'):stage===1?(lang==='fa'?'بررسی دستبند':'Review bracelet'):stage===2?(lang==='fa'?'آماده‌سازی نخ‌ها':'Prepare materials'):(lang==='fa'?'ادامه: چیدمان و اولین گره':'Next: setup & first knot')}</Btn>:<><Btn kind="soft" data-testid="generate-save" disabled={!result||busy||creating} onClick={() => generate(false)}>{lang==='fa'?'فقط ذخیره':'Save only'}</Btn><Btn kind="primary" icon="sparkle" data-testid="generate" disabled={!result||busy||creating} onClick={() => generate(true)}>{lang==='fa'?'ذخیره و شروع بافت':'Save & start weaving'}</Btn></>}
+        {stage<4?<Btn kind="primary" disabled={!result||busy||(stage===1&&(widthCheckBusy||autoWidthPending))} data-testid="journey-next" onClick={()=>changeStage((stage+1) as 1|2|3|4)}>{stage===0?(lang==='fa'?'انتخاب اندازه':'Choose size'):stage===1?(lang==='fa'?'بررسی دستبند':'Review bracelet'):stage===2?(lang==='fa'?'آماده‌سازی نخ‌ها':'Prepare materials'):(lang==='fa'?'ادامه: چیدمان و اولین گره':'Next: setup & first knot')}</Btn>:<><Btn kind="soft" data-testid="generate-save" disabled={!result||busy||creating} onClick={() => generate(false)}>{lang==='fa'?'فقط ذخیره':'Save only'}</Btn><Btn kind="primary" icon="sparkle" data-testid="generate" disabled={!result||busy||creating} onClick={() => generate(true)}>{lang==='fa'?'ذخیره و شروع بافت':'Save & start'}</Btn></>}
       </div>
     </div>
   );
@@ -1066,7 +1065,6 @@ function FlatFigure({ canvas, width, length, tie, fa }: { canvas: HTMLCanvasElem
   return <div className="flat-figure">
     <div className="flat-figure-canvas" dir="ltr">{canvas ? <CanvasView canvas={canvas} alt={fa ? 'دستبند خوابیده' : 'Flat bracelet'} /> : <div className="flat-placeholder" />}</div>
     <span className="flat-dim flat-dim-width">↕ {width.toFixed(1)} cm</span>
-    <span className="flat-dim flat-dim-length">↔ {length.toFixed(1)} cm</span>
     <div className="flat-legend"><span><i className="woven" />{fa ? 'بافته' : 'Woven'} {length.toFixed(1)} cm</span><span><i className="ties" />{fa ? 'دنباله بند' : 'Ties'} ≈{tie.toFixed(1)} cm</span></div>
   </div>;
 }

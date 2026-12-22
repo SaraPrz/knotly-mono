@@ -245,7 +245,7 @@ function WeaveInner({ proj }: { proj: Project }) {
           'Keep the base taut. Gently pull the working end up and '+(step.hitch?.dir==='f'?'right':'left')+' to tighten this half-hitch.'
         ])[hitchPhase]:step.text}</p>
         {step.kind==='hitch'&&!fast&&<small className="muted">{lang==='fa'?'حرکت '+n(hitchPhase+1)+' از ۳ در این نیم‌گره':'Motion '+(hitchPhase+1)+' of 3 in this half-hitch'}</small>}
-        <div className="coach-holdmove"><div><span>{lang==='fa'?'نگه دار':'HOLD'}</span><b data-testid="coach-hold">{holdText}</b></div><div><span>{lang==='fa'?'حرکت بده':'MOVE'}</span><b data-testid="coach-move">{moveText}</b></div></div>
+        <div className="coach-holdmove"><div><span>{lang==='fa'?'نگه دار':'HOLD'} <i className="coach-dot" style={{background:plan.palette[plan.baseColor]}} aria-hidden="true"/></span><b data-testid="coach-hold">{holdText}</b></div><div><span>{lang==='fa'?'حرکت بده':'MOVE'} <i className="coach-dot" style={{background:color}} aria-hidden="true"/></span><b data-testid="coach-move">{moveText}</b></div></div>
       </section>
       <section className="card coach-follow" aria-live="polite">
         <div className="coach-hitches" aria-label={lang==='fa'?'دو نیم‌گره':'Two half-hitches'}>{(k.type==='F'?['f','f']:k.type==='B'?['b','b']:k.type==='FB'?['f','b']:['b','f']).map((h,i)=><div key={i} className={completedHitches>i?'done':step.kind==='hitch'&&activeHitch===i?'active':''}><b>{completedHitches>i?'✓':n(i+1)}</b><span>{h==='f'?(lang==='fa'?'۴ معمولی':'Forward 4'):(lang==='fa'?'۴ برعکس':'Mirrored 4')}</span></div>)}</div>

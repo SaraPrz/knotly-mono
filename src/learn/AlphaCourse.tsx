@@ -2,13 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Header, Btn, Seg } from '../ui/components';
 import { KnotAnim } from '../ui/KnotAnim';
 import { KnotDemo } from './diagrams';
-import { SwitchDiagram } from '../ui/SwitchDiagram';
+import { SwitchLab } from './SwitchLab';
 import { useStore, go, newProject } from '../ui/store';
 import { getKV, setKV } from '../core/storage';
 import { fromAscii } from '../core/gridops';
 import { buildBracelet } from '../core/bracelet-spec';
 import { DEFAULT_CALIBRATION } from '../core/compose';
-import { colorSwitchInfo } from '../core/instructions';
 import type { BraceletSettings, Motif } from '../core/types';
 
 const KEY = 'alpha-course-v1';
@@ -150,16 +149,6 @@ function DirectionDiagram({ fa, dir }: { fa: boolean; dir: 'ltr' | 'rtl' }) {
   </svg>;
 }
 
-const switchMotif = () => fromAscii(
-  ['111111', '111111', '222222', '222222', '112211', '112211', '111111', '111111'],
-  { '1': 1, '2': 2 }, ['#f3ead8', '#e8673c', '#2f7fc1'], 0,
-);
-
-const switchSettings = (flat: boolean): Partial<BraceletSettings> => ({
-  orientation: 'vertical', lengthMode: 'manual', wovenLengthCm: 2.2, layout: 'single', straightEdges: true,
-  carry: flat ? 'float' : 'inside', colorSwitch: flat ? 'flat' : 'regular', introduceWhenNeeded: true, baseColor: 0,
-});
-
 export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) {
   const { lang, t, n, settings, saveProject, projects } = useStore();
   const fa = lang === 'fa';
@@ -210,10 +199,11 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
   };
   const update = (patch: Partial<CourseProgress>) => void persist({ ...p, ...patch });
   const check = (key: string, value: boolean) => update({ checks: { ...p.checks, [key]: value } });
-  const goModule = (m: number) => { setRowStep(0); setReplay((r) => r + 1); setPlaying(false); void persist({ ...p, module: Math.max(0, Math.min(MODULES - 1, m)), step: 0 }); };
+  const goModule = (m: number) => { setRowStep(0); setReplay((r) => r + 1); setPlaying(false); window.scrollTo(0, 0); void persist({ ...p, module: Math.max(0, Math.min(MODULES - 1, m)), step: 0 }); };
   const next = () => {
     setReplay((r) => r + 1);
     setPlaying(false);
+    window.scrollTo(0, 0);
     const maxStep = STEP_COUNT[p.module] - 1;
     if (p.step < maxStep) { void persist({ ...p, step: p.step + 1 }); return; }
     const completed = p.completed.includes(p.module) ? p.completed : [...p.completed, p.module];
@@ -222,6 +212,7 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
   };
   const back = () => {
     setPlaying(false);
+    window.scrollTo(0, 0);
     if (p.step > 0) { void persist({ ...p, step: p.step - 1 }); return; }
     if (p.module > 0) { void persist({ ...p, module: p.module - 1, step: STEP_COUNT[p.module - 1] - 1 }); }
   };
@@ -233,25 +224,6 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
   const courseProject = p.projectId ? projects.find((x) => x.id === p.projectId) : null;
   const courseProgress = courseProject?.progress.knot ?? 0;
   const courseTotal = built.plan.knots.length;
-
-  const switchPlan = useMemo(() => {
-    const motif = switchMotif();
-    const b = buildBracelet(motif, { ...defaultForCourse(), ...switchSettings(technique === 'flat') }, DEFAULT_CALIBRATION);
-    return b.plan;
-  }, [technique]);
-  const switchDemos = useMemo(() => {
-    const map: Record<string, { knot: any; info: any } | null> = { intro: null, reuse: null, edge: null, interior: null };
-    for (const knot of switchPlan.knots) {
-      const info = colorSwitchInfo(switchPlan, knot, lang);
-      if (!info) continue;
-      if (!map.intro && info.firstUse) map.intro = { knot, info };
-      if (!map.reuse && info.reuse && !info.firstUse) map.reuse = { knot, info };
-      if (!map.edge && info.location === 'left edge' && info.from !== null && info.from !== info.to) map.edge = { knot, info };
-      if (!map.interior && info.location === 'inside the row' && info.from !== null && info.from !== info.to) map.interior = { knot, info };
-    }
-    return map;
-  }, [switchPlan, lang]);
-  const activeSwitch = switchDemos[colorTab];
 
   const openCourseProject = async () => {
     if (creating) return;
@@ -418,6 +390,7 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
             <button key={id} type="button" role="tab" aria-selected={colorTab === id} aria-pressed={colorTab === id} className={colorTab === id ? 'on' : ''} data-testid={'course-colour-' + id} onClick={() => setColorTab(id)}>{label}</button>)}
         </div>
         {st === 0 && <>
+          {(colorTab === 'edge' || colorTab === 'interior') && <SwitchLab key={'colour-' + colorTab} initialTechnique="standard" initialMode={colorTab} showTechnique={false} showMode={false} showPhasePlayer={false} className="course-color-lab" />}
           <p className="lead">{colorTab === 'intro' && (fa ? 'اولین بار که یک رنگ استفاده می‌شود، نخ گره‌زن را با ۵ تا ۶ سانتی‌متر دنباله پشت کار، در شکاف محل شروع گره قرار بده. گره اول دنباله را مهار می‌کند؛ قیچی نکن تا مطمئن شوی دیگر لازم نیست.' : 'The first time a colour is used, place the working thread with a 5–6 cm tail behind the work in the gap where the knot starts. The first knot anchors the tail; do not trim until you know the colour is finished.')}
             {colorTab === 'reuse' && (fa ? 'اگر رنگ قبلاً معرفی شده، لازم نیست دنباله جدید بگذاری. نخ را از دسته نخ‌ها بیرون بکش و همان گره را با آن بزن. داخل رج، نخ رنگ قبلی را کنار پایه بگذار تا پنهان شود؛ در لبه، آن را پشت کار و به کنار ببر و از مسیر گره خارج کن.' : 'If the colour is already active, you do not need a new tail. Pull it from the bundle and tie the knot with it. Inside the row, lay the previous thread beside the base so it hides; at an edge, move it behind the work and to the side, out of the knot path.')}
             {colorTab === 'edge' && (fa ? 'تعویض در لبه ساده است: نخ قبلی را پشت کار و به سمت جهت حرکت کنار بگذار تا از مسیر گره خارج شود؛ نخ جدید هر دو نیم‌گره را روی نخ پایه می‌زند. در آلفای تخت هم در لبه‌ها «تاک» نمی‌زنیم؛ تاک فقط برای تعویض داخلی است.' : 'An edge switch is simple: move the old thread behind the work and to the side, out of the knot path, then the new thread ties both half-hitches over the base. Even in Flat Alpha we do not tuck at the edges; a tuck belongs only to interior switches.')}
@@ -425,28 +398,20 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
           <label className="check-line"><input type="checkbox" checked={!!p.checks['courseColour' + colorTab]} onChange={(e) => check('courseColour' + colorTab, e.target.checked)} /> {fa ? 'این موقعیت را با نخ واقعی تمرین کردم.' : 'I practised this situation with real thread.'}</label>
         </>}
         {st === 1 && <>
-          {activeSwitch ? <>
-            <div className="course-switch-compare" data-testid="course-switch-diagram"><SwitchDiagram plan={switchPlan} info={activeSwitch.info} lang={lang} /></div>
-            <div className="studio-tip"><b dir="ltr">{activeSwitch.knot.row}:{activeSwitch.knot.col} · {activeSwitch.info.sequence.map((s: { text: string }) => s.text).join(' · ')}</b><p>{fa ? 'این نمودار از وضعیت واقعی نخ‌ها در همان گره ساخته شده است؛ دکمه تعویض رنگ را در مربی ببین تا جهت حرکت و جای نخ را دقیق‌تر ببینی.' : 'This diagram is generated from the actual thread state at that knot; watch the coach’s colour-switch card for the exact direction and thread position.'}</p></div>
-          </> : <p className="muted">{fa ? 'در این روش برای این موقعیت تعویضی وجود ندارد؛ روش را در ماژول ۶ عوض کن.' : 'This method has no switch at this position; change the technique in module 6.'}</p>}
-          <Seg value={technique} onChange={setTechnique} options={[{ v: 'standard', l: fa ? 'آلفای معمولی' : 'Standard Alpha' }, { v: 'flat', l: fa ? 'آلفای تخت' : 'Flat Alpha' }]} label={fa ? 'نسخه نمایش' : 'Preview technique'} />
+          <div data-testid="course-switch-diagram" className="course-switch-lab">
+            <SwitchLab key={colorTab} initialTechnique={technique} technique={technique} onTechniqueChange={setTechnique} initialMode={colorTab === 'edge' ? 'edge' : 'interior'} />
+          </div>
           <div className="course-anim-btns"><Btn small onClick={() => go('learn/two-color-switch')}>{fa ? 'تمرین تعویض رنگ' : 'Two-colour switch practice'}</Btn></div>
           <label className="check-line"><input type="checkbox" checked={!!p.checks.courseSwitch} onChange={(e) => check('courseSwitch', e.target.checked)} /> {fa ? 'تفاوت چهار موقعیت را دیدم و یک نمونه کوچک تمرین کردم.' : 'I reviewed the four situations and practised a small swatch.'}</label>
         </>}
       </>}
 
       {p.module === 5 && <>
-        <p className="lead">{fa ? 'آلفای تخت یک ترفند برای هموارتر شدن تعویض رنگ داخل رج است، نه سبک جدا. اول باید تعویض رنگ آلفای معمولی را تمرین کرده باشی. در آلفای تخت، تعویض‌های لبه ساده می‌مانند و فقط تعویض داخلی نخ قبلی را بین دو نیم‌گره جدید گیر می‌کند.این روش برگرفته از آموزش عمومی Flat Alpha است و Knotly آن را روی نمونه فیزیکی تأیید نکرده.' : 'Flat Alpha is a trick for smoother interior colour switches, not a separate bracelet style. Learn standard Alpha switches first. In Flat Alpha, edge switches stay ordinary and only an interior switch traps the old thread between the two new half-hitches. Knotly has not physically validated this method on a woven sample.'}</p>
-        <Seg value={technique} onChange={setTechnique} options={[{ v: 'standard', l: fa ? 'آلفای معمولی' : 'Standard Alpha' }, { v: 'flat', l: fa ? 'آلفای تخت' : 'Flat Alpha' }]} label={fa ? 'مقایسه' : 'Compare'} />
-        <div className="course-facts"><span>{fa ? 'روش' : 'Method'}<b>{technique === 'flat' ? 'Flat Alpha' : 'Standard Alpha'}</b></span><span>{fa ? 'حمل نخ' : 'Carry'}<b>{technique === 'flat' ? (fa ? 'شناور پشت' : 'Float behind') : (fa ? 'داخل گره' : 'Inside knot')}</b></span><span>{fa ? 'تعویض داخلی' : 'Interior switch'}<b>{technique === 'flat' ? (fa ? 'گیر انداختن نخ قبلی' : 'Traps old thread') : (fa ? 'پنهان کردن کنار پایه' : 'Hides beside base')}</b></span></div>
-        {(() => {
-          const info = switchDemos.interior?.info ?? switchDemos.edge?.info;
-          return info ? <div className="course-switch-compare">{<SwitchDiagram plan={switchPlan} info={info} lang={lang} />}</div> : null;
-        })()}
+        <p className="lead">{fa ? 'آلفای تخت فقط تعویض رنگ داخلی را روان‌تر می‌کند؛ لبه‌ها عادی می‌مانند. مرحله‌ها را ببین، سپس با نخ واقعی روی یک نمونه تمرین کن.' : 'Flat Alpha only smooths interior colour switches; edges stay ordinary. Step through the motion, then practise it on a small real-thread swatch.'}</p>
+        <SwitchLab key="course-flat" initialTechnique={technique} technique={technique} onTechniqueChange={setTechnique} initialMode="interior" />
         <ul className="course-check-list">
-          <li>{fa ? 'روی همان طرح، دو نمونه با روش معمولی و تخت بباف و از پشت مقایسه کن.' : 'Weave the same pattern once with each method and compare the backs.'}</li>
           <li>{fa ? 'در لبه‌ها از تعویض معمولی استفاده کن؛ تاک در لبه نمی‌زنیم.' : 'Use an ordinary switch at the edges; never tuck at an edge.'}</li>
-          <li>{fa ? 'اگر نخ قبلی از رو دیده شد یا گره ضخیم و نامرتب شد، همان گره را باز کن.' : 'If the old thread shows on the front or the knot is bulky and uneven, undo that knot.'}</li>
+          <li>{fa ? 'اگر نخ قبلی از رو دیده شد یا گره ضخیم و نامرتب شد، همان گره را باز کن.' : 'If the old thread shows on the front or the knot is bulky, undo that knot.'}</li>
         </ul>
         <div className="course-anim-btns"><Btn small kind="primary" onClick={() => go('learn/two-color-switch')}>{fa ? 'ساخت پروژه تمرینی دو رنگ' : 'Make the two-colour practice project'}</Btn><Btn small kind="ghost" onClick={() => go('learn/flatalpha')}>{fa ? 'درس کامل آلفای تخت' : 'Full Flat Alpha lesson'}</Btn></div>
         <label className="check-line"><input type="checkbox" checked={!!p.checks.courseFlat} onChange={(e) => check('courseFlat', e.target.checked)} /> {fa ? 'تفاوت آلفای معمولی و تخت را روی نمونه دیدم.' : 'I compared Standard and Flat Alpha on a sample.'}</label>

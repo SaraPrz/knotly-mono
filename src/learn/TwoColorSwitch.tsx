@@ -3,6 +3,7 @@ import { Header, Btn, Seg } from '../ui/components';
 import { useStore, go, newProject } from '../ui/store';
 import { fromAscii } from '../core/gridops';
 import { getKV, setKV } from '../core/storage';
+import { SwitchLab } from './SwitchLab';
 
 /** Hands-on two-colour Alpha sampler with a real edge switch and interior
  * switches. Standard Alpha and Flat Alpha produce different coach steps from
@@ -16,7 +17,7 @@ export function TwoColorSwitch() {
     getKV<number>('two-color-switch-v1').then((v) => { if (alive) setStep(Math.max(0, Math.min(6, v ?? 0))); });
     return () => { alive = false; };
   }, []);
-  const move = (v: number) => { setStep(v); void setKV('two-color-switch-v1', v); };
+  const move = (v: number) => { setStep(v); window.scrollTo(0, 0); void setKV('two-color-switch-v1', v); };
   const [technique, setTechnique] = useState<'standard' | 'flat'>('standard');
   const [creating, setCreating] = useState(false);
   const total = 6;
@@ -88,6 +89,7 @@ export function TwoColorSwitch() {
       </> : <>
         <small className="muted">{fa ? 'مرحله' : 'Step'} {n(step + 1)} / {n(total)}</small>
         <h2>{steps[step].title}</h2>
+        {(step === 2 || step === 3) && <SwitchLab key={'step-' + step} initialTechnique={technique} onTechniqueChange={setTechnique} initialMode={step === 2 ? 'edge' : 'interior'} showTechnique={false} showPhasePlayer={step === 3} className="two-color-lab" />}
         <p className="lead" data-testid="two-color-step">{steps[step].body}</p>
         {step === 2 && <div className="studio-tip">{fa ? 'در تعویض لبه، نخ قبلی را پشت کار و به کنار ببر تا از مسیر گره خارج شود؛ «تاک» مخصوص تعویض داخلی آلفای تخت است.' : 'At an edge switch, move the old thread behind the work and to the side, out of the knot path; the tuck belongs only to interior Flat Alpha switches.'}</div>}
         {step === 3 && <div className="studio-tip">{fa ? 'اگر رنگ قدیمی روی نمای رو دیده شد، آن گره با نخ قدیمی زده شده؛ همان گره را باز کن.' : 'If the old colour shows on the front, that knot was tied with the old thread; undo that knot.'}</div>}

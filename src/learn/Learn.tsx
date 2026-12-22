@@ -6,6 +6,7 @@ import { KnotSchool } from './KnotSchool';
 import { FirstAlphaRow } from './FirstAlphaRow';
 import { TwoColorSwitch } from './TwoColorSwitch';
 import { AlphaCourse } from './AlphaCourse';
+import { SwitchLab } from './SwitchLab';
 import { useStore, go } from '../ui/store';
 import { Header, Btn } from '../ui/components';
 import { Icon } from '../ui/icons';
@@ -311,13 +312,16 @@ function GuidedLesson({ lesson: L, next }: { lesson: typeof LESSONS[number]; nex
     });
     return () => { active = false; };
   }, [L.id]);
-  const move = (v: number) => { setStep(v); void getKV<Record<string, number>>('learning-progress').then((p) => setKV('learning-progress', { ...p, [L.id]: v })); };
+  const move = (v: number) => { setStep(v); window.scrollTo(0, 0); void getKV<Record<string, number>>('learning-progress').then((p) => setKV('learning-progress', { ...p, [L.id]: v })); };
   const done = step >= L.steps.length;
   const s = L.steps[Math.min(step, L.steps.length - 1)];
   const D = s.diagram ? DIAGRAMS[s.diagram] : null;
+  const switchLesson = L.id === 'flatalpha' || L.id === 'switching';
   if (!loaded) return <p role="status">{lang === 'fa' ? 'در حال باز کردن درس…' : 'Opening lesson…'}</p>;
   return <>
-    <p className="lead">{step === 0 ? L.intro[lang] : lang === 'fa' ? 'نخ‌ها را آماده نگه دارید؛ با سرعت خودتان پیش بروید.' : 'Keep your threads in place and go at your own pace.'}</p>
+    {switchLesson
+      ? <SwitchLab initialTechnique={L.id === 'flatalpha' ? 'flat' : 'standard'} initialMode="interior" className="lesson-switch-lab" />
+      : <p className="lead">{step === 0 ? L.intro[lang] : lang === 'fa' ? 'نخ‌ها را آماده نگه دارید؛ با سرعت خودتان پیش بروید.' : 'Keep your threads in place and go at your own pace.'}</p>}
     <div className="bar" role="progressbar" aria-valuenow={Math.min(step, L.steps.length)} aria-valuemin={0} aria-valuemax={L.steps.length}><i style={{ width: 100 * Math.min(step, L.steps.length) / L.steps.length + '%' }} /></div>
     {!done ? <section className="card mono-lesson-action">
       <small className="muted">{n(step + 1)} / {n(L.steps.length)}</small>

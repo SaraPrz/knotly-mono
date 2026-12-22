@@ -60,6 +60,18 @@ async function handTopHash(page){
 async function readProject(page,id){
   return page.evaluate(async id=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});const p=await new Promise(res=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>res(r.result);});db.close();return p??null;},id);
 }
+async function applyProjectWidthChoice(page,projectId,strings,widthCm){
+  await page.getByTestId('project-fit').click();
+  await page.getByTestId('wrist-canvas').waitFor();
+  await page.getByTestId('wrist-compare-toggle').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.wrist-compare img').length>=6,{}, {timeout:120000});
+  await page.getByTestId('wrist-width-'+strings).click();
+  await page.waitForFunction(v=>document.querySelector('[data-testid=wrist-width-'+v+']')?.getAttribute('aria-checked')==='true',strings);
+  await page.getByTestId('wrist-use-width').click();
+  await page.waitForFunction(()=>!document.querySelector('.wrist-overlay'));
+  await page.waitForFunction(async ([id,cm])=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});const p=await new Promise(res=>{const r=db.transaction('projects').objectStore('projects').get(id);r.onsuccess=()=>res(r.result);});db.close();return Math.abs((p?.bracelet?.widthRequestCm??-1)-cm)<1e-6;},[projectId,widthCm],{timeout:30000});
+  return readProject(page,projectId);
+}
 async function blobDigest(page, kind, key){
   return page.evaluate(async ([kind,key])=>{
     const db=await new Promise((res,rej)=>{const r=indexedDB.open('mono-knotly');r.onsuccess=()=>res(r.result);r.onerror=rej;});
@@ -405,6 +417,18 @@ try {
   assert.equal(await blobDigest(page,'kv','project-source:'+projectId),sourceDigestBefore,'width change preserves the prepared conversion source');
   await page.getByTestId('project-essentials').waitFor();
   assert.match((await page.getByTestId('project-essentials').textContent())||'',/2\.4/,'project measurements update after applied width');
+  // Saved-pattern regression: repeated width changes must derive every width
+  // from the immutable edited master, never from the latest resized pattern.
+  const masterBeforeCycles=JSON.stringify(afterApply.sourceConversion?.editedMaster ?? afterApply.editMaster);
+  assert.ok(masterBeforeCycles&&masterBeforeCycles!=='null','manual project retains its immutable edited master');
+  const motif8=JSON.stringify(afterApply.motif);
+  const after5=await applyProjectWidthChoice(page,projectId,5,1.5);
+  assert.equal(JSON.stringify(after5.sourceConversion?.editedMaster ?? after5.editMaster),masterBeforeCycles,'applying a narrow width leaves the master unchanged');
+  const after16=await applyProjectWidthChoice(page,projectId,16,4.8);
+  assert.equal(JSON.stringify(after16.sourceConversion?.editedMaster ?? after16.editMaster),masterBeforeCycles,'applying a wide width leaves the master unchanged');
+  const afterBack8=await applyProjectWidthChoice(page,projectId,8,2.4);
+  assert.equal(JSON.stringify(afterBack8.motif),motif8,'narrow→wide→original width round trip restores the exact same pattern');
+  assert.equal(JSON.stringify(afterBack8.sourceConversion?.editedMaster ?? afterBack8.editMaster),masterBeforeCycles,'master still unchanged after the round trip');
   await page.reload();await page.getByTestId('project-stage-prepare').waitFor();
   assert.equal(await page.getByTestId('project-stage-prepare').getAttribute('aria-current'),'step','resetting progress after width apply returns to Prepare');
   await page.goto(url+'/dist/#/learn/first-knot');
@@ -535,6 +559,25 @@ try {
   for(let i=0;i<5;i++)await page.getByTestId('alpha-first-row-next').click();
   await page.getByTestId('alpha-first-sampler').waitFor();
   await checkViewport(page);await page.screenshot({path:'.test/browser/first-alpha-en.png',fullPage:true});
+  // Interactive Alpha/Flat Alpha switch lab: real-plan diagrams, mode/technique
+  // toggles and steppable Flat Alpha tuck phases.
+  await page.goto(url+'/dist/#/learn/flatalpha');
+  await page.getByTestId('switch-lab').waitFor();
+  assert.equal(await page.getByTestId('switch-lab').getAttribute('data-technique'),'flat');
+  assert.equal(await page.getByTestId('lab-technique-flat').getAttribute('aria-pressed'),'true');
+  await page.getByTestId('lab-phase-2').click();
+  assert.equal(await page.getByTestId('switch-lab').getAttribute('data-phase'),'2');
+  assert.match((await page.getByTestId('lab-caption').textContent())||'',/Lay the old thread across/i,'phase caption explains the tuck step');
+  assert.equal(await page.getByTestId('lab-phase-stage').locator('svg').count(),1,'phase player renders the interactive diagram');
+  await page.getByTestId('lab-mode-edge').click();
+  assert.equal(await page.getByTestId('switch-lab').getAttribute('data-mode'),'edge');
+  assert.match((await page.getByTestId('lab-caption').textContent())||'',/At an edge/i,'edge lab explains ordinary edge placement');
+  assert.match((await page.getByTestId('lab-caption').textContent())||'',/Never tuck/i,'edge lab explicitly warns against tucking');
+  await page.getByTestId('lab-technique-standard').click();
+  assert.equal(await page.getByTestId('switch-lab').getAttribute('data-technique'),'standard');
+  await page.getByTestId('lab-mode-interior').click();
+  assert.match((await page.getByTestId('lab-caption').textContent())||'',/Standard Alpha/i,'standard interior wording is distinct from Flat Alpha');
+  await checkViewport(page);await page.screenshot({path:'.test/browser/switch-lab-en.png',fullPage:true});
   await page.goto(url+'/dist/#/settings');
   await page.getByRole('radio',{name:'فارسی'}).click();
   await page.locator('.seg').nth(1).getByRole('radio').nth(1).click();

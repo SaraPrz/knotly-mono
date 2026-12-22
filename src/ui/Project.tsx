@@ -3,7 +3,7 @@ import {getKV,setKV,getImage,deleteKV} from '../core/storage';
 import * as ip from '../core/imageproc';
 import {profileSource} from '../core/source-profile';
 import {dimsForStrings,widthOption} from '../core/detail-check';
-import {resampleEdited} from '../core/gridops';
+import {projectManualMaster,resampleProjectMaster,projectWithEditedMaster} from '../core/project-master';
 import { useStore, derive, go, newProject } from './store';
 import { Btn, Header, IconBtn, Seg, Slider, Stepper, Toggle, Sheet, Stat, Badge, BraceletPreview, CanvasView, ColorDot } from './components';
 import { Icon } from './icons';
@@ -67,6 +67,13 @@ function ProjectInner({ proj }: { proj: Project }) {
   const b = proj.bracelet;
   const makeProjectWidth = useCallback((strings: number) => {
     const widthCm = strings * d.cal.knotW;
+    // Manual edits are never regenerated from the photo and never resampled
+    // from the previously resized pattern: always derive from the immutable
+    // edited master so narrow→wide→original round trips are exact.
+    const manualMaster = projectManualMaster(proj) ?? (proj.manualEdited ? proj.motif : null);
+    if (manualMaster) {
+      return { strings, widthCm, motif: resampleProjectMaster(manualMaster, b.orientation, strings), resampled: true };
+    }
     if (source && !proj.manualEdited) {
       try {
         const prof = profileSource(source);
@@ -87,12 +94,8 @@ function ProjectInner({ proj }: { proj: Project }) {
         return { strings, widthCm, motif: option.motif };
       } catch { /* fall through to resampling */ }
     }
-    // Manual edits are never silently regenerated: resample the current
-    // edited motif while preserving its art aspect ratio at the new width.
-    const w = b.orientation === 'vertical' ? strings : Math.max(4, Math.round((proj.motif.w * strings) / Math.max(1, proj.motif.h)));
-    const h = b.orientation === 'vertical' ? Math.max(4, Math.round((proj.motif.h * strings) / Math.max(1, proj.motif.w))) : strings;
-    return { strings, widthCm, motif: resampleEdited(proj.motif, w, h), resampled: true };
-  }, [source, proj.manualEdited, proj.motif, proj.sourceConversion, b.orientation, d.cal.knotW, d.aspect]);
+    return { strings, widthCm, motif: resampleProjectMaster(proj.motif, b.orientation, strings), resampled: true };
+  }, [source, proj.manualEdited, proj.motif, proj.sourceConversion, proj.editMaster, b.orientation, d.cal.knotW, d.aspect]);
   // Precompute interactive wrist-simulator width cards once per open/source so
   // selecting a width is instant and preview/apply always use the same motif.
   useEffect(() => {
@@ -115,15 +118,20 @@ function ProjectInner({ proj }: { proj: Project }) {
   const applyWidth = async (choice: { strings: number; widthCm: number; motif: Project['motif']; resampled?: boolean }) => {
     const progress = proj.progress.knot > 0 || (proj.progress.action ?? 0) > 0 || proj.progress.done;
     if (progress && !window.confirm(lang === 'fa' ? 'تغییر عرض، الگو را عوض می‌کند و پیشرفت بافت را از ابتدا شروع می‌کند. ادامه می‌دهید؟' : 'Changing width replaces the pattern and restarts weaving progress. Continue?')) return;
-    await saveProject({
+    const manual = proj.manualEdited || !!choice.resampled;
+    let next: Project = {
       ...proj,
       motif: choice.motif,
-      manualEdited: proj.manualEdited || !!choice.resampled,
+      manualEdited: manual,
       status: progress ? 'design' : proj.status,
       stage: progress ? 'prepare' : deriveProjectStage(proj),
       bracelet: { ...b, widthRequestCm: choice.widthCm, baseColor: Math.min(b.baseColor, choice.motif.palette.length - 1) },
       progress: progress ? { knot: 0, action: 0, done: false, seconds: 0, updatedAt: Date.now() } : proj.progress,
-    });
+    };
+    // Legacy manually-edited projects may not have an immutable master yet.
+    // Snapshot the pre-resize pattern once when the first width is applied.
+    if (manual && !projectManualMaster(proj)) next = projectWithEditedMaster(next, proj.motif);
+    await saveProject(next);
     setFitOpen(false);
   };
   const setB = (patch: Partial<BraceletSettings>) => {
@@ -450,7 +458,7 @@ function ProjectInner({ proj }: { proj: Project }) {
       </div>
       <Sheet open={menu} onClose={() => setMenu(false)} title={proj.name}>
         <div className="menu-list">
-          <Btn block icon="copy" onClick={async () => { const c = newProject(proj.name + ' ' + t('copySuffix'), structuredClone(proj.motif), { builtinId: proj.builtinId, imageId: proj.imageId, manualEdited: proj.manualEdited, sourceConversion: proj.sourceConversion ? structuredClone(proj.sourceConversion) : undefined, stage: proj.sourceConversion ? 'prepare' : 'design' }, proj.bracelet); const s = await saveProject(c); try { const srcBlob = await getKV<Blob>('project-source:' + proj.id); if (srcBlob) await setKV('project-source:' + s.id, srcBlob); } catch { /* older project */ } setMenu(false); go(`project/${s.id}`); }}>{t('duplicate')}</Btn>
+          <Btn block icon="copy" onClick={async () => { const c = newProject(proj.name + ' ' + t('copySuffix'), structuredClone(proj.motif), { builtinId: proj.builtinId, imageId: proj.imageId, manualEdited: proj.manualEdited, sourceConversion: proj.sourceConversion ? structuredClone(proj.sourceConversion) : undefined, editMaster: proj.editMaster ? structuredClone(proj.editMaster) : undefined, stage: proj.sourceConversion ? 'prepare' : 'design' }, proj.bracelet); const s = await saveProject(c); try { const srcBlob = await getKV<Blob>('project-source:' + proj.id); if (srcBlob) await setKV('project-source:' + s.id, srcBlob); } catch { /* older project */ } setMenu(false); go(`project/${s.id}`); }}>{t('duplicate')}</Btn>
           <Btn block icon="replay" onClick={() => { void saveProject({ ...proj, status: 'design', stage: 'prepare', progress: { knot: 0, action: 0, hitchPhase: 0, done: false, seconds: 0, updatedAt: Date.now() } }, { thumb: false }); setStageView('prepare'); setMenu(false); }}>{t('resetProgress')}</Btn>
           <label className="field-label">{t('rename')}</label>
           <input className="name-input" defaultValue={proj.name} onBlur={(e) => e.target.value.trim() && saveProject({ ...proj, name: e.target.value.trim() }, { thumb: false })} />

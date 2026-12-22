@@ -149,6 +149,9 @@ export interface Project {
   /** Original conversion settings, strategy, protected details and edited
    * master. Optional for backward compatibility with earlier projects. */
   sourceConversion?: SourceConversion;
+  /** Immutable manual pattern master for projects edited outside the image
+   * conversion flow (or legacy imports). Width changes always derive from it. */
+  editMaster?: Motif;
 }
 
 export interface ProtectedPointData {

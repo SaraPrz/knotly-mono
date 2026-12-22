@@ -105,7 +105,11 @@ prepared for the project using the same `widthOption` path as Create:
   precomputed from that source using the saved frame and conversion parameters.
   Older projects without a source blob fall back to the imported image, then to
   resampling their saved motif. Manually edited projects (`manualEdited`) are
-  always resampled from their edited motif, never silently regenerated.
+  never regenerated from the photo. They derive every width from an immutable
+  edited master (`sourceConversion.editedMaster`, or `editMaster` for patterns
+  edited outside the conversion flow), never from the latest resized motif, so
+  repeated narrow→wide→original changes return the exact same pattern. Editing
+  in the full editor snapshots a new immutable master explicitly.
 
 Selecting a card:
 
@@ -277,9 +281,11 @@ sequence: the old thread makes an upside-down half-knot under the base, is
 pulled tight and put behind, then the new thread completes its knot. Knotly does
 **not** claim to implement that 2.0 sequence; the coach text says “Flat Alpha”
 and describes the tuck that the engine actually generates. The two-colour
-practice page explicitly lets the learner compare Standard and Flat Alpha and
-states the difference. This clarifies the audited Standard Alpha edge-switch
-contradiction; no physical sample has been woven to validate the wording.
+practice page and the interactive `SwitchLab` in the Alpha/Flat Alpha lessons
+let the learner compare Standard and Flat Alpha, edge and interior, and step
+through the four Flat Alpha interior actions on a diagram generated from the
+real plan. This clarifies the audited Standard Alpha edge-switch contradiction;
+no physical sample has been woven to validate the wording.
 
 The `Two-colour switch practice` route creates a real 6-base-string project with
 an edge switch and interior switches. It does not cut threads prematurely: a

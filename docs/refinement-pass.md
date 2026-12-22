@@ -250,3 +250,55 @@ advanced editing from Concept B.
 - **Limits:** no physical weaving validation, no anatomical/clinical claim and
   no security audit. Legacy projects without a source blob and manually edited
   projects use motif resampling for width previews.
+
+## Focused premium refinement pass (no architecture change)
+
+Screenshots at mobile 390/320 and desktop 1280 were reviewed first; the changes
+address observed issues without starting a new redesign:
+
+- **Saved-pattern regression fixed:** manually edited saved projects now always
+  derive width previews from an immutable edited master
+  (`sourceConversion.editedMaster`, falling back to `editMaster` and snapshotting
+  a legacy master once on first apply). Repeated width changes never resample
+  the previously resized motif. The full editor snapshots each explicit edit as
+  the new immutable master. Unit tests cover narrow→wide→original direct
+  resampling; browser tests cycle a saved manual-edit project through
+  8→5→16→8 and assert the final pattern and master are byte-identical.
+- **Visual identity & hierarchy:** defined the missing `--font-display` token
+  (Gelasio/Vazirmatn), widened desktop worksheets modestly, refined warm
+  paper/sage surfaces, card radii/shadows, typographic scale, focus/hover/press
+  micro-interactions, and consistent segmented/pill controls. Bracelet
+  thumbnails on project cards now contain the full pattern instead of cropping
+  it; Library cards use larger contained previews and equal-height titles.
+- **Less reading, clearer purpose:** Home resume copy and CTA now match the
+  project's real stage (e.g. Weave + zero progress → “Start weaving”);
+  Projects has one unified empty state with Create/Browse actions, no duplicate
+  empty messages, and a compact stage-empty state; Setup reduced to three
+  visual steps with an inline summary strip and non-wrapping final actions;
+  Materials measurement cards now lead with the actual value and label; Review
+  strategy choices are compact visual cards with a single selected explanation;
+  the Alpha course module strip is a compact 1–7 numbered rail; step changes
+  scroll back to the top.
+- **Coach demonstration:** thicker 14px working/base threads, larger animated
+  knot stage (272px on mobile, 340px desktop), stronger phase arrows/labels,
+  larger base label, subtle stitch guide, colour-dot HOLD/MOVE labels, compact
+  location/switch/instruction chrome so the demonstration fits the first mobile
+  viewport. All coach test ids, saved action and hitch-phase restoration remain.
+- **Interactive Alpha / Flat Alpha:** new `SwitchLab` renders real-plan
+  diagrams from the engine: Standard/Flat and Edge/Inside row toggles plus a
+  four-step Flat Alpha tuck phase player with a custom SVG thread diagram. It is
+  embedded in the Flat Alpha and switching lessons, Alpha course colour-switch
+  and Flat Alpha modules, and two-colour practice steps.
+- **Recommendations:** recommendations remain suggestions: automatic width
+  selection still runs once for a newly imported picture, explicit width/custom
+  width cancels auto selection, explicit strategy/candidate choices are kept
+  where valid, simulator width cards only preview until “Use width”, and project
+  stages derive from actual state.
+- **Preserved:** accepted 3D wrist simulator + 2D fallback and width controls,
+  full editor, calibration, PDF/actual size, protection, drafts, saved progress,
+  legacy stage derivation, RTL/EN/dark/offline PWA.
+- **Validation:** `npm run typecheck`; `npm test` 31/31; full Playwright suite
+  exit 0 (183 conversion-matrix cases plus all guided/refinement assertions,
+  including the 8→5→16→8 immutable-master round trip and interactive SwitchLab);
+  mobile 320/390/430 + desktop screenshots inspected in light and FA/dark.
+  No physical-weaving, anatomical/clinical or security-audit claim is made.

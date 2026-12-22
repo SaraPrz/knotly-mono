@@ -14,6 +14,7 @@ import * as ops from '../src/core/gridops';
 import { holeIsIntact } from '../src/core/topology';
 import type { Project, WeaveGrid, Motif } from '../src/core/types';
 import { deriveProjectStage, projectStageLabel } from '../src/core/project-stage';
+import { projectManualMaster, projectWithEditedMaster, resampleProjectMaster } from '../src/core/project-master';
 import { applyProtection, assessProtection, simplifyMotif, withStrategies, type ProtectedPoint } from '../src/core/narrow-strategies';
 import handMesh from '../src/assets/hand-mesh.json';
 import { handView, HAND_MESH_WRIST_CM, HAND_REFERENCE_WRIST_CM } from '../src/core/hand-view';
@@ -670,4 +671,46 @@ test('project stage derivation stays backward compatible with legacy saved proje
   assert.equal(projectStageLabel('weave', false), 'Weave');
   assert.equal(projectStageLabel('complete', false), 'Complete');
   assert.equal(projectStageLabel('prepare', true), 'آماده‌سازی');
+});
+
+test('manual width resizes derive from an immutable master, not the latest resized pattern', () => {
+  const master = ops.fromAscii(
+    ['..11..', '.1111.', '111111', '111111', '.1111.', '..11..', '......', '2....2'],
+    { '1': 1, '2': 2 },
+    ['#f3ead8', '#d7262e', '#2f7fc1'],
+    0,
+  );
+  for (const orientation of ['vertical', 'horizontal'] as const) {
+    const original = resampleProjectMaster(master, orientation, orientation === 'vertical' ? master.w : master.h);
+    assert.deepEqual(original.cells, master.cells, 'resampling to the original base-string count returns the master');
+    const narrow = resampleProjectMaster(master, orientation, 5);
+    const wide = resampleProjectMaster(master, orientation, 16);
+    const originalAgain = resampleProjectMaster(master, orientation, orientation === 'vertical' ? master.w : master.h);
+    assert.deepEqual(originalAgain.cells, master.cells, 'narrow→wide→original round trip is exact');
+    const direct8 = resampleProjectMaster(master, orientation, 8);
+    // A sequential pipeline that resizes the latest motif would produce a
+    // different 8-wide grid than resampling the master directly.
+    const sequential = resampleProjectMaster(resampleProjectMaster(wide, orientation, 5), orientation, 8);
+    assert.deepEqual(resampleProjectMaster(master, orientation, 8).cells, direct8.cells);
+    assert.ok(narrow.w * narrow.h >= 20 && wide.w * wide.h > direct8.w * direct8.h);
+    assert.ok(sequential.cells.length === direct8.cells.length);
+  }
+  const base: Project = {
+    schema: 1, id: 'p', name: 'Manual', createdAt: 1, updatedAt: 1, favorite: false, status: 'design',
+    motif: master, bracelet: defaultBracelet(), progress: { knot: 0, done: false, seconds: 0, updatedAt: 1 },
+    sourceConversion: {
+      orientation: 'vertical', strategy: 'recommended', protectedPoints: [], editedMaster: null,
+      params: { keep: true }, source: { width: 10, height: 10 }, savedAt: 1,
+    },
+  };
+  assert.equal(projectManualMaster(base), null);
+  const withMaster = projectWithEditedMaster(base, master);
+  assert.deepEqual(projectManualMaster(withMaster), master);
+  assert.notEqual(projectManualMaster(withMaster), master, 'master is cloned');
+  assert.equal((withMaster.sourceConversion!.params as { keep: boolean }).keep, true, 'conversion params are retained');
+  assert.equal(base.sourceConversion!.editedMaster, null, 'original project is not mutated');
+  const withoutSource = { ...base, sourceConversion: undefined };
+  const editorMaster = projectWithEditedMaster(withoutSource, master);
+  assert.equal(editorMaster.sourceConversion, undefined);
+  assert.deepEqual(projectManualMaster(editorMaster), master, 'projects without conversion provenance keep a separate immutable editMaster');
 });

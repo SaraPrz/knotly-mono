@@ -6,6 +6,7 @@ import * as ops from '../core/gridops';
 import type { Motif, Project } from '../core/types';
 import { THREAD_COLORS, inkOn } from '../core/color';
 import { effectiveCal } from '../core/compose';
+import { projectWithEditedMaster } from '../core/project-master';
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'dropper' | 'pan' | 'select';
 
@@ -59,10 +60,23 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
     });
   }, []);
 
+  // Save an edited pattern and snapshot the new immutable manual master so
+  // later width changes derive from this edit instead of compounding resizes.
+  const persistEdit = (nextMotif: Motif, nextName: string) => {
+    const motifChanged = nextMotif !== proj.motif;
+    let next: Project = {
+      ...proj, motif: nextMotif, name: nextName,
+      manualEdited: proj.manualEdited || motifChanged,
+      bracelet: { ...proj.bracelet, baseColor: Math.min(proj.bracelet.baseColor, nextMotif.palette.length - 1) },
+    };
+    if (motifChanged) next = projectWithEditedMaster(next, nextMotif);
+    return save(next);
+  };
+
   // autosave
   useEffect(() => {
     const tm = setTimeout(() => {
-      if (m !== proj.motif || name !== proj.name) save({ ...proj, motif: m, name, manualEdited: proj.manualEdited || m !== proj.motif, bracelet: { ...proj.bracelet, baseColor: Math.min(proj.bracelet.baseColor, m.palette.length - 1) } });
+      if (m !== proj.motif || name !== proj.name) void persistEdit(m, name);
     }, 500);
     return () => clearTimeout(tm);
   }, [m, name]);
@@ -288,7 +302,7 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
       {derived && derived.issues.length > 0 && <div className="notice warn">{t('engineIssue')}</div>}
 
       <div className="sticky-actions">
-        <Btn kind="primary" icon="check" onClick={async () => { await save({ ...proj, motif: m, name, manualEdited: proj.manualEdited || m !== proj.motif }); go(`project/${proj.id}`); }} data-testid="editor-done">{t('doneEditing')}</Btn>
+        <Btn kind="primary" icon="check" onClick={async () => { await persistEdit(m, name); go(`project/${proj.id}`); }} data-testid="editor-done">{t('doneEditing')}</Btn>
       </div>
 
       <Sheet open={sheet === 'color'} onClose={() => setSheet(null)} title={t('editColor')}>
