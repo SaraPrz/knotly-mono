@@ -150,33 +150,39 @@ function WeaveInner({ proj }: { proj: Project }) {
   };
 
   // Preview / practice navigation. It never writes to project progress.
-  const jumpToKnot = (target: number, opts?: { switchJump?: boolean; finish?: boolean }) => {
+  const jumpToKnot = (target: number, opts?: { switchJump?: boolean; finish?: boolean; action?: number; hitchPhase?: number }) => {
     const idx = Math.max(0, Math.min(total - 1, target));
     modeRef.current = 'preview';
+    setPlaying(false);
     if (opts?.finish) {
       setPreviewFinish(true);
       setMode('preview');
       setKi(idx);
       setSi(0); setHitchPhase(0);
+      setPhase(.35);
       setShowSwitchSteps(false);
       setReplay((r) => r + 1);
       return;
     }
     const knot = plan.knots[idx];
     const targetSteps = stepsForKnot(plan, knot, lang);
-    const focusStep = opts?.switchJump ? firstSwitchStepIndex(targetSteps) : 0;
+    const focusStep = opts?.action === undefined
+      ? (opts?.switchJump ? firstSwitchStepIndex(targetSteps) : 0)
+      : Math.max(0, Math.min(targetSteps.length - 1, opts.action));
+    const subphase = Math.max(0, Math.min(2, opts?.hitchPhase ?? (targetSteps[focusStep]?.kind === 'hitch' ? 2 : 0)));
     setPreviewFinish(false);
     setMode('preview');
     setKi(idx);
     setSi(focusStep);
-    setHitchPhase(0);
-    setPhase(.35);
+    setHitchPhase(subphase);
+    setPhase([.35, .719, 1][subphase]);
     setShowSwitchSteps(!!opts?.switchJump);
     setReplay((r) => r + 1);
   };
   const returnToWeave = () => {
     const r = realRef.current;
     modeRef.current = 'weave';
+    setPlaying(false);
     setMode('weave');
     setPreviewFinish(false);
     setShowSwitchSteps(false);
@@ -207,12 +213,14 @@ function WeaveInner({ proj }: { proj: Project }) {
       : `Set your weaving progress to Row ${n(k.row)}, knot ${n(k.pos)} (overall knot ${n(target + 1)})? ${ahead ? 'Knots before this point will be marked complete; skipped knots are not verified.' : 'Later knots will not count as complete until you weave them again.'}`;
     if (!window.confirm(msg)) return;
     modeRef.current = 'weave';
+    setPlaying(false);
     setMode('weave');
     setPreviewFinish(false);
     setShowSwitchSteps(false);
     setDone(false);
     setKi(target);
     setSi(0); setHitchPhase(0);
+    setPhase(.35);
     cursor.current = { knot: target, action: 0, done: false, hitchPhase: 0 };
     void persist(target, false, 0, 0);
     setReplay((r) => r + 1);
@@ -250,6 +258,7 @@ function WeaveInner({ proj }: { proj: Project }) {
 
   const goAction = (a: number, subphase = 0) => {
     const v = Math.max(0, Math.min(steps.length - 1, a));
+    setPlaying(false);
     setSi(v); setHitchPhase(subphase);
     if (modeRef.current === 'weave') {
       cursor.current = { knot: ki, action: v, done: false, hitchPhase: subphase };
@@ -259,9 +268,15 @@ function WeaveInner({ proj }: { proj: Project }) {
   };
   const nextAction = () => {
     if (modeRef.current === 'preview') {
-      if (!fast && step.kind === 'hitch' && hitchPhase < 2) { setHitchPhase(hitchPhase + 1); setReplay((r) => r + 1); return; }
-      if (si < steps.length - 1) { setSi(si + 1); setHitchPhase(0); setReplay((r) => r + 1); return; }
-      setReplay((r) => r + 1);
+      if (fast) {
+        if (ki < total - 1) jumpToKnot(ki + 1);
+        else jumpToKnot(total - 1, { finish: true });
+        return;
+      }
+      if (step.kind === 'hitch' && hitchPhase < 2) { setPlaying(false); setHitchPhase(hitchPhase + 1); setReplay((r) => r + 1); return; }
+      if (si < steps.length - 1) { setPlaying(false); setSi(si + 1); setHitchPhase(0); setReplay((r) => r + 1); return; }
+      if (ki < total - 1) { jumpToKnot(ki + 1); return; }
+      jumpToKnot(total - 1, { finish: true });
       return;
     }
     if (inFlight.current) return;
@@ -270,8 +285,24 @@ function WeaveInner({ proj }: { proj: Project }) {
   };
   const prevAction = () => {
     if (modeRef.current === 'preview') {
-      if (!fast && step.kind === 'hitch' && hitchPhase > 0) { setHitchPhase(hitchPhase - 1); setReplay((r) => r + 1); return; }
-      if (si > 0) { const p = si - 1; setSi(p); setHitchPhase(steps[p]?.kind === 'hitch' ? 2 : 0); setReplay((r) => r + 1); }
+      if (fast) {
+        if (ki > 0) jumpToKnot(ki - 1);
+        return;
+      }
+      if (step.kind === 'hitch' && hitchPhase > 0) { setPlaying(false); setHitchPhase(hitchPhase - 1); setReplay((r) => r + 1); return; }
+      if (si > 0) {
+        const p = si - 1;
+        setPlaying(false);
+        setSi(p);
+        setHitchPhase(steps[p]?.kind === 'hitch' ? 2 : 0);
+        setReplay((r) => r + 1);
+        return;
+      }
+      if (ki > 0) {
+        const prevSteps = stepsForKnot(plan, plan.knots[ki - 1], lang);
+        const last = prevSteps.length - 1;
+        jumpToKnot(ki - 1, { action: last, hitchPhase: prevSteps[last]?.kind === 'hitch' ? 2 : 0 });
+      }
       return;
     }
     if (inFlight.current) return;
@@ -680,9 +711,11 @@ function WeaveInner({ proj }: { proj: Project }) {
       </>}
       <div className="weave-bottom" dir="ltr">
         {fast && <button className="wbtn" onClick={prevRow} aria-label={t('prevRow')}><Icon name="up" /><small>{t('row')}</small></button>}
-        <button className="wbtn" onClick={prevAction} aria-label={t('back')} disabled={mode === 'preview' ? (fast ? ki === 0 : (si === 0 && (step.kind !== 'hitch' || hitchPhase === 0))) : (ki === 0 && (fast || si === 0))}><Icon name="back" /><small>{t('back')}</small></button>
+        <button className="wbtn" onClick={prevAction} data-testid="coach-back" aria-label={t('back')} disabled={mode === 'preview' ? (fast ? ki === 0 : (ki === 0 && si === 0 && !(step.kind === 'hitch' && hitchPhase > 0))) : (ki === 0 && (fast || si === 0))}><Icon name="back" /><small>{t('back')}</small></button>
         <button className="wbtn primary" onClick={nextAction} disabled={saving && mode === 'weave'} data-testid="next-knot"><Icon name="check" /><span>{mode === 'preview'
-          ? (lang === 'fa' ? 'حرکت بعدی نمایش' : 'Next demo step')
+          ? (fast
+            ? (ki >= total - 1 ? (lang === 'fa' ? 'پایان پیش‌نمایش' : 'Finish preview') : (lang === 'fa' ? 'گره بعدی' : 'Next knot'))
+            : (lang === 'fa' ? 'حرکت بعدی نمایش' : 'Next demo step'))
           : (!fast && step.kind === 'hitch' && hitchPhase < 2
             ? (lang === 'fa' ? 'انجام دادم، حرکت بعد' : 'Done, next motion')
             : fast || si >= steps.length - 1

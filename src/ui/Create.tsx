@@ -476,7 +476,7 @@ export function Create() {
     }
   }, [cal.knotW, widthRequestCm]);
 
-  const widthDetailNote = useMemo(() => {
+  const widthBaseNote = useMemo(() => {
     if (!widthCheck) return '';
     const fa = lang === 'fa';
     const total = widthCheck.sourceHoles;
@@ -531,6 +531,15 @@ export function Create() {
     }
     return fa ? `پیشنهاد: ${recCm} سانتی‌متر.${fixed}` : `Recommended: ${recCm} cm.${fixed}`;
   }, [widthCheck, strings, lang, n, cal.knotW]);
+  const coarseWidthNote = useMemo(() => {
+    if (!widthCheck || !result) return '';
+    const w = dims.w, h = dims.h;
+    if (Math.min(w, h) > 6) return '';
+    return lang === 'fa'
+      ? ` این عرض فقط شبکه ${n(w)}×${n(h)} گره دارد؛ جزئیات ریز مثل چشم یا خط نازک ممکن است جا نشود و الگو تفسیری ساده از شکل کلی است. اگر لازم بود در ویرایشگر اصلاحش کن.`
+      : ` This width has only a ${n(w)}×${n(h)} knot grid; fine features such as eyes or thin lines may not fit, so the pattern is a simplified interpretation of the overall shape. Use the pattern editor to repair it if needed.`;
+  }, [widthCheck, result, dims.w, dims.h, lang, n]);
+  const widthDetailNote = widthBaseNote + coarseWidthNote;
 
   const chooseWidthStrings = (s: number, candidateKey?: string) => {
     widthAutoRef.current = false;

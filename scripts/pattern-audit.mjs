@@ -47,8 +47,19 @@ try {
   const heart = at('heart_transparent', 2.4);
   if (!heart?.candidates[0].palette.some((h) => h.toLowerCase() === '#fce9ee' || h.toLowerCase() === '#fbe2e9') || heart.candidates[0].details < 1) throw new Error('heart highlight/negative space lost at 2.4 cm');
   if ((at('small_eyes', 2.4)?.candidates[0].details ?? 0) < 2) throw new Error('small_eyes did not preserve both eyes at 2.4 cm');
+  if ((at('small_eyes', 1.8)?.candidates[0].details ?? 0) < 2) throw new Error('small_eyes did not preserve a symmetric pair of eyes at 1.8 cm');
   if ((at('character', 3.0)?.candidates[0].details ?? 0) < 2) throw new Error('character did not preserve both eyes at 3.0 cm');
-  if ((at('char_transparent', 3.0)?.candidates[0].details ?? 0) < 1) throw new Error('transparent character lost its eyes at 3.0 cm');
+  if ((at('char_transparent', 3.0)?.candidates[0].details ?? 0) < 2) throw new Error('transparent character lost its symmetric pair of eyes at 3.0 cm');
+  if ((at('char_transparent', 3.6)?.candidates[0].details ?? 0) < 2) throw new Error('transparent character lost its symmetric pair of eyes at 3.6 cm');
+  // A synthetic/replaced background must not swallow a major foreground colour.
+  const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  for (const row of ok.filter((r) => r.source === 'char_transparent')) {
+    const pal = row.candidates[0].palette;
+    for (const fg of pal.slice(1)) {
+      const d = Math.hypot(...rgb(fg).map((v, i) => v - rgb(pal[0])[i]));
+      if (d < 60) throw new Error(`char_transparent ${row.widthCm}cm foreground ${fg} disappears into synthetic background ${pal[0]} (RGB distance ${d.toFixed(0)})`);
+    }
+  }
   if ((at('mushroom_flat', 3.6)?.candidates[0].colors ?? 0) < 5 || (at('mushroom_flat', 3.6)?.candidates[0].details ?? 0) < 1) throw new Error('low-contrast flat illustration did not recover pale house/fill colours at 3.6 cm');
   if ((at('logo_ring', 2.4)?.candidates[0].featureRecall ?? 0) < 1) throw new Error('logo star feature lost at 2.4 cm');
   if ((at('holdout_logo', 2.4)?.candidates[0].featureRecall ?? 0) < 0) throw new Error('holdout audit missing');
@@ -67,6 +78,12 @@ try {
   for (const [src, w] of [['small_eyes', 2.4], ['character', 3.0], ['char_transparent', 3.0]]) {
     const row = at(src, w);
     if (!row || silhouetteSymmetry(row) < 0.95) throw new Error(`${src} ${w}cm silhouette became asymmetric (${row ? silhouetteSymmetry(row).toFixed(2) : 'missing'})`);
+  }
+  // Symmetric synthetic characters must stay symmetric at every tested width.
+  for (const src of ['small_eyes', 'character', 'char_transparent', 'heart_transparent']) {
+    for (const row of ok.filter((r) => r.source === src)) {
+      if (silhouetteSymmetry(row) < 0.95) throw new Error(`${src} ${row.widthCm}cm silhouette became asymmetric (${silhouetteSymmetry(row).toFixed(2)})`);
+    }
   }
   console.log('Wrote .test/pattern-audit/results.json and comparison.html');
 } finally {

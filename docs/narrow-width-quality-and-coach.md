@@ -1,96 +1,83 @@
-# Narrow-width quality pass, editor repair tools and navigable weaving coach
+# Coach continuous-navigation fix and narrow-width quality follow-up
 
-Baseline for this pass: `30c5f9d` on `feat/v2-redesign`. The existing Guided Craft flow, accepted 3D wrist simulator, sizing planner, saved data and immutable edited-master behavior are preserved.
+Baseline for this pass: `a323297` on `feat/v2-redesign`. The accepted Guided Craft flow, wrist simulator, sizing/materials planner, saved projects, immutable edited masters and Standard/Flat Alpha rules are preserved.
 
-## 1. Narrow-width conversion quality
+## 1. Weaving coach: continuous navigation after jumps
 
-### Evaluation note
+### Reproduced failure on `a323297`
 
-The request asked to use the user's actual problematic source image, generated result and manually corrected pattern when provided. No such files were present in the workspace for this pass, so evaluation used the repository's real fixture set (transparent/opaque characters, small-eyed face, flat low-contrast mushroom-house illustration, heart, ring logo with negative space, lettering, landscape, held-out illustration/logo) at 1.5, 1.8, 2.4, 3.0 and 3.6 cm. Side-by-side before/after rows at identical widths are stored under `docs/narrow-width/`:
-- `char_transparent-3cm.png`
-- `mushroom_flat-3.6cm.png`
-- `character-2.4cm.png`
+Using a real three-colour bracelet project (`tests` fixture grid, 56 knots), jumping to a later colour switch on `a323297` showed:
 
-### Distortions found in baseline `30c5f9d`
+- At the last action of the jumped knot (for example `4 / 4 actions`, half-hitch phase `3`), repeated clicks on **Next demo step** did nothing; the knot/action/phase stopped changing.
+- The Back button was disabled at the first action of any later knot, so backward navigation from a new knot was blocked.
 
-1. **Adjacent eye holes lost entirely (`char_transparent` at 3.0 cm)**
-   - The two source eyes landed on adjacent primary cells. The baseline merged-hole guard correctly avoided one wide notch, but its relocation step required a minimum hole-pixel sample count in the alternate cells and therefore found no alternative pair, cancelling both eyes. Result: faces with no eyes (`details 0`).
-2. **Enclosed pale fills mistaken for background holes (`mushroom_flat`)**
-   - The cream house wall is enclosed by a dark outline but is close in colour to the cream background. The coarse palette classified it as background and the enclosed-negative-space rule marked it background/hole. The global k-means palette also merged the pale wall into the background, so the house disappeared and the image became a red block/stem.
-3. **Palette budget discarded useful flat colours**
-   - The recognizable role capped foreground colours at three even when the requested colour budget allowed more, so a recovered pale fill/detail colour could be dropped and cells fell back to an unrelated kept colour.
-4. **Generic simplification eroded thin outlines (`Easiest to weave` ring)**
-   - `simplifyMotif('easy')` could remove most of a one-knot-thick ring outline, leaving disconnected top/bottom arcs that no longer read as the source symbol.
+The failure was in `Weave.tsx` preview-mode `nextAction` / `prevAction`: they only walked steps inside the current knot, stopped at the knot boundary and did not move to the next/previous knot or the finishing preview.
 
-### General fixes (no image-specific rules or hardcoded exceptions)
+### Fixed behavior
 
-* **Subject-focused palette recovery** (`buildSubjectPalette` in `src/core/shape-reduce.ts`): keeps the active foreground palette, adds frequent exact quantised flat-fill colours from foreground samples, adds source feature colours, then fills remaining budget slots from foreground-only OKLab k-means. Background remains index 0; total colours stay within the user's budget.
-* **Enclosed pale-fill classification**: before palette reduction, enclosed background-like components are found from raw colour distance. Small openings (eyes) or exact-background counters remain negative-space holes; large enclosed regions that differ measurably from the background stay foreground (walls/light fills). Small eyes therefore remain holes, while a pale enclosed wall survives.
-* **Eye separation with symmetry**: merged hole locks under symmetric artwork are relocated as a mirrored pair to other source-supported feature cells without requiring a high reduced-grid sample count; if no non-touching pair exists, the silhouette is kept clean rather than merged. All three symmetric evaluation silhouettes (`small_eyes` 2.4 cm, `character` 3.0 cm, `char_transparent` 3.0 cm) pass an automated ≥95% silhouette-symmetry check.
-* **Recognizable palette budget**: the recognizable role now keeps up to the requested palette budget (background plus foreground slots) instead of an arbitrary three-foreground cap; Minimalist/Easy still reduce to fewer colours.
-* **Outline retention gate**: the Easy role only applies generic simplification when at least 75% of the foreground knots remain, so thin rings/lettering stay recognizable.
-* **Unchanged guarantees**: requested physical width is never widened; source image and immutable edited master are never mutated; all four roles still use the same grid and palette budget; cumulative resampling remains forbidden.
+- **Guided Preview:** Next walks half-hitch phases (0→1→2), actions, then the next knot; after the last action of the last knot it opens the clear **Finishing preview**. Back reverses phases, actions and crosses to the previous knot's last action/phase.
+- **Fast Preview:** Next advances one whole knot at a time (finishing preview at the end); Back crosses to the previous knot start, matching weaving-mode fast behavior. Button labels reflect Next knot / Finish preview.
+- **Back availability:** enabled at action 0 of any later knot, disabled only at the start of the first knot.
+- **Animation/state reset:** jumping, returning or changing progress stops playback, resets the half-hitch phase, closes switch-detail state when leaving a switch knot, and increments the animation replay key.
+- **Ending:** reaching the end of the last knot opens `coach-finish-preview` with the finishing instruction/preview and **Return to my weaving**.
+- **Progress isolation:** preview navigation and demo stepping never persist; returning restores the exact saved knot, action and half-hitch phase; visibility/reload during preview keeps the saved weaving snapshot. Confirmed **Set my progress here** behavior is unchanged.
 
-### Measured changes at identical widths
+### Regression test and video evidence
 
-| Fixture / width | Baseline `30c5f9d` | Improved |
+`node scripts/test-coach-continuous.mjs`:
+
+- Standard Alpha: saved at knot 4 / action 2 / half-hitch phase 1. Jumps to a row-7 colour switch (knot index 48, overall knot 49) and clicks Next through all remaining actions, then calls Back/Next across the first new knot boundary and continues through knots 48–55 and rows 7–8 (63 forward clicks) to the finishing preview. Verifies action/half-hitch/knot-boundary Back, animation reset, progress unchanged, exact return restoration, and finish ending.
+- Fast mode: exercises Back/Next across knots and reaches the finishing preview, then verifies return restores knot 4 / action 2 / phase 1.
+- Flat Alpha: jumps to an interior-tuck switch at row 7 (knot index 45), continues through 100 forward clicks across 11 remaining knots to the finishing preview, with Back across a knot boundary, tuck sequence shown, switch details reset, and progress unchanged.
+
+Result: `Continuous coach navigation checks passed` with `standardTargetKnot:48`, `standardForwardClicks:63`, `standardVisitedRows:[7,8]`, `standardSwitchKnots:[48,50,52,53,55]`, `fastClicks:8`, `flatTargetKnot:45`, `flatClicks:100`, `flatVisitedKnots:11`.
+
+Video evidence (23.5 s, 700×1300): [docs/coach/continuous-navigation.webm](coach/continuous-navigation.webm). It records entering Preview via the jump panel, jumping to the row-7 edge colour switch (overall knot 49), stepping Next continuously through every remaining action, knot and row with a Back/Next knot-boundary check, and the finishing preview.
+
+## 2. Narrow-width quality: evidence-based targeted fixes
+
+### Missing user-provided assets
+
+The workspace and recent user folders contain **no user-provided source image, generated result or manually corrected pattern** for this pass. No such file was supplied in the session and none was fabricated. The requested exact user-case comparison (original vs current vs user-corrected vs proposed) therefore cannot be completed until those files are added. All comparisons below use the repository's reproducible fixtures at identical requested widths.
+
+### Specific failures established on `a323297`
+
+1. **Symmetric artwork produced asymmetric ornaments.** `small_eyes` at 1.8 cm (5×6 grid) had one eye surrounded by a one-sided notch (`details 1`, `featureRecall 0`, occupancy symmetry 0.83). Hole placement and final label smoothing could modify one side only even with symmetry detected.
+2. **Synthetic backgrounds swallowed dark foreground parts.** For transparent `char_transparent`, the auto contrast background was `#111111` while the dark shoulders were `#1a1e23` (nearly identical). Shoulders disappeared into the background. Palette setup also admitted anti-aliased edge colours before crisp flat fills, and kept a near-background foreground slot that could not be seen.
+3. **Flat illustration symmetry.** At 2.4 cm, `mushroom_flat` had occupancy symmetry 0.75 and a cross-like asymmetric candidate; only 1 of 5 source features was retained (`featureRecall 0.2`).
+4. **Coarse-grid expectations.** At 1.5–1.8 cm the grid is only 4–6 knots across; eyes, ears and thin lines cannot all fit. The width-detail copy did not clearly state that the result is a simplified interpretation at these coarse grids.
+
+### Targeted changes (no image-specific exceptions)
+
+- **Exact symmetry enforcement:** mirror any single-sided eye/hole to its partner when source-supported, otherwise drop the lone notch rather than leaving an asymmetric face; symmetrize silhouette occupancy and final non-mark labels for symmetric sources. Source-specific marks (for example the heart highlight) remain free to be asymmetric.
+- **Synthetic-background palette safety:** for transparent/replaced backgrounds, foreground colours within 0.12 OKLab distance of the background are dropped; flat opaque colour votes (alpha ≥ 250) are considered before the global quantizer's edge-blended entries. Dark shoulders therefore map to a visible grey replacement instead of vanishing.
+- **Coarse-grid explanation:** width-detail copy now states when the grid has 6 or fewer knots across/down that fine features may not fit and the pattern is a simplified interpretation of the overall shape; requested physical width is never widened.
+- **Audit checks strengthened:** exact occupancy symmetry for symmetric-character fixtures at every tested width; two-eye checks for `small_eyes` at 1.8 cm and `char_transparent` at 3.0/3.6 cm; minimum contrast between `char_transparent` foreground palette colours and its synthetic background.
+
+### Measured before/after at identical widths
+
+Side-by-side images (previous `a323297` on top, updated on bottom; original source and four roles shown) are in `docs/narrow-width/compare-*.png`:
+
+| Fixture / width | `a323297` | Updated |
 | --- | --- | --- |
-| `char_transparent` 3.0 cm | Recognizable/Minimalist/Easy keep 0/2 eyes | Recognizable/Minimalist/Easy keep 2/2 eyes; symmetric face silhouette (100%) |
-| `mushroom_flat` 3.6 cm | 3 colours, pale house merged with background, recognizability dominated by red block/stem | 5 colours; pale wall + dark/brown details + red cap restored; enclosed opening detail retained; house/roof silhouette recovered |
-| `mushroom_flat` 3.0 cm | 3–4 colours, no pale house fill | 5 colours including pale fill; cap+house structure visible |
-| `logo_ring` 2.4 / 3.6 cm | Easy could split ring into two disconnected arcs | Outline-retention gate keeps ring outline in Easy; four distinct same-grid interpretations remain |
-| `character` 2.4 cm | Easy had 0 enclosed details | Easy keeps 2/2 eyes; recognizable/minimalist symmetric |
-| Audit matrix (11 sources × 5 widths) | 4 distinct candidates required per row | 55/55 rows, 0 rows with fewer than four distinct same-grid candidates, palette budgets respected |
+| `small_eyes` 1.8 cm (5×6) | 1 eye / asymmetric notch; occupancy symmetry 0.83; `details 1` | Two symmetric enclosed eyes; occupancy symmetry 1.00; `details 2` |
+| `char_transparent` 3.0 cm (10×10) | 4 colours incl. near-invisible `#1a1e23` shoulders on `#111111`; 2 eyes | 3 colours incl. visible grey `#82807a` shoulders; 2 eyes; exact symmetry; all fg RGB distances from bg ≥ 190 |
+| `char_transparent` 1.8 cm (6×6) | Dark shoulders merge with background; 4 colours | Visible grey shoulders; 3 colours; exact symmetry |
+| `char_transparent` 1.5 cm (5×5) | Dark shoulders merge with background; 4 colours | Visible grey shoulders; 3 colours; exact symmetry (still a very coarse silhouette) |
+| `mushroom_flat` 2.4 cm (10×8) | Occupancy symmetry 0.75; cross-like asymmetric candidate; `featureRecall 0.2` | Occupancy symmetry 1.00; symmetric red cap + grey-blue windows/door; `featureRecall 0.4`; 4 colours |
+| `mushroom_flat` 3.6 cm (14×12) | Occupancy symmetry 0.94; 5 colours; details 1 | Exact symmetry; silhouette loss 0.581→0.567; still limited (see below) |
+| `character` 3.6 cm (12×12) | 2 eyes; 2 colours; exact occupancy symmetry | Same measurable counts; symmetric label/occupancy checks retained |
+| Audit matrix (11 sources × 5 widths = 55 rows) | 55/55 rows, four distinct same-grid candidates | 55/55 rows, four distinct same-grid candidates, palette budgets respected; stricter symmetry/eye/contrast checks pass |
 
 ### Honest remaining limits
 
-* At 1.5 cm (5 base strings) faces, logos and detailed illustrations still cannot be reliably recognizable; candidates are distinct narrow interpretations and the UI reports detail loss instead of forcing a wider bracelet.
-* `char_transparent` at 2.4 cm has a face only about four knots wide; adjacent eye cells have no non-touching source-supported pair, so the clean silhouette is kept without inventing eye positions.
-* A detailed illustration (independent Great Wave holdout) remains abstract at 2.4 cm; silhouette/mass posterisation is still not semantic recognition.
-* Very small 2.4 cm conversion of the low-contrast flat illustration still has less palette resolution than 3.0/3.6 cm.
-* All colour/detail checks are geometric/automated aids plus visual inspection; they are not a claim of universal recognizability.
+- **No user-specific validation:** without the actual problematic image and the manually corrected pattern, the exact user case is not reproduced or confirmed fixed. Those files are required for a definitive side-by-side comparison.
+- **1.5–1.8 cm (4–6 knots across) is physically too coarse** for detailed characters: eyes, ears, arms and thin lines cannot all survive. The updated results are cleaner, symmetric simplified silhouettes, not faithful portraits.
+- **`mushroom_flat` at 3.6 cm remains imperfect:** the 5-colour budget cannot keep background, red cap, dark outline, pale wall, blue windows and brown door simultaneously; the result is a blocky interpretation, not a high-fidelity illustration.
+- **Complex photographs/illustrations** (e.g. the independent Great Wave holdout) remain abstract at narrow widths; automated geometric/detail checks are aids, not proof of universal recognizability.
+- The four candidates still share the exact requested grid and palette budget; no forced widening, no source/immutable-master mutation, no cumulative resampling.
 
-## 2. Pattern editor repair tools
+## 3. Validation and deployment notes
 
-`DraftPatternEditor` keeps all existing drawing/erase/fill/pick/pan, undo/redo, zoom, palette/add-colour, lossless session recovery and apply/cancel behavior, and adds:
-
-* **Mirror drawing toggles** (`Mirror ↔`, `Mirror ↕`, both combinable): draw/erase/fill strokes mirror across the centre axis; dashed guides show active axes.
-* **Remove stray knots**: removes isolated foreground knots with no orthogonal foreground neighbour; button shows how many are detected.
-* **Fill single-knot gaps**: fills background knots enclosed on four sides with the dominant neighbour colour.
-* **Copy left half → right**: one-click symmetry repair for asymmetric low-resolution output.
-* **Show edits**: orange outlines mark every cell changed from the generated motif, and a status counter reports edited knots.
-* **Coordinates + changed-cell status** and undoable quick actions; every quick repair goes through the normal history stack.
-
-Verified in `scripts/test-editor.mjs`: mirror X/Y drawing and mirrored pixels, undo restoration, copy-left symmetry, stray removal, four-neighbour gap fill, edit overlay toggle, zoom/fit, apply edits, no horizontal overflow at 390 px.
-
-## 3. Navigable weaving coach and Weaving vs Preview modes
-
-### Plan-derived navigation (`src/core/coach-nav.ts`)
-
-* Event model built only from the real `Plan`: first knot, row turns/direction changes, new colours, reused colours, interior switches, edge switches and finishing; colour switches are also indexed for previous/next navigation.
-* Row/knot and pattern-cell mapping target the actual knot index/order (`knotIndexAt`, `knotIndexAtCell`).
-* Standard Alpha and Flat Alpha are derived from `plan.colorSwitch` and the knot's actual `tuckPrevious` state: Flat Alpha interior switches show the tuck move between half-hitches; Flat Alpha edge switches are marked ordinary and never include a tuck; Standard Alpha never shows a tuck.
-* Unit test (`tests/engine.test.ts`: `coach navigation derives events...`) builds a real three-colour bracelet with row-direction changes, edge/interior switches, reused/new colours and both Standard and Flat plans, and verifies event tags, targets, switch order and tuck/ordinary behavior.
-
-### Coach UI (`src/ui/Weave.tsx`)
-
-* **Two explicit modes**
-  * **Weaving mode**: cursor follows real saved progress; `Next knot`/step actions persist exact knot, action and half-hitch phase automatically; the saved progress location is shown in the mode bar.
-  * **Preview / Practice mode**: direct navigation opens this mode without writing project progress. It shows a prominent banner with the saved real position, a primary **Return to my weaving** action and a **Set my progress here** action when the cursor differs from saved weaving.
-* **Direct navigation controls** (compact jump bar under the location strip): previous/next row, previous/next knot, previous/next colour switch, and **Jump…**; all navigation preserves progress and enters Preview mode.
-* **Jump panel**
-  * Jump to a specific row and knot-in-row.
-  * Interactive **Pattern preview** map of every knot cell; tapping any cell opens that exact knot in Preview mode.
-  * Compact filterable **Important events** list (First knot, Row turn, New color, Reused color, Interior switch, Edge switch, Finishing).
-  * Jumping to a switch opens the full thread-state card and its complete step-by-step movement list; Flat Alpha interior vs ordinary edge wording is explicit.
-* **Weaving-mode progress rules**: demo stepping in Preview never persists; visibility changes in Preview persist only the saved real snapshot; reloading a page while Previewing returns to the exact saved weaving knot/action/hitch phase. **Set my progress here** always requires confirmation, explains whether earlier knots will be marked complete and that skipped knots are not verified (or that later knots will not count until woven again), and only then updates saved progress and returns to Weaving mode. Progress is never silently advanced by jumping.
-
-### Validation
-
-* `node scripts/test-coach.mjs`: seeds a real three-colour 8×7 bracelet for Standard Alpha and Flat Alpha. Verifies next/previous switch jumps, pattern-map tap, row/knot jump, event filters/counts, finishing preview, exact restoration of saved action on return, reload during preview, confirmation cancel/accept for **Set my progress here** (forward and backward), no progress writes during preview/demo stepping, Flat Alpha interior tuck vs ordinary edge switch, Standard Alpha no tuck, 320/390 layout without overflow, and zero page errors.
-* Existing full browser regression suite (`node scripts/test-browser.mjs`) passes, including the existing coach persistence/switch checks, offline PWA, dark mode, Persian RTL, saved projects, manual-edit round trips and the accepted simulator.
-* `node scripts/test-features.mjs`, `node scripts/test-editor.mjs`, `node scripts/pattern-audit.mjs`, `npm test` (34 tests) and `npm run typecheck` pass.
-
-## Verified vs not
-
-All physical dimensions and thread consumption remain estimates until physically checked with a woven sample. No physical weaving validation, clinical/anatomical validation or security audit is claimed; Mimosa's pre-commit scan remained incomplete.
+- `npm run typecheck`, `npm test` (34 tests), `scripts/test-features.mjs`, `scripts/test-coach.mjs`, `scripts/test-coach-continuous.mjs`, `scripts/test-editor.mjs`, `scripts/pattern-audit.mjs` and `scripts/test-browser.mjs` pass.
+- Physical dimensions and thread lengths remain estimates until checked with a real woven sample. No clinical/anatomical validation or security audit is claimed; the Mimosa pre-commit scan remains incomplete.

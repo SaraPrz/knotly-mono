@@ -11,7 +11,7 @@ import { withStrategies, type PatternStrategy, type ProtectedPoint } from './nar
 import { generateNarrowCandidates } from './shape-reduce';
 import type { Motif, Orientation } from './types';
 
-export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number; strategy?: PatternStrategy };
+export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number; strategy?: PatternStrategy; symmetry?: number; symmetryApplied?: boolean; maskUsed?: boolean; featureTotal?: number; featureKept?: number };
 export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; previous: Candidate; topology?: Candidate; closest?: Candidate; simplified?: Candidate; easyWeave?: Candidate; sourceDetailCount?: number; sourceFeatures?: {kind:'hole'|'mark'|'thin';nx:number;ny:number;color:string}[]; all: Candidate[]; backgroundWarning?: string };
 type Reference = ShapeReference & {bgRemovedPx:number};
 function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
@@ -151,7 +151,7 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
         topology:topo.detected?topo:null,protectedPoints,closest:closestMasked,
       });
       for(const nc of narrowRaw){
-        const candidate:Candidate={id:nc.id,motif:nc.motif,bgRemovedPx:masked.patterns[0]?.bgRemovedPx??0,...evaluate(nc.motif,r,orientation)};
+        const candidate:Candidate={id:nc.id,motif:nc.motif,bgRemovedPx:masked.patterns[0]?.bgRemovedPx??0,symmetry:nc.symmetry,symmetryApplied:nc.symmetryApplied,maskUsed:nc.maskUsed,featureTotal:nc.featureTotal,featureKept:nc.featureKept,...evaluate(nc.motif,r,orientation)};
         topologyLosses(candidate,topo,p.w);
         all.push(candidate);
       }
@@ -233,7 +233,7 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
   });
   const narrowList:Candidate[]=[];
   for(const nc of narrowRaw){
-    const candidate:Candidate={id:nc.id,motif:nc.motif,bgRemovedPx:manualConvert.bgRemovedPx,...evaluate(nc.motif,r,orientation)};
+    const candidate:Candidate={id:nc.id,motif:nc.motif,bgRemovedPx:manualConvert.bgRemovedPx,symmetry:nc.symmetry,symmetryApplied:nc.symmetryApplied,maskUsed:nc.maskUsed,featureTotal:nc.featureTotal,featureKept:nc.featureKept,...evaluate(nc.motif,r,orientation)};
     all.push(candidate);narrowList.push(candidate);
   }
   if(topo.detected){for(const c of all)topologyLosses(c,topo,p.w);topologyLosses(baseline,topo,p.w);}

@@ -69,6 +69,7 @@ function buildSubjectPalette(
   originalBg: number,
   budget: number,
   featureColors: string[],
+  syntheticBg: boolean,
 ): string[] {
   const bgHex = originalPalette[originalBg] ?? originalPalette[0] ?? '#ffffff';
   const bgLab = hexToLab(bgHex);
@@ -79,16 +80,15 @@ function buildSubjectPalette(
   const add = (hex: string, minDist = 0.04) => {
     if (out.length >= maxColors) return false;
     const lab = hexToLab(hex);
-    if (labDist(lab, bgLab) < 0.025) return false;
+    // A synthetic/replaced background is not part of the artwork. Never keep
+    // a foreground thread colour that is visually indistinguishable from it,
+    // otherwise dark parts of transparent characters vanish into the ground.
+    if (labDist(lab, bgLab) < (syntheticBg ? 0.12 : 0.025)) return false;
     if (labs.some((l) => labDist(l, lab) < minDist)) return false;
     out.push(hex);
     labs.push(lab);
     return true;
   };
-  // Preserve the converter's active foreground palette and large flat fills
-  // before considering feature/extra clusters.
-  for (let i = 0; i < originalPalette.length; i++) if (i !== originalBg) add(originalPalette[i], 0.055);
-  if (out.length >= maxColors) return out;
 
   const points: Lab[] = [];
   const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
@@ -99,24 +99,48 @@ function buildSubjectPalette(
     if (fgMask && !fgMask[s]) continue;
     const r = reduced[si], g = reduced[si + 1], b = reduced[si + 2];
     points.push(rgbToOklab([r, g, b]));
+    // Only fully opaque pixels contribute to flat-colour votes; edge
+    // anti-aliasing blends with transparency and invents grey thread colours.
+    if (reduced[si + 3] < 250) continue;
     const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
     const bucket = buckets.get(key);
     if (bucket) { bucket.n++; bucket.r += r; bucket.g += g; bucket.b += b; }
     else buckets.set(key, { n: 1, r, g, b });
   }
   if (points.length < 4) return out;
-  // Flat-colour artwork has large exact-colour regions; preserve those crisp
-  // fills before falling back to clustering for gradients/photos.
   const frequent = [...buckets.values()]
-    .filter((b) => b.n / points.length >= 0.02)
+    .filter((b) => b.n / Math.max(1, points.length) >= 0.025)
     .sort((a, b) => b.n - a.n);
-  for (const b of frequent) {
-    if (out.length >= maxColors) break;
-    add(rgbToHex([Math.round(b.r / b.n), Math.round(b.g / b.n), Math.round(b.b / b.n)]), 0.055);
-  }
-  for (const hex of featureColors) {
-    if (out.length >= maxColors) break;
-    add(hex, 0.055);
+
+  const addOriginal = () => {
+    for (let i = 0; i < originalPalette.length; i++) {
+      if (i === originalBg) continue;
+      if (out.length >= maxColors) return;
+      add(originalPalette[i], 0.055);
+    }
+  };
+  const addFrequent = () => {
+    for (const b of frequent) {
+      if (out.length >= maxColors) return;
+      add(rgbToHex([Math.round(b.r / b.n), Math.round(b.g / b.n), Math.round(b.b / b.n)]), 0.055);
+    }
+  };
+  const addFeatures = () => {
+    for (const hex of featureColors) {
+      if (out.length >= maxColors) return;
+      add(hex, 0.055);
+    }
+  };
+  // On a synthetic/replaced background, exact flat subject fills are more
+  // trustworthy than a global quantizer's edge-blended palette entries.
+  if (syntheticBg) {
+    addFrequent();
+    addFeatures();
+    addOriginal();
+  } else {
+    addOriginal();
+    addFrequent();
+    addFeatures();
   }
   if (out.length >= maxColors) return out;
   const k = Math.max(1, Math.min(6, maxColors - 1));
@@ -336,6 +360,17 @@ function selectShapeMask(
     }
     mask = pickMask(scores);
   }
+  const mirrorOf = (ci: number) => {
+    const x = ci % w, y = Math.floor(ci / w);
+    return y * w + (w - 1 - x);
+  };
+  const symmetrizeMask = () => {
+    if (!symmetryApplied) return;
+    for (let y = 0; y < h; y++) for (let x = 0; x < Math.floor(w / 2); x++) {
+      const a = y * w + x, b = y * w + (w - 1 - x);
+      if (mask[a] !== mask[b]) mask[a] = mask[b] = Math.max(mask[a], mask[b]);
+    }
+  };
   // Source-supported feature cells are protected from the noise cleanup so an
   // eye or highlight is never filled in before it can be locked.
   const protectedCells = new Set<number>();
@@ -363,6 +398,7 @@ function selectShapeMask(
       if (copy[i] === 0 && fg4 === 3 && role !== 'recognizable' && w >= 4 && h >= 4) mask[i] = 1;
     }
   }
+  symmetrizeMask();
   const lockedFg = new Uint8Array(cells);
   const lockedBg = new Uint8Array(cells);
   const markColor = new Map<number, number>();
@@ -381,48 +417,6 @@ function selectShapeMask(
   // supported neighbour (cov >= 0.14) rather than inventing a large new shape.
   const holePlacements: { f: ShapeFeature; ci: number }[] = [];
   const minHoleSamples = Math.max(0.5, SAMPLE * SAMPLE * 0.035);
-  for (const f of features.filter((x) => x.kind === 'hole')) {
-    let placed = false;
-    const ordered = [...new Set([f.cell, ...f.cells])].filter((ci) => ci >= 0 && ci < cells);
-    for (const ci of ordered) {
-      const x = ci % w, y = Math.floor(ci / w);
-      if (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1) continue;
-      if (holeSamples[ci] < minHoleSamples) continue;
-      if (lockedFg[ci] || lockedBg[ci] || markColor.has(ci)) continue;
-      const previous = mask[ci];
-      const added: number[] = [];
-      mask[ci] = 0;
-      let fgN = orth(ci).filter((n) => mask[n] === 1).length;
-      if (fgN < 2) {
-        const options = orth(ci).filter((n) => !mask[n] && !lockedBg[n]).sort((a, b) => cov[b] - cov[a]);
-        for (const n of options) {
-          if (fgN >= 2) break;
-          if (cov[n] < 0.14) break;
-          mask[n] = 1;
-          added.push(n);
-          fgN++;
-        }
-      }
-      if (fgN >= 2 && holeIsIntact(mask, w, h, ci, 0)) {
-        lockedBg[ci] = 1;
-        holePlacements.push({ f, ci });
-        placed = true;
-        break;
-      }
-      mask[ci] = previous;
-      for (const n of added) mask[n] = 0;
-    }
-    if (placed) kept++;
-  }
-  // Two separate eye-like holes landing on touching knots merge into a large
-  // notch. Try source-supported alternatives first; mirror-symmetric sources
-  // may only move both eyes to a symmetric non-touching pair. If no separated
-  // placement exists, drop those locks and keep the silhouette intact.
-  const mirrorOf = (ci: number) => {
-    const x = ci % w, y = Math.floor(ci / w);
-    return y * w + (w - 1 - x);
-  };
-  const adjacency = (ci: number): boolean => orth(ci).some((n) => lockedBg[n]);
   const carveHole = (ci: number): boolean => {
     const x = ci % w, y = Math.floor(ci / w);
     if (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1) return false;
@@ -449,6 +443,28 @@ function selectShapeMask(
     for (const n of added) mask[n] = 0;
     return false;
   };
+  for (const f of features.filter((x) => x.kind === 'hole')) {
+    let placed = false;
+    const ordered = [...new Set([f.cell, ...f.cells])].filter((ci) => ci >= 0 && ci < cells);
+    if (ordered.some((ci) => lockedBg[ci])) {
+      placed = true;
+    } else {
+      for (const ci of ordered) {
+        if (holeSamples[ci] < minHoleSamples) continue;
+        if (carveHole(ci)) {
+          holePlacements.push({ f, ci });
+          placed = true;
+          break;
+        }
+      }
+    }
+    if (placed) kept++;
+  }
+  // Two separate eye-like holes landing on touching knots merge into a large
+  // notch. Try source-supported alternatives first; mirror-symmetric sources
+  // may only move both eyes to a symmetric non-touching pair. If no separated
+  // placement exists, drop those locks and keep the silhouette intact.
+  const adjacency = (ci: number): boolean => orth(ci).some((n) => lockedBg[n]);
   const attemptedPairs = new Set<string>();
   for (const p of holePlacements) {
     if (!lockedBg[p.ci] || !adjacency(p.ci)) continue;
@@ -518,6 +534,26 @@ function selectShapeMask(
       mask[ci] = 1;
     }
   }
+  if (symmetryApplied) {
+    // Mirror any single-sided eye/hole to its symmetric partner; if that is
+    // impossible, drop the lone notch instead of leaving an asymmetric face.
+    for (let ci = 0; ci < cells; ci++) {
+      if (!lockedBg[ci]) continue;
+      const mi = mirrorOf(ci);
+      if (mi === ci || lockedBg[mi]) continue;
+      if (holeSamples[mi] >= Math.max(0.25, minHoleSamples * 0.5) && carveHole(mi)) continue;
+      lockedBg[ci] = 0;
+      mask[ci] = 1;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < Math.floor(w / 2); x++) {
+      const a = y * w + x, b = y * w + (w - 1 - x);
+      if (lockedBg[a] !== lockedBg[b]) {
+        if (lockedBg[a]) { lockedBg[a] = 0; mask[a] = 1; }
+        if (lockedBg[b]) { lockedBg[b] = 0; mask[b] = 1; }
+      }
+      if (mask[a] !== mask[b]) mask[a] = mask[b] = Math.max(mask[a], mask[b]);
+    }
+  }
   // Marks (highlights, eyes/stars with own colour): keep one source-supported cell.
   const occupied = new Set<number>();
   for (const f of features.filter((x) => x.kind === 'mark')) {
@@ -539,6 +575,7 @@ function selectShapeMask(
     markColor.set(chosen, f.colorIndex);
     kept++;
   }
+  symmetrizeMask();
   // Keep at least one source mark/hole or a valid silhouette cell.
   let any = 0;
   for (const v of mask) any += v;
@@ -671,6 +708,21 @@ function maskCandidate(
     if (best >= 0 && i < m.cells.length) m.cells[i] = best;
   };
   for (const [i, src] of locked) restoreMark(final, i, src);
+  if (symmetryApplied) {
+    for (let y = 0; y < final.h; y++) for (let x = 0; x < Math.floor(final.w / 2); x++) {
+      const i = y * final.w + x, j = y * final.w + (final.w - 1 - x);
+      if (final.cells[i] === final.bg || final.cells[j] === final.bg) continue;
+      if (final.cells[i] === final.cells[j]) continue;
+      if (locked.has(i) || locked.has(j)) continue;
+      let bestSrc = reduced.kept[0] ?? input.bg, bestN = -1;
+      for (const src of reduced.kept) {
+        const n = counts[i * K + src] + counts[j * K + src];
+        if (n > bestN) { bestN = n; bestSrc = src; }
+      }
+      const lab = reduced.kept.indexOf(bestSrc) + 1;
+      if (lab > 0) { final.cells[i] = lab; final.cells[j] = lab; }
+    }
+  }
   // Role-specific final shaping.
   if (role === 'minimalist') {
     // A bolder/cleaner silhouette: erase tiny non-feature foreground islands.
@@ -821,7 +873,7 @@ export function generateNarrowCandidates(input: ShapeReduceInput): NarrowCandida
   // quantizer merged them with the background) before classifying pixels.
   const featureColors = (input.topology?.features ?? []).filter((f) => f.kind === 'mark').map((f) => f.color);
   const paletteMask = fgMask ? Uint8Array.from(fgMask, (v, i) => (v || paleFill[i] ? 1 : 0)) : null;
-  const enhancedPalette = buildSubjectPalette(reduced, RW, RH, paletteMask, input.palette, input.bg, input.colors, featureColors);
+  const enhancedPalette = buildSubjectPalette(reduced, RW, RH, paletteMask, input.palette, input.bg, input.colors, featureColors, transparentShare > 0.02);
   if (enhancedPalette.length > 1) {
     input = { ...input, palette: enhancedPalette, bg: 0 };
   }
