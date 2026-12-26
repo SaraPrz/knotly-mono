@@ -16,7 +16,8 @@ import { downloadBlob, canvasToBlob } from '../core/render';
 import { colorName } from '../core/color';
 import { wovenLength } from '../core/compose';
 import { WristFit, type WidthChoice } from './WristFit';
-import { SetupDiagram } from './SetupDiagram';
+import { PreparationGuide } from './PreparationGuide';
+import { FinishingGuide } from './FinishingGuide';
 import { ActualSize } from './ActualSize';
 import { deriveProjectStage, projectStageLabel } from '../core/project-stage';
 
@@ -304,15 +305,7 @@ function ProjectInner({ proj }: { proj: Project }) {
               <label className={prepared.includes('tools')?'done':''}><input type="checkbox" checked={prepared.includes('tools')} onChange={()=>tick('tools')} data-testid="material-tools"/><Icon name="ruler"/><span>{lang==='fa'?'قیچی، متر و چسب یا تخته‌شاسی':'Scissors, ruler and tape or clipboard'}</span></label>
               <label className={prepared.includes('setup')?'done':''}><input type="checkbox" checked={prepared.includes('setup')} onChange={()=>tick('setup')} data-testid="material-setup"/><Icon name="spool"/><span>{lang==='fa'?'نخ‌های پایه را به ترتیب ثابت کرده‌ام':'Base strings secured and arranged'}</span></label>
             </div>
-            <SetupDiagram baseCount={plan.cols} baseColor={plan.palette[plan.baseColor]} workingColor={plan.palette[firstKnot?.color ?? 1] ?? plan.palette[1] ?? plan.palette[0]} fa={lang==='fa'}/>
-            <details className="guided-disclosure" open>
-              <summary>{lang==='fa'?'چیدمان و اولین گره':'Setup & first knot'}</summary>
-              <ol className="project-setup-mini">
-                <li><b>{lang==='fa'?'ثابت کن':'Anchor'}</b><span>{lang==='fa'?`هر ${n(plan.cols)} نخ پایه را با چسب یا سنجاق کنار هم ثابت کن؛ نخ پایه ۱ سمت چپ است.`:`Tape or pin all ${n(plan.cols)} base threads together; base thread 1 is on your left.`}</span></li>
-                <li><b>{lang==='fa'?'نگه دار':'Hold'}</b><span>{firstKnotInfo ? firstKnotInfo.holdText : (lang==='fa'?'نخ پایه ۱ را صاف و کشیده نگه دار.':'Hold base thread 1 straight and taut.')}</span></li>
-                <li><b>{lang==='fa'?'حرکت بده':'Move'}</b><span>{firstKnotInfo ? firstKnotInfo.moveText : (lang==='fa'?'نخ گره‌زن را از روی پایه رد کن، از زیر و داخل حلقه بیاور و محکم بکش.':'Move the working colour over the base, under and through the loop, then pull snug.')}</span></li>
-              </ol>
-            </details>
+            <PreparationGuide plan={plan} meas={meas} lang={lang} firstInfo={firstKnotInfo} compact/>
             <details className="guided-disclosure">
               <summary>{lang==='fa'?'نکته‌های طول نخ و راهنماها':'Thread lengths & extra help'}</summary>
               <p className="muted small">{lang==='fa'?'هر رنگ گره‌زن یک نخ بلند است. اگر کلاف کوتاه‌تر بود، یک تکه جدید را با ۶ سانتی‌متر هم‌پوشانی پشت کار وصل کن.':'Each working colour is one long thread. If your skein is shorter, join a new piece at the back with a 6 cm overlap.'}</p>
@@ -349,6 +342,7 @@ function ProjectInner({ proj }: { proj: Project }) {
               <div><span>{lang==='fa'?'گره‌های زده‌شده':'Knots tied'}</span><b dir="ltr">{n(plan.knots.length)} / {n(plan.knots.length)}</b></div>
               <div><span>{lang==='fa'?'اندازه':'Size'}</span><b dir="ltr">{n(d.spec.achievableWidthCm,1)} × {n(d.spec.wovenLengthCm,1)} cm</b></div>
             </div>
+            <FinishingGuide plan={plan} grid={comp.grid} bracelet={b} spec={d.spec} lang={lang}/>
             <div className="stage-actions">
               <Btn kind="primary" block icon="spool" onClick={startWeaving} data-testid="start-weaving">{t('reviewWeaving')}</Btn>
               <Btn kind="ghost" block icon="plus" onClick={() => go('create')}>{lang==='fa'?'دستبند جدید':'Start a new bracelet'}</Btn>

@@ -78,7 +78,7 @@ const en = {
   d_threads: 'Thread types', d_floss: '6-strand floss', d_perle: 'Perle cotton', d_skein: 'label', d_skeinLab: 'Skein', d_prep: 'Preparing threads', d_tape: 'tape', d_prepLab: 'Base strings + leading strings, knotted at the top',
   d_candy: 'Candy stripe', d_fRow: 'F F F →', d_candyLab: 'Each row: leftmost string ties F knots to the right', d_chevron: 'Chevron', d_chevronLab: 'Both halves knot towards the middle',
   d_alpha: 'Alpha structure', d_edge: 'Straight edge turn', d_edgeLab1: 'End of → row: FB on the last base string,', d_edgeLab2: 'start of ← row: FB again on the same string.', d_edgeLab3: 'The left edge does the same with BF.',
-  d_new: 'Adding a thread', d_tail: 'tail behind', d_newLab: 'first knot', d_switch: 'Switching colours', d_switchLab1: 'Old colour joins the bundle along the base string,', d_switchLab2: 'new colour ties the knot.',
+  d_new: 'Adding a thread', d_tail: 'tail behind', d_newLab: 'first knot', d_switch: 'Switching colours', d_switchLab1: 'Old colour moves behind the work and out of the knot,', d_switchLab2: 'new colour ties both half-hitches.',
   d_carry: 'Carrying threads', d_carryIn1: 'knot wraps base string', d_carryIn2: 'and carried threads', d_carryFl1: 'float across the back', d_carryFl2: '(keep floats short)',
   d_tension: 'Tension', d_loose: 'Too loose', d_good: 'Even', d_tight: 'Too tight', d_closures: 'Closures', d_mistakes: 'Undoing a knot', d_undoLab: 'Loosen the loop with a pin, then pull the string out',
 };
@@ -163,7 +163,7 @@ const fa: Partial<Record<keyof typeof en, string>> = {
   d_threads: 'انواع نخ', d_floss: 'نخ گلدوزی ۶ لا', d_perle: 'نخ پرله', d_skein: 'برچسب', d_skeinLab: 'کلاف', d_prep: 'آماده کردن نخ‌ها', d_tape: 'چسب', d_prepLab: 'نخ‌های پایه و گره‌زن که بالا گره خورده‌اند',
   d_candy: 'راه‌راه مورب', d_fRow: 'F F F →', d_candyLab: 'هر ردیف: چپ‌ترین نخ به سمت راست گره F می‌زند', d_chevron: 'هفتی', d_chevronLab: 'هر دو نیمه به سمت وسط گره می‌زنند',
   d_alpha: 'ساختار آلفا', d_edge: 'برگشت لبه صاف', d_edgeLab1: 'پایان ردیف →: گره FB روی آخرین نخ پایه،', d_edgeLab2: 'شروع ردیف ←: دوباره FB روی همان نخ.', d_edgeLab3: 'لبه چپ هم همین کار را با BF می‌کند.',
-  d_new: 'افزودن نخ', d_tail: 'دنباله پشت کار', d_newLab: 'اولین گره', d_switch: 'تعویض رنگ', d_switchLab1: 'رنگ قبلی کنار نخ پایه به دسته می‌پیوندد،', d_switchLab2: 'رنگ جدید گره را می‌زند.',
+  d_new: 'افزودن نخ', d_tail: 'دنباله پشت کار', d_newLab: 'اولین گره', d_switch: 'تعویض رنگ', d_switchLab1: 'رنگ قبلی پشت کار و بیرون از گره می‌رود،', d_switchLab2: 'رنگ جدید هر دو نیم‌گره را می‌زند.',
   d_carry: 'حمل نخ‌ها', d_carryIn1: 'گره دور نخ پایه', d_carryIn2: 'و نخ‌های حمل‌شونده', d_carryFl1: 'شناور در پشت کار', d_carryFl2: '(شناورها را کوتاه نگه دارید)',
   d_tension: 'کشش', d_loose: 'خیلی شل', d_good: 'یکنواخت', d_tight: 'خیلی سفت', d_closures: 'روش‌های بستن', d_mistakes: 'باز کردن گره', d_undoLab: 'حلقه را با سنجاق شل کنید و نخ را بیرون بکشید',
 };

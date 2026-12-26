@@ -4,7 +4,8 @@ import { DEFAULT_CALIBRATION, defaultBracelet } from '../core/compose';
 import { fromAscii } from '../core/gridops';
 import { colorSwitchInfo, type ColorSwitchInfo } from '../core/instructions';
 import type { Plan } from '../core/types';
-import { SwitchDiagram } from '../ui/SwitchDiagram';
+import { knotThreadContext } from '../core/instruction-model';
+import { SwitchDiagram, SwitchPlayer } from '../ui/SwitchDiagram';
 import { useStore } from '../ui/store';
 
 export type SwitchTechnique = 'standard' | 'flat';
@@ -36,7 +37,7 @@ function labPlan(flat: boolean): Plan {
   ).plan;
 }
 
-function pickSwitch(plan: Plan, mode: SwitchMode, lang: 'en' | 'fa'): { info: ColorSwitchInfo } | null {
+function pickSwitch(plan: Plan, mode: SwitchMode, lang: 'en' | 'fa'): { info: ColorSwitchInfo; knotIndex: number } | null {
   const changes = plan.knots.filter((k) => k.colorChange && k.prevColor !== null);
   const edge = changes.filter((k) => k.edge);
   const interior = changes.filter((k) => !k.edge);
@@ -47,7 +48,7 @@ function pickSwitch(plan: Plan, mode: SwitchMode, lang: 'en' | 'fa'): { info: Co
       : interiorTuck[0] ?? interior[0] ?? changes[0];
   if (!knot) return null;
   const info = colorSwitchInfo(plan, knot, lang);
-  return info ? { info } : null;
+  return info ? { info, knotIndex: knot.i } : null;
 }
 
 /** A real-plan colour-switch lab: compare Standard vs Flat Alpha, edge vs
@@ -80,6 +81,14 @@ export function SwitchLab({
   const [tState, setT] = useState<SwitchTechnique>(initialTechnique);
   const [mState, setM] = useState<SwitchMode>(initialMode);
   const [phase, setPhase] = useState(0);
+  const [labView, setLabView] = useState<'front' | 'back'>('front');
+  const [labPlaying, setLabPlaying] = useState(false);
+  const labTimer = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!labPlaying) return;
+    labTimer.current = window.setInterval(() => setPhase((p) => (p >= 3 ? (setLabPlaying(false), 3) : p + 1)), 1400);
+    return () => { if (labTimer.current) window.clearInterval(labTimer.current); };
+  }, [labPlaying]);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const tech = technique ?? tState;
   const currentMode = mode ?? mState;
@@ -97,6 +106,8 @@ export function SwitchLab({
   const plan = plans[tech];
   const sw = useMemo(() => pickSwitch(plan, currentMode, fa ? 'fa' : 'en'), [plan, currentMode, fa]);
   const info = sw?.info ?? null;
+  const inactive = useMemo(() => (sw ? (knotThreadContext(plan, sw.knotIndex)?.inactive ?? []) : []), [plan, sw]);
+  const flatPhaseKeys = ['liftOld', 'firstHitch', 'tuck', 'finished'] as const;
   const base = plan.palette[plan.baseColor];
   const oldColor = info?.from !== null && info?.from !== undefined ? plan.palette[info.from] : '#9b9183';
   const newColor = info ? plan.palette[info.to] : plan.palette[1];
@@ -127,8 +138,8 @@ export function SwitchLab({
           ? 'در آلفای تخت، فقط تعویض داخلی نخ قبلی را بین دو نیم‌گره گیر می‌اندازد.'
           : 'In Flat Alpha, only an interior switch traps the old thread between the two half-hitches.')
       : (fa
-          ? 'در آلفای معمولی، نخ قبلی کنار نخ پایه پنهان می‌شود و نخ جدید هر دو نیم‌گره را می‌زند.'
-          : 'In Standard Alpha, the old thread is hidden beside the base; the new thread ties both half-hitches.');
+          ? 'در آلفای معمولی، نخ قبلی پشت کار و بیرون از گره جدید می‌رود؛ نخ جدید هر دو نیم‌گره را می‌زند.'
+          : 'In Standard Alpha, the old thread moves behind the work and out of the new knot; the new thread ties both half-hitches.');
 
   return (
     <section className={`switch-lab ${className}`} data-testid="switch-lab" data-technique={tech} data-mode={currentMode} data-phase={flatInterior ? phase : ''}>
@@ -150,49 +161,17 @@ export function SwitchLab({
       {flatInterior ? (
         <>
           <div className="switch-lab-stage" data-testid="lab-phase-stage">
-            <svg viewBox="0 0 360 230" className="lab-phase-svg" role="img" aria-label={p.title} style={{ direction: 'ltr' }}>
-              <defs>
-                <marker id={`lpa-${uid}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor" /></marker>
-                <filter id={`lps-${uid}`} x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="1.5" floodOpacity=".28" /></filter>
-              </defs>
-              <line x1="180" y1="26" x2="180" y2="206" stroke={base} strokeWidth="11" strokeLinecap="round" opacity=".9" />
-              <line x1="180" y1="26" x2="180" y2="206" stroke="rgba(0,0,0,.14)" strokeWidth="1" />
-              <text x="180" y="222" textAnchor="middle" className="lab-label">{fa ? `پایه ${info?.base ?? 1}` : `base ${info?.base ?? 1}`}</text>
-              {phase === 0 && <>
-                <path d="M42 112 C88 108 118 88 146 62" fill="none" stroke={oldColor} strokeWidth="10" strokeLinecap="round" />
-                <path d="M318 118 C274 116 236 110 204 104" fill="none" stroke={newColor} strokeWidth="9" strokeLinecap="round" strokeDasharray="7 5" />
-                <text x="34" y="92" className="lab-label" fill={oldColor}>{oldLetter}</text>
-                <text x="324" y="102" className="lab-label" fill={newColor}>{newLetter}</text>
-                <path d="M96 72 C106 54 120 48 136 46" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="4 4" markerEnd={`url(#lpa-${uid})`} opacity=".65" />
-              </>}
-              {phase === 1 && <>
-                <path d="M42 78 C90 80 118 72 146 62" fill="none" stroke={oldColor} strokeWidth="9" strokeLinecap="round" opacity=".75" strokeDasharray="6 4" />
-                <path d="M320 128 C266 122 218 114 184 108 C150 102 130 114 132 140 C134 164 158 174 194 164 C224 156 248 142 270 132" fill="none" stroke={newColor} strokeWidth="10" strokeLinecap="round" />
-                <text x="34" y="68" className="lab-label" fill={oldColor}>{oldLetter}</text>
-                <text x="326" y="144" className="lab-label" fill={newColor}>{newLetter}</text>
-                <text x="180" y="52" textAnchor="middle" className="lab-tag">{fa ? 'نیم‌گره اول' : '1st half-hitch'}</text>
-              </>}
-              {phase === 2 && <>
-                <path d="M320 128 C264 122 220 118 192 112 C160 104 136 114 134 136 C132 160 154 172 190 164" fill="none" stroke={newColor} strokeWidth="9" strokeLinecap="round" opacity=".88" strokeDasharray="7 4" />
-                <path d="M34 104 C88 106 130 106 180 118 C236 130 282 146 328 162" fill="none" stroke={oldColor} strokeWidth="11" strokeLinecap="round" />
-                <text x="26" y="86" className="lab-label" fill={oldColor}>{oldLetter}</text>
-                <text x="330" y="176" className="lab-label" fill={newColor}>{newLetter}</text>
-                <path d="M180 92 v34" stroke="currentColor" strokeWidth="2.5" strokeDasharray="4 4" markerEnd={`url(#lpa-${uid})`} opacity=".7" />
-              </>}
-              {phase === 3 && <>
-                <path d="M34 110 C88 108 132 108 180 116 C232 124 278 138 326 154" fill="none" stroke={oldColor} strokeWidth="8" strokeLinecap="round" strokeDasharray="7 5" opacity=".6" />
-                <ellipse cx="180" cy="116" rx="30" ry="22" fill={newColor} filter={`url(#lps-${uid})`} />
-                <path d="M160 116 C168 102 192 102 200 116" fill="none" stroke="#fff8" strokeWidth="3.5" />
-                <text x="180" y="121" textAnchor="middle" className="lab-knot-letter">{newLetter}</text>
-                <text x="34" y="96" className="lab-label" fill={oldColor}>{oldLetter}</text>
-                <text x="330" y="170" className="lab-label" fill={newColor}>{newLetter}</text>
-                <text x="180" y="64" textAnchor="middle" className="lab-tag">{fa ? 'نخ قبلی پشت کار گیر کرده' : 'old thread trapped behind'}</text>
-              </>}
-            </svg>
+            {info && <SwitchDiagram plan={plan} info={info} lang={fa ? 'fa' : 'en'} phaseKey={flatPhaseKeys[phase]} view={labView} inactive={inactive} />}
+          </div>
+          <div className="lab-phase-tools" role="group" aria-label={fa ? 'کنترل نمایش' : 'Demo controls'}>
+            <button type="button" className="sp-btn play" data-testid="lab-play" aria-pressed={labPlaying} onClick={() => { if (phase >= 3) setPhase(0); setLabPlaying((v) => !v); }}>{labPlaying ? (fa ? 'توقف' : 'Pause') : (fa ? 'پخش' : 'Play')}</button>
+            <button type="button" className="sp-btn ghost" data-testid="lab-replay" onClick={() => { setPhase(0); setLabPlaying(true); }}>{fa ? '↻ از اول' : '↻ Replay'}</button>
+            <button type="button" className={'sp-btn view' + (labView === 'front' ? ' on' : '')} data-testid="lab-view-front" aria-pressed={labView === 'front'} onClick={() => setLabView('front')}>{fa ? 'روی کار' : 'Front of work'}</button>
+            <button type="button" className={'sp-btn view' + (labView === 'back' ? ' on' : '')} data-testid="lab-view-back" aria-pressed={labView === 'back'} onClick={() => setLabView('back')}>{fa ? 'پشت کار' : 'Back of work'}</button>
           </div>
           <div className="lab-phases" role="tablist" aria-label={fa ? 'مراحل تعویض آلفای تخت' : 'Flat Alpha switch steps'}>
             {phaseCopy.map((step, i) => (
-              <button key={i} type="button" role="tab" aria-selected={phase === i} aria-pressed={phase === i} className={phase === i ? 'on' : ''} data-testid={`lab-phase-${i}`} onClick={() => setPhase(i)}>
+              <button key={i} type="button" role="tab" aria-selected={phase === i} aria-pressed={phase === i} className={phase === i ? 'on' : ''} data-testid={`lab-phase-${i}`} onClick={() => { setLabPlaying(false); setPhase(i); }}>
                 <i>{i + 1}</i><span>{step.title}</span>
               </button>
             ))}
@@ -201,7 +180,7 @@ export function SwitchLab({
         </>
       ) : (
         <>
-          {info && <div className="switch-lab-stage"><SwitchDiagram plan={plan} info={info} lang={fa ? 'fa' : 'en'} /></div>}
+          {info && <div className="switch-lab-stage" data-testid="lab-player-stage"><SwitchPlayer plan={plan} info={info} lang={fa ? 'fa' : 'en'} inactive={inactive} stageTestId="lab-player-svg"/></div>}
           <p className="switch-lab-caption" data-testid="lab-caption">{summary}</p>
         </>
       )}

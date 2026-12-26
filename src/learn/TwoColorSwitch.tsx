@@ -36,7 +36,7 @@ export function TwoColorSwitch() {
     },
     {
       title: fa ? 'ردیف ۴ و ۵: تعویض داخل رج' : 'Rows 4–5: switch inside the row',
-      body: fa ? 'ردیف ۴ را با B برگرد. در ردیف ۵، بعد از دو گره B، رنگ به A برمی‌گردد. A قبلاً معرفی شده و از دسته نخ‌ها بیرون کشیده می‌شود؛ لازم نیست دنباله جدید بگذاری. B را کنار پایه بگذار تا در گره پنهان شود. در آلفای تخت، B بین دو نیم‌گره A گیر می‌کند.' : 'Work row 4 back with B. In row 5, after two B knots, the colour returns to A. A was introduced earlier; pull it from the bundle rather than adding a new tail. Lay B alongside the base so it hides in the knot. In Flat Alpha, B is trapped between A’s two half-hitches.',
+      body: fa ? 'ردیف ۴ را با B برگرد. در ردیف ۵، بعد از دو گره B، رنگ به A برمی‌گردد. A قبلاً معرفی شده و از دسته نخ‌ها بیرون کشیده می‌شود؛ لازم نیست دنباله جدید بگذاری. B را پشت کار و بیرون از گره جدید نگه دار؛ در آلفای تخت، B بین دو نیم‌گره A گیر می‌کند.' : 'Work row 4 back with B. In row 5, after two B knots, the colour returns to A. A was introduced earlier; pull it from the bundle rather than adding a new tail. Keep B behind the work and out of the new knot; in Flat Alpha, B is trapped between A’s two half-hitches.',
     },
     {
       title: fa ? 'ردیف ۶: برگشت به A' : 'Row 6: return to A',

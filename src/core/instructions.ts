@@ -99,13 +99,9 @@ export function colorSwitchInfo(plan: Plan, k: Knot, lang: Lang): ColorSwitchInf
         ? fa
           ? `${oldLabel} را پشت کار و کنار نخ پایه ${base} به سمت ${side} بگذار؛ آن را داخل این گره نپیچ.`
           : `Move ${oldLabel} behind the work, beside base string ${base} on the ${side}; keep it out of this knot.`
-        : plan.carry === 'inside'
-          ? fa
-            ? `${oldLabel} را کنار نخ پایه ${base} بخوابان تا داخل همین گره پنهان شود.`
-            : `Lay ${oldLabel} alongside base string ${base} so it is hidden inside this knot.`
-          : fa
-            ? `${oldLabel} پشت کار در ${gapText(oldPosition, plan.cols, lang)} می‌ماند.`
-            : `${cap(oldLabel)} stays behind the work at ${gapText(oldPosition, plan.cols, lang)}.`;
+        : fa
+          ? `${oldLabel} را پشت کار و از مسیر این گره کنار بگذار؛ آن را داخل گره جدید نپیچ.`
+          : `Move ${oldLabel} behind the work and out of this knot’s path; do not lay it inside the new knot.`;
   const newPlacement = k.float
     ? fa
       ? `${newLabel} از پشت کار، از ${gapText(newPosition, plan.cols, lang)} به ${gapText(k.gapBefore, plan.cols, lang)} آورده می‌شود.`
@@ -130,8 +126,8 @@ export function colorSwitchInfo(plan: Plan, k: Knot, lang: Lang): ColorSwitchInf
           ? `روی کار یک گره ${newLabel} دیده می‌شود. ${oldLabel} پشت کار در لبه می‌ماند و داخل این گره نیست.`
           : `The front shows one ${newLabel} knot. ${cap(oldLabel)} stays behind the work at the edge, outside this knot.`
         : fa
-          ? `روی کار یک گره ${newLabel} دیده می‌شود. ${oldLabel} ${plan.carry === 'inside' ? 'داخل گره پنهان است' : 'پشت کار آویزان است'}.`
-          : `The front shows one ${newLabel} knot. ${cap(oldLabel)} is ${plan.carry === 'inside' ? 'hidden inside the knot' : 'hanging at the back'}.`;
+          ? `روی کار یک گره ${newLabel} دیده می‌شود. ${oldLabel} پشت کار و بیرون از این گره می‌ماند؛ بین دو نیم‌گره گیر نمی‌کند.`
+          : `The front shows one ${newLabel} knot. ${cap(oldLabel)} stays behind the work and outside this knot; it is not trapped between the half-hitches.`;
   const sequence: SwitchMove[] = [];
   if (prev !== null) sequence.push({ key: 'old', text: oldPlacement });
   if (firstUse) sequence.push({ key: 'new', text: newPlacement });
@@ -189,11 +185,20 @@ export function stepsForKnot(plan: Plan, k: Knot, lang: Lang): Step[] {
     steps.push({kind:'switch',text:fa?`تغییر رنگ آلفای تخت: نخ ${C(k.tuckPrevious)} را فعلاً رو به بالا کنار بگذارید؛ هنوز آن را پشت کار نبرید. نخ ${C(k.color)} را برای نیم‌گره اول آماده کنید.`:`Flat Alpha switch: set ${C(k.tuckPrevious)} aside toward the top for now. Prepare ${C(k.color)} for the first half-hitch.`});
   }
   if (k.firstUse) {
+    const moveOld = k.prevColor !== null && k.colorChange && plan.carry !== 'float' && k.tuckPrevious === undefined
+      ? (fa
+          ? (k.edge
+              ? ` پیش از گره، ${C(k.prevColor)} را پشت کار و به سمت ${k.dir === 'R' ? 'راست' : 'چپ'} بیرون از مسیر گره بگذار؛ آن را داخل گره جدید نپیچ.`
+              : ` پیش از گره، ${C(k.prevColor)} را پشت کار و از مسیر این گره کنار بگذار؛ آن را داخل گره جدید نپیچ.`)
+          : (k.edge
+              ? ` Before tying, move ${C(k.prevColor)} behind the work and to the ${k.dir === 'R' ? 'right' : 'left'}, out of the knot path; do not lay it inside the new knot.`
+              : ` Before tying, move ${C(k.prevColor)} behind the work and out of this knot’s path; do not lay it inside the new knot.`))
+      : '';
     steps.push({
       kind: 'introduce',
-      text: fa
+      text: (fa
         ? `نخ جدید: ${C(k.color)} را بردارید. حدود ${n(6)} سانتی‌متر دنباله پشت کار بگذارید و آن را ${gapText(k.gapBefore, W, lang)} قرار دهید.${plan.carry === 'inside' ? ' از این به بعد وقتی استفاده نمی‌شود، داخل گره‌ها همراه برده می‌شود.' : ''}`
-        : `New thread: take ${C(k.color)}. Leave a ${6} cm tail at the back and place it ${gapText(k.gapBefore, W, lang)}.${plan.carry === 'inside' ? ' From now on it travels inside the knots whenever it is not tying.' : ''}`,
+        : `New thread: take ${C(k.color)}. Leave a ${6} cm tail at the back and place it ${gapText(k.gapBefore, W, lang)}.${plan.carry === 'inside' ? ' From now on it travels inside the knots whenever it is not tying.' : ''}`) + moveOld,
     });
   } else if (k.colorChange && k.prevColor !== null && k.tuckPrevious===undefined) {
     steps.push({
@@ -202,19 +207,15 @@ export function stepsForKnot(plan: Plan, k: Knot, lang: Lang): Step[] {
         ? fa
           ? `تعویض رنگ در لبه: ${C(k.prevColor)} را پشت کار و به سمت ${k.dir === 'R' ? 'راست' : 'چپ'} ببر و از مسیر گره خارج کن. ${C(k.color)} هر دو نیم‌گره را روی نخ پایه ${n(k.col)} می‌زند؛ نخ قبلی را داخل این گره تاک نکن.`
           : `Colour switch at the edge: move ${C(k.prevColor)} behind the work and to the ${k.dir === 'R' ? 'right' : 'left'}, out of the knot path. ${C(k.color)} ties both half-hitches over base string ${n(k.col)}; do not tuck the old thread into this knot.`
-        : plan.carry === 'inside'
-          ? fa
-            ? `تعویض رنگ: ${C(k.prevColor)} را کنار نخ پایه ${n(k.col)} بگذارید تا داخل گره پنهان شود. ${C(k.color)} را از دسته بیرون بکشید؛ این نخ گره می‌زند.`
-            : `Colour switch: lay ${C(k.prevColor)} alongside base string ${n(k.col)} so it gets hidden inside the knot. Pull ${C(k.color)} out of the bundle — it ties this knot.`
-          : fa
-            ? `تعویض رنگ: ${C(k.prevColor)} را پشت دستبند رها کنید و ${C(k.color)} را بردارید.`
-            : `Colour switch: drop ${C(k.prevColor)} to the back of the bracelet and pick up ${C(k.color)}.`,
+        : fa
+          ? `تعویض رنگ: ${C(k.prevColor)} را پشت کار و از مسیر این گره کنار بگذارید؛ آن را داخل گره جدید نپیچید. ${C(k.color)} را از دسته بیرون بکشید؛ این نخ هر دو نیم‌گره را می‌زند.`
+          : `Colour switch: move ${C(k.prevColor)} behind the work and out of this knot’s path — do not lay it inside the new knot. Pull ${C(k.color)} out of the bundle; it ties both half-hitches.`,
     });
   }
   if(k.firstUse && k.prevColor!==null && k.colorChange && plan.carry==='float' && k.tuckPrevious===undefined){
     steps.push({kind:'switch',text:k.edge
       ? (fa?`نخ قبلی (${C(k.prevColor)}) را پشت کار و به سمت ${k.dir==='R'?'راست':'چپ'} کنار بگذار (خارج از گره)؛ ${C(k.color)} هر دو نیم‌گره را می‌زند.`:`Move the previous thread (${C(k.prevColor)}) behind the work and to the ${k.dir==='R'?'right':'left'}, out of the knot path; ${C(k.color)} ties both half-hitches.`)
-      : (fa?`نخ قبلی (${C(k.prevColor)}) را پشت کار نگه دارید؛ با نخ جدید گره بزنید.`:`Keep the previous thread (${C(k.prevColor)}) behind the work. Tie with the new thread.`)});
+      : (fa?`نخ قبلی (${C(k.prevColor)}) را پشت کار و از مسیر این گره کنار بگذار؛ ${C(k.color)} هر دو نیم‌گره را می‌زند.`:`Move the previous thread (${C(k.prevColor)}) behind the work and out of this knot’s path; ${C(k.color)} ties both half-hitches.`)});
   }
   const carriedTxt = k.carried.length
     ? fa

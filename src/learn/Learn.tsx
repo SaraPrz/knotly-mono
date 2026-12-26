@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { getKV, setKV } from '../core/storage';
 import { FirstKnot } from './FirstKnot';
 import { NormalPractice } from './NormalPractice';
@@ -7,8 +7,14 @@ import { FirstAlphaRow } from './FirstAlphaRow';
 import { TwoColorSwitch } from './TwoColorSwitch';
 import { AlphaCourse } from './AlphaCourse';
 import { SwitchLab } from './SwitchLab';
+import { FinishingGuide } from '../ui/FinishingGuide';
+import { ProjectReturn } from '../ui/ProjectReturn';
+import { buildBracelet } from '../core/bracelet-spec';
+import { DEFAULT_CALIBRATION, defaultBracelet } from '../core/compose';
+import { fromAscii } from '../core/gridops';
+import type { Closure } from '../core/types';
 import { useStore, go } from '../ui/store';
-import { Header, Btn } from '../ui/components';
+import { Header, Btn, Seg } from '../ui/components';
 import { Icon } from '../ui/icons';
 import { LESSONS } from './lessons';
 import { DIAGRAMS } from './diagrams';
@@ -190,12 +196,12 @@ export function Learn({ lessonId, subId }: { lessonId?: string; subId?: string }
     });
     return () => { active = false; };
   }, [lessonId]);
-  if (lessonId === 'alpha-course') return <AlphaCourse initialModule={subId ? Number(subId) : undefined} />;
-  if (lessonId === 'first-knot') return <FirstKnot />;
-  if (lessonId === 'knot-school') return <KnotSchool />;
-  if (lessonId === 'first-alpha-row') return <FirstAlphaRow />;
-  if (lessonId === 'two-color-switch') return <TwoColorSwitch />;
-  if (lessonId === 'normal-candy' || lessonId === 'normal-chevron') return <NormalPractice key={lessonId} kind={lessonId === 'normal-candy' ? 'candy-stripe' : 'chevron'} />;
+  if (lessonId === 'alpha-course') return <><AlphaCourse initialModule={subId ? Number(subId) : undefined} /><div className="lesson-return-wrap"><ProjectReturn /></div></>;
+  if (lessonId === 'first-knot') return <><FirstKnot /><div className="lesson-return-wrap"><ProjectReturn /></div></>;
+  if (lessonId === 'knot-school') return <><KnotSchool /><div className="lesson-return-wrap"><ProjectReturn /></div></>;
+  if (lessonId === 'first-alpha-row') return <><FirstAlphaRow /><div className="lesson-return-wrap"><ProjectReturn /></div></>;
+  if (lessonId === 'two-color-switch') return <><TwoColorSwitch /><div className="lesson-return-wrap"><ProjectReturn /></div></>;
+  if (lessonId === 'normal-candy' || lessonId === 'normal-chevron') return <><NormalPractice key={lessonId} kind={lessonId === 'normal-candy' ? 'candy-stripe' : 'chevron'} /><div className="lesson-return-wrap"><ProjectReturn /></div></>;
   if (lessonId && !lessonId.startsWith('path-')) {
     const i = LESSONS.findIndex((l) => l.id === lessonId);
     const L = LESSONS[i];
@@ -327,9 +333,11 @@ function GuidedLesson({ lesson: L, next }: { lesson: typeof LESSONS[number]; nex
       <small className="muted">{n(step + 1)} / {n(L.steps.length)}</small>
       {D && <div className="diagram-wrap"><D /></div>}
       <p className="lead">{s.text[lang]}</p>
+      {L.id === 'finishing' && s.diagram === 'closures' && <FinishingPractice />}
       {L.id === 'knot-school' && <Btn block kind="primary" onClick={() => go('learn/knot-school')}>{lang === 'fa' ? 'باز کردن مدرسه گره' : 'Open Knot school'}</Btn>}
       {L.id === 'firstalpha' && <Btn block kind="primary" onClick={() => go('learn/first-alpha-row')}>{lang === 'fa' ? 'شروع ردیف اول با راهنما' : 'Start the guided first row'}</Btn>}
       <div className="mono-lesson-nav"><Btn disabled={step === 0} onClick={() => move(step - 1)}>{t('back')}</Btn><Btn kind="primary" data-testid="lesson-next" onClick={() => move(step + 1)}>{lang === 'fa' ? 'آماده‌ام، مرحله بعد' : 'Ready, next step'}</Btn></div>
+      <ProjectReturn />
     </section> : <section className="card mono-lesson-action">
       <h2>{lang === 'fa' ? 'این درس تمام شد' : 'Lesson complete'}</h2>
       <p>{lang === 'fa' ? 'اگر حرکت را با نخ واقعی انجام نداده‌اید، قبل از درس بعد تمرین کنید.' : 'If you have not tried this with real threads, practise before the next lesson.'}</p>
@@ -337,6 +345,32 @@ function GuidedLesson({ lesson: L, next }: { lesson: typeof LESSONS[number]; nex
       {L.practice && L.id !== 'candy' && L.id !== 'chevron' && <div className="hscroll">{L.practice.map((id) => { const item = LIBRARY.find((x) => x.id === id); return item ? <LibCard key={id} item={item} /> : null; })}</div>}
       <Btn onClick={() => move(0)}>{lang === 'fa' ? 'مرور درس' : 'Repeat lesson'}</Btn>
       <Btn kind="primary" block onClick={() => go(next ? 'learn/' + next.id : 'learn')}>{next ? t('nextLesson') + ': ' + next.title[lang] : t('learn')}</Btn>
+      <ProjectReturn />
     </section>}
   </>;
+}
+
+function FinishingPractice() {
+  const { lang } = useStore();
+  const fa = lang === 'fa';
+  const [closure, setClosure] = useState<Closure>('braids');
+  const data = useMemo(() => {
+    const motif = fromAscii(
+      ['111111', '122221', '121121', '122221', '111111', '111111'],
+      { '1': 1, '2': 2 },
+      ['#f3ead8', '#e8673c', '#2f7fc1'],
+      0,
+    );
+    const bracelet = { ...defaultBracelet(), orientation: 'vertical' as const, lengthMode: 'manual' as const, wovenLengthCm: 3, layout: 'single' as const, straightEdges: true, carry: 'inside' as const, colorSwitch: 'regular' as const, introduceWhenNeeded: true, baseColor: 0, closure };
+    const built = buildBracelet(motif, bracelet, DEFAULT_CALIBRATION);
+    return { built, bracelet };
+  }, [closure]);
+  return <div className="finishing-practice" data-testid="finishing-lesson-practice">
+    <Seg value={closure} onChange={setClosure} options={[
+      { v: 'braids', l: fa ? 'دو بند بافته' : 'Two braids' },
+      { v: 'loop', l: fa ? 'حلقه و بند' : 'Loop + tie' },
+      { v: 'sliding', l: fa ? 'گره کشویی' : 'Sliding knot' },
+    ]} label={fa ? 'نوع بستن را تمرین کن' : 'Practise a closure type'} />
+    <FinishingGuide plan={data.built.plan} grid={data.built.comp.grid} bracelet={data.bracelet} spec={data.built.spec} lang={lang} compact/>
+  </div>;
 }

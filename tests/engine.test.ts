@@ -1,3 +1,4 @@
+import { knotThreadContext, rowTransitionContext, switchPhaseKeys, finishStepKeys, threadLetter } from '../src/core/instruction-model';
 import { stepsForKnot, colorSwitchInfo } from '../src/core/instructions';
 // Node tests for the deterministic weaving engine. Run: npm test
 import { test } from 'node:test';
@@ -383,7 +384,15 @@ test('colour-switch guidance comes from actual thread state, not a generic seque
     }
   }
   const interiorSwitch = stepsForKnot(plan, interior, 'en').filter((s) => s.kind === 'switch').map((s) => s.text).join(' ');
-  assert.match(interiorSwitch, /hidden inside the knot/);
+  assert.match(interiorSwitch, /behind the work and out of this knot’s path/);
+  assert.doesNotMatch(interiorSwitch, /hidden inside the knot/);
+  // Standard Alpha interior switches also move the old thread behind the work
+  // and out of the new knot; they never hide/tuck it inside the new knot.
+  const interiorInfo = colorSwitchInfo(plan, interior, 'en')!;
+  assert.match(interiorInfo.oldPlacement, /behind the work and out of this knot’s path/);
+  assert.match(interiorInfo.expected, /behind the work and outside this knot/);
+  assert.doesNotMatch(interiorInfo.expected, /hidden inside/i);
+  assert.match(colorSwitchInfo(plan, interior, 'fa')!.expected, /پشت کار و بیرون از این گره/);
 });
 
 test('manual edits are resampled from the original master, not cumulatively degraded', () => {
@@ -874,4 +883,56 @@ test('coach navigation derives events, row/knot targets and Standard/Flat switch
   assert.equal(stdInfo.technique, 'standard');
   assert.equal(stdInfo.tuck, false);
   assert.equal(standard.knots.some((k) => k.tuckPrevious !== undefined), false);
+});
+
+test('instruction model derives thread context, row transitions and switch/finish phases from real plans', () => {
+  const rows = ['0110221', '1220110', '2011220', '1102201', '0221102', '2010112', '1122001', '0201210'];
+  const motif = ops.fromAscii(rows, { '1': 1, '2': 2, '3': 3 }, ['#f3ead8', '#d7262c', '#1f4fa0', '#e8b62c'], 0);
+  const comp = composeBracelet(motif, { ...defaultBracelet(), orientation: 'vertical', lengthMode: 'manual', wovenLengthCm: 2, layout: 'single', straightEdges: true, carry: 'float', colorSwitch: 'flat', introduceWhenNeeded: true, baseColor: 0 }, DEFAULT_CALIBRATION.standard);
+  const plan = buildPlan(comp.grid, { straightEdges: true, carry: 'float', colorSwitch: 'flat', introduceWhenNeeded: true, baseColor: 0 });
+
+  const interior = plan.knots.find((k) => k.tuckPrevious !== undefined)!;
+  assert.ok(interior, 'fixture has a Flat Alpha interior tuck');
+  const ctx = knotThreadContext(plan, interior.i)!;
+  assert.equal(ctx.active.color, interior.color);
+  assert.equal(ctx.active.hex, plan.palette[interior.color]);
+  assert.equal(ctx.baseNumber, interior.col);
+  assert.equal(ctx.active.sideBefore, interior.gapBefore === interior.col - 1 ? 'left' : 'right');
+  assert.ok(ctx.tuck && ctx.tuck.color === interior.tuckPrevious, 'tuck thread is reported from real knot state');
+  assert.equal(ctx.inactive.some((t) => t.color === ctx.active.color), false, 'active thread is not listed as inactive');
+  assert.ok(ctx.inactive.every((t) => t.status === 'carried' || t.status === 'trapped' || t.status === 'behind' || t.status === 'finished'));
+  assert.ok(ctx.carried.every((t) => t.status === 'carried'));
+
+  // Row transition INTO row 2 describes row 1's completed last knot and the exact new start.
+  const row2Start = knotIndexAt(plan, 2, 1)!;
+  const k2 = plan.knots[row2Start];
+  const rt = rowTransitionContext(plan, row2Start);
+  assert.equal(rt.row, 2);
+  assert.equal(rt.previousRow, 1);
+  assert.equal(rt.startBase, k2.col);
+  assert.equal(rt.nextKnot?.i, row2Start);
+  assert.equal(rt.lastKnot?.row, 1);
+  assert.equal(rt.previousLastBase, rt.lastKnot?.col);
+  assert.equal(rt.sideAfter, rt.lastKnot!.gapAfter === rt.lastKnot!.col ? 'right' : 'left');
+  assert.equal(rt.reverses, k2.dir !== rt.lastKnot!.dir);
+  assert.equal(rt.dir, k2.dir);
+  const first = rowTransitionContext(plan, 0);
+  assert.equal(first.previousRow, null);
+  assert.equal(first.reverses, false);
+  assert.equal(first.startBase, plan.knots[0].col);
+
+  const flatInfo = colorSwitchInfo(plan, interior, 'en')!;
+  const flatPhases = switchPhaseKeys({ firstUse: flatInfo.firstUse, tuck: flatInfo.tuck, from: flatInfo.from, oldLastUse: flatInfo.oldLastUse });
+  assert.ok(flatPhases.includes('tuck'), 'Flat Alpha interior switch has a tuck frame');
+  assert.ok(flatPhases.indexOf('tuck') > flatPhases.indexOf('firstHitch'));
+  assert.ok(flatPhases.indexOf('tuck') < flatPhases.indexOf('secondHitch'));
+  const edge = plan.knots.find((k) => k.edge && k.colorChange)!;
+  assert.ok(edge);
+  const edgeInfo = colorSwitchInfo(plan, edge, 'en')!;
+  assert.equal(edgeInfo.tuck, false);
+  assert.equal(switchPhaseKeys({ firstUse: edgeInfo.firstUse, tuck: edgeInfo.tuck, from: edgeInfo.from, oldLastUse: edgeInfo.oldLastUse }).includes('tuck'), false, 'edge switch never tucks');
+  assert.equal(finishStepKeys('braids').length, 6);
+  assert.deepEqual(finishStepKeys('loop'), ['lastKnot', 'secureWork', 'tails', 'closure', 'trim', 'check']);
+  assert.equal(threadLetter(0), 'A');
+  assert.equal(threadLetter(26), 'A1');
 });

@@ -4,7 +4,11 @@ import { Btn, IconBtn, Seg, CanvasView, ColorDot, Sheet } from './components';
 import { Icon } from './icons';
 import { KnotAnim } from './KnotAnim';
 import { stepsForKnot, colorLabel, colorSwitchInfo, letter, knotName, type Step } from '../core/instructions';
-import { SwitchDiagram } from './SwitchDiagram';
+import { SwitchPlayer } from './SwitchDiagram';
+import { BraceletOverview, LocalBraceletView, KnotResultPreview, ViewBadge, threadPaint } from './Instructional';
+import { RowTransitionDemo } from './RowTransitionDemo';
+import { FinishingGuide } from './FinishingGuide';
+import { knotThreadContext } from '../core/instruction-model';
 import { renderBracelet } from '../core/render';
 import { colorName } from '../core/color';
 import {
@@ -42,7 +46,8 @@ function WeaveInner({ proj }: { proj: Project }) {
   const [hitchPhase, setHitchPhase] = useState(initialHitchPhase);
   const [phase, setPhase] = useState<number | undefined>([.35, .719, 1][initialHitchPhase]);
   const [help, setHelp] = useState(false);
-  const [fast, setFast] = useState(false);
+  const [level, setLevel] = useState<'beginner' | 'compact'>('beginner');
+  const fast = level === 'compact';
   const [view, setView] = useState<'front' | 'back'>('front');
   const [replay, setReplay] = useState(0);
   const [done, setDone] = useState(proj.progress.done);
@@ -54,6 +59,7 @@ function WeaveInner({ proj }: { proj: Project }) {
   const [showSwitchSteps, setShowSwitchSteps] = useState(false);
   const speed = settings.animSpeed;
   const k = plan.knots[ki];
+  const threadCtx = useMemo(() => knotThreadContext(plan, ki), [plan, ki]);
   const steps = useMemo(() => stepsForKnot(plan, k, lang), [plan, k, lang]);
   const step = steps[Math.min(si, steps.length - 1)];
   const hitchSteps = steps.filter((s) => s.kind === 'hitch');
@@ -304,7 +310,12 @@ function WeaveInner({ proj }: { proj: Project }) {
   const cl = (c: number) => colorLabel(plan, c, lang);
   const cn = (c: number) => colorName(plan.palette[c], lang);
   const color = plan.palette[k.color];
+  const baseColor = plan.palette[plan.baseColor];
   const sw = colorSwitchInfo(plan, k, lang);
+  const compactText = lang === 'fa'
+    ? `گره ${k.type} با نخ ${cn(k.color)} روی نخ پایه ${n(k.col)} · ${k.dir === 'R' ? 'چپ به راست →' : 'راست به چپ ←'}${step.kind === 'hitch' ? ` · نیم‌گره ${n(step.hitch?.n ?? 1)}` : ''}`
+    : `Knot ${k.type} · thread ${cn(k.color)} · base ${n(k.col)} · ${k.dir === 'R' ? 'left → right' : 'right ← left'}${step.kind === 'hitch' ? ` · half-hitch ${step.hitch?.n ?? 1}` : ''}`;
+  const inactiveForDiagram = (threadCtx?.inactive ?? []).filter((t) => t.status !== 'carried' && t.status !== 'finished').map((t) => ({ color: t.hex, label: t.letter }));
   const holdText = sw
     ? sw.holdText
     : step.kind==='hitch'
@@ -517,6 +528,9 @@ function WeaveInner({ proj }: { proj: Project }) {
           <span>{lang === 'fa' ? 'رنگ بعدی' : 'Next colour'}</span><b aria-hidden="true">›</b>
         </button>
       </div>
+      <button type="button" className="chip coach-level-chip" data-testid="coach-level-toggle" aria-pressed={fast} onClick={() => setLevel(fast ? 'beginner' : 'compact')}>
+        {fast ? (lang === 'fa' ? 'فشرده' : 'Compact') : (lang === 'fa' ? 'مبتدی' : 'Beginner')}
+      </button>
       <button type="button" className="chip jump-open" data-testid="coach-jump-open" onClick={openJump}>{lang === 'fa' ? 'پرش…' : 'Jump…'}</button>
     </section>
   );
@@ -529,6 +543,7 @@ function WeaveInner({ proj }: { proj: Project }) {
           <h1>{t('finished')}</h1>
           <p>{t('finishedHint')}</p>
           <CanvasView canvas={renderBracelet(d.comp.grid, plan, { px: 9, aspect: d.aspect, view: 'front', shape: 'flat', closure: proj.bracelet.closure, ends: true, baseColor: plan.palette[plan.baseColor] })} alt={t('previewAlt')} className="done-img" />
+          <FinishingGuide plan={plan} grid={d.comp.grid} bracelet={proj.bracelet} spec={d.spec} lang={lang}/>
           <div className="row-gap">
             <Btn kind="primary" icon="learn" onClick={() => go('learn/finishing')}>{t('howToFinish')}</Btn>
             <Btn icon="undo" onClick={() => { setDone(false); goKnot(total - 1); }}>{t('backToWeaving')}</Btn>
@@ -551,6 +566,7 @@ function WeaveInner({ proj }: { proj: Project }) {
             ? 'این فقط پیش‌نمایش است. پس از آخرین گره، دنباله‌ها را پشت کار پنهان و با احتیاط کوتاه کن؛ پیشرفت واقعی تو دست‌نخورده مانده است.'
             : 'This is a preview. After the last knot, secure the working tails at the back and trim carefully. Your real weaving progress has not changed.'}</p>
           <div className="live-img" dir="ltr"><CanvasView canvas={renderBracelet(d.comp.grid, plan, { px: 9, aspect: d.aspect, view: 'front', shape: 'flat', closure: proj.bracelet.closure, ends: true, baseColor: plan.palette[plan.baseColor], progress: total })} alt={t('previewAlt')} /></div>
+          <FinishingGuide plan={plan} grid={d.comp.grid} bracelet={proj.bracelet} spec={d.spec} lang={lang} compact/>
           <div className="row-gap">
             <Btn small kind="ghost" onClick={() => jumpToKnot(total - 1)}>{lang === 'fa' ? 'گره آخر' : 'Last knot'}</Btn>
             <Btn small kind="soft" onClick={() => go('learn/finishing')}>{t('howToFinish')}</Btn>
@@ -563,11 +579,14 @@ function WeaveInner({ proj }: { proj: Project }) {
   }
 
   return (
-    <div className="page weave">
+    <div className={`page weave level-${level}`} data-level={level}>
       {topBar}
       {modeBar}
-      <section className="coach-location" data-testid="coach-location" data-knot-index={ki} data-row={k.row} data-pos={k.pos} data-col={k.col} data-mode={mode}><div><b>{lang==='fa'?'رج':'Row'} {n(k.row)} / {n(plan.rows)}</b><small>{k.dir==='R'?'→':'←'} {lang==='fa'?(k.dir==='R'?'چپ به راست':'راست به چپ'):(k.dir==='R'?'Left to right':'Right to left')}</small></div><div><b>{lang==='fa'?'گره':'Knot'} {n(k.pos)} / {n(plan.cols)}</b><small>{lang==='fa'?'نخ پایه شماره':'Base string'} {n(k.col)}</small></div><div className="coach-row-preview" dir="ltr">{Array.from({length:plan.cols},(_,i)=>{const index=(k.row-1)*plan.cols+i;const target=d.comp.grid.cells[index];const found=plan.knots[plan.rowStart[k.row-1]+(k.dir==='R'?i:plan.cols-1-i)];return <div key={i} className={i+1===k.col?'active':found.i<ki?'tied':''}><i style={{background:plan.palette[target]}}/><small>{n(i+1)}</small></div>})}</div></section>
+      <section className="coach-location" data-testid="coach-location" data-knot-index={ki} data-row={k.row} data-pos={k.pos} data-col={k.col} data-mode={mode}><div><b>{lang==='fa'?'رج':'Row'} <span dir="ltr">{n(k.row)} / {n(plan.rows)}</span></b><small>{k.dir==='R'?'→':'←'} {lang==='fa'?(k.dir==='R'?'چپ به راست':'راست به چپ'):(k.dir==='R'?'Left to right':'Right to left')}</small></div><div><b>{lang==='fa'?'گره':'Knot'} <span dir="ltr">{n(k.pos)} / {n(plan.cols)}</span></b><small>{lang==='fa'?'نخ پایه شماره':'Base string'} <span dir="ltr">{n(k.col)}</span></small></div><div className="coach-row-preview" dir="ltr">{Array.from({length:plan.cols},(_,i)=>{const index=(k.row-1)*plan.cols+i;const target=d.comp.grid.cells[index];const found=plan.knots[plan.rowStart[k.row-1]+(k.dir==='R'?i:plan.cols-1-i)];return <div key={i} className={i+1===k.col?'active':found.i<ki?'tied':''}><i style={{background:plan.palette[target]}}/><small>{n(i+1)}</small></div>})}</div></section>
       {jumpBar}
+      <section className="coach-overview-card" data-testid="coach-overview" aria-label={lang==='fa'?'نمای کلی نقش دستبند':'Full bracelet overview'}>
+        <BraceletOverview plan={plan} grid={d.comp.grid} ki={ki} done={false} onJump={(i) => { setJumpOpen(false); jumpToKnot(i); }} testIdPrefix="coach-mini-" fa={lang==='fa'} label={lang==='fa'?'دستبند تو — کل نقش':'Your bracelet — full pattern'} />
+      </section>
       {expanded && <RowStrip plan={plan} ki={ki} onJump={(i) => jumpToKnot(i)} />}
 
       <div className="current card" style={{ ['--thread' as any]: color }}>
@@ -605,15 +624,15 @@ function WeaveInner({ proj }: { proj: Project }) {
           <span className="switch-arrow" aria-hidden="true">→</span>
           <div className="switch-thread"><i style={{background:plan.palette[sw.to]}}/><div><b data-testid="switch-new">{cl(sw.to)}</b><small>{lang==='fa'?`جدید · جایگاه ${n(sw.newPosition)}`:`new · position ${n(sw.newPosition)}`}</small></div></div>
         </div>
-        <SwitchDiagram plan={plan} info={sw} lang={lang} />
+        <SwitchPlayer plan={plan} info={sw} lang={lang} inactive={threadCtx?.inactive ?? []} compact={fast}/>
         <div className="switch-holdmove"><span><b>{lang==='fa'?'نگه دار':'Hold'}:</b> {sw.holdText}</span><span><b>{lang==='fa'?'حرکت بده':'Move'}:</b> {sw.moveText}</span>{sw.from!==null&&<span><b>{lang==='fa'?'نخ قبلی':'Old thread'}:</b> {sw.oldPlacement}</span>}<span><b>{lang==='fa'?'نخ جدید':'New thread'}:</b> {sw.newPlacement}</span></div>
         <details className="switch-details" open={showSwitchSteps} onToggle={(e) => setShowSwitchSteps((e.currentTarget as HTMLDetailsElement).open)}><summary>{lang==='fa'?`حرکت‌های این تعویض (${n(sw.sequence.length)})`:`Movements in this switch (${n(sw.sequence.length)})`}</summary><ol className="switch-sequence" data-testid="coach-switch-sequence">{sw.sequence.map((m)=><li key={m.key}>{m.text}</li>)}</ol></details>
-        <p className="switch-note" data-testid="switch-expected">{sw.expected}</p>
+        <p className="switch-note" data-testid="switch-expected"><b>{lang==='fa'?'نتیجه: ':'Expected: '}</b>{sw.expected}</p>
       </section>}
 
       <section className="card mono-coach-step coach-instruction coach-now" aria-live="polite"><div className="coach-step-head"><span className="studio-eyebrow">{lang==='fa'?'الان انجام بده':'DO THIS NOW'}</span><small>{n(si+1)} / {n(steps.length)} {lang==='fa'?'حرکت':'actions'}</small></div>
         <h2>{({row:lang==='fa'?'شروع رج':'Start the row',edge:lang==='fa'?'گره لبه':'Edge knot',float:lang==='fa'?'نخ را از پشت بیاور':'Bring the thread across the back',introduce:lang==='fa'?'نخ جدید بردار':'Pick up a new thread',switch:lang==='fa'?'رنگ را عوض کن':'Change colour',hold:lang==='fa'?'نخ پایه را نگه دار':'Hold the base thread',hitch:lang==='fa'?'نیم‌گره '+n(step.hitch?.n??1):'Half-hitch '+(step.hitch?.n??1),tuck:lang==='fa'?'نخ قبلی را جا بده':'Tuck the previous thread',retire:lang==='fa'?'نخ تمام‌شده را کنار بگذار':'Secure the finished thread'})[step.kind]}</h2>
-        <p data-testid="coach-action" data-saved-action={savedAction} data-hitch-phase={hitchPhase} aria-busy={saving}>{step.kind==='hitch'&&!fast?(lang==='fa'?[
+        <p data-testid="coach-action" data-saved-action={savedAction} data-hitch-phase={hitchPhase} aria-busy={saving}>{fast ? compactText : step.kind==='hitch'?(lang==='fa'?[
           'نخ گره‌زن را از روی نخ پایه به سمت '+(step.hitch?.dir==='f'?'راست':'چپ')+' رد کن تا شکل '+(step.hitch?.dir==='f'?'۴':'۴ معکوس')+' بسازد.',
           'سر نخ گره‌زن را از زیر نخ پایه و از داخل حلقه بالا بیاور. هنوز محکم نکش.',
           'نخ پایه را ثابت نگه دار و نخ گره‌زن را آرام به بالا و '+(step.hitch?.dir==='f'?'راست':'چپ')+' بکش تا نیم‌گره بسته شود.'
@@ -623,11 +642,21 @@ function WeaveInner({ proj }: { proj: Project }) {
           'Keep the base taut. Gently pull the working end up and '+(step.hitch?.dir==='f'?'right':'left')+' to tighten this half-hitch.'
         ])[hitchPhase]:step.text}</p>
         {step.kind==='hitch'&&!fast&&<small className="muted">{lang==='fa'?'حرکت '+n(hitchPhase+1)+' از ۳ در این نیم‌گره':'Motion '+(hitchPhase+1)+' of 3 in this half-hitch'}</small>}
-        <div className="coach-holdmove"><div><span>{lang==='fa'?'نگه دار':'HOLD'} <i className="coach-dot" style={{background:plan.palette[plan.baseColor]}} aria-hidden="true"/></span><b data-testid="coach-hold">{holdText}</b></div><div><span>{lang==='fa'?'حرکت بده':'MOVE'} <i className="coach-dot" style={{background:color}} aria-hidden="true"/></span><b data-testid="coach-move">{moveText}</b></div></div>
+        {fast
+          ? <div className="coach-compact-meta" data-testid="coach-compact-summary">
+              <span><i className="coach-dot" style={{ background: color }} aria-hidden="true"/>{cn(k.color)}</span>
+              <span>{lang==='fa'?`پایه ${n(k.col)}`:`base ${n(k.col)}`}</span>
+              <span>{k.type} · {k.dir==='R'?'→':'←'}</span>
+              <span>{lang==='fa'?'حالت فشرده':'Compact level'}</span>
+            </div>
+          : <div className="coach-holdmove"><div><span>{lang==='fa'?'نگه دار':'HOLD'} <i className="coach-dot" style={{background:baseColor}} aria-hidden="true"/></span><b data-testid="coach-hold">{holdText}</b></div><div><span>{lang==='fa'?'حرکت بده':'MOVE'} <i className="coach-dot" style={{background:color}} aria-hidden="true"/></span><b data-testid="coach-move">{moveText}</b></div></div>}
       </section>
       <section className="card coach-follow" aria-live="polite">
         <div className="coach-hitches" aria-label={lang==='fa'?'دو نیم‌گره':'Two half-hitches'}>{(k.type==='F'?['f','f']:k.type==='B'?['b','b']:k.type==='FB'?['f','b']:['b','f']).map((h,i)=><div key={i} className={completedHitches>i?'done':step.kind==='hitch'&&activeHitch===i?'active':''}><b>{completedHitches>i?'✓':n(i+1)}</b><span>{h==='f'?(lang==='fa'?'۴ معمولی':'Forward 4'):(lang==='fa'?'۴ برعکس':'Mirrored 4')}</span></div>)}</div>
-        <div className="coach-result"><span className="coach-knot-bead" style={{background:color}}/><div><b>{lang==='fa'?'بعد از گره کامل':'After the full knot'}</b><span>{lang==='fa'?'یک گره به رنگ '+cl(k.color)+' روی نخ پایه '+n(k.col)+'؛ نخ گره‌زن در سمت '+(k.gapAfter===k.col?'راست':'چپ')+' آن می‌ماند.':'One '+cl(k.color)+' knot on base '+k.col+'; working thread ends on its '+(k.gapAfter===k.col?'right':'left')+'.'}</span></div></div>
+        <div className="coach-result">
+          <KnotResultPreview context={threadCtx} baseColor={baseColor} view={view} fa={lang==='fa'} workingColor={color}/>
+          <div><b>{lang==='fa'?'بعد از گره کامل':'After the full knot'}</b><span>{lang==='fa'?'یک گره به رنگ '+cl(k.color)+' روی نخ پایه '+n(k.col)+'؛ نخ گره‌زن در سمت '+(k.gapAfter===k.col?'راست':'چپ')+' آن می‌ماند.':'One '+cl(k.color)+' knot on base '+k.col+'; working thread ends on its '+(k.gapAfter===k.col?'right':'left')+'.'}</span></div>
+        </div>
         <small className="coach-next" data-testid="coach-next">{lang==='fa'?'بعدی: ':'Next: '}{nextText}</small>
       </section>
       <details className="coach-trouble" data-testid="coach-trouble"><summary>{lang==='fa'?'چیزی درست نشد؟ عیب‌یابی':'Something looks wrong? Troubleshoot'}</summary>
@@ -640,12 +669,14 @@ function WeaveInner({ proj }: { proj: Project }) {
         </dl>
       </details>
       <div className="anim-wrap coach-animation">
+        {step.kind === 'row' && <RowTransitionDemo plan={plan} ki={ki} lang={lang} compact={fast}/>}
         <KnotAnim
           hitches={k.type === 'F' ? ['f', 'f'] : k.type === 'B' ? ['b', 'b'] : k.type === 'FB' ? ['f', 'b'] : ['b', 'f']}
           active={Math.max(0, activeHitch)}
           color={color}
-          baseColor={plan.palette[plan.baseColor]}
+          baseColor={baseColor}
           carried={k.carried.map((c) => plan.palette[c])}
+          inactive={inactiveForDiagram}
           tuckColor={k.tuckPrevious!==undefined&&completedHitches>=1?plan.palette[k.tuckPrevious]:undefined}
           tuckLabel={lang==='fa'?'نخ رنگ قبلی':'Previous working thread'}
           manualProgress={step.kind==='tuck'?0:playing?undefined:(phase??0.35)}
@@ -655,23 +686,40 @@ function WeaveInner({ proj }: { proj: Project }) {
           replayKey={replay + si * 100}
           labels={{ over: t('over'), under: t('under'), through: t('throughLoop'), pull: t('pull'), base: t('baseString'), carried: t('carriedShort') }}
           baseLabel={t('onBaseString', { n: k.col })}
+          baseNumber={k.col}
+          fa={lang==='fa'}
+          compact={fast}
           contrastNote={lang==='fa'?'رنگ نخ پایه فقط در شکل تغییر کرده':'Base colour changed in diagram only'}
           onDone={() => {setPlaying(false);setPhase(1);}}
         />
         <div className="anim-legend muted small"><span><i />{lang==='fa'?'روی نخ':'in front'}</span><span><i className="lg-back" />{lang==='fa'?'پشت نخ':'behind base'}</span><span>→ {t('pull')}</span></div>
         <div className="anim-ctl">
           {step.kind==='hitch'&&!fast&&<div className="coach-phase-buttons" role="group" aria-label={lang==='fa'?'حرکت نیم‌گره':'Half-hitch phases'}>{[.35,.719,1].map((p,i)=><button key={p} className={'chip '+(phase===p&&!playing?'on':'')} aria-pressed={phase===p&&!playing} data-testid={'coach-phase-'+i} onClick={()=>{setPlaying(false);setPhase(p);}}>{[lang==='fa'?'۱. از رو':'1. Over',lang==='fa'?'۲. زیر و حلقه':'2. Through loop',lang==='fa'?'۳. بکش':'3. Tighten'][i]}</button>)}</div>}
-          {expanded&&<Seg value={view} onChange={setView} options={[{ v: 'front', l: t('front') }, { v: 'back', l: t('back_') }]} label={t('view')} />}
           <IconBtn icon="replay" label={t('replay')} onClick={() => { setPhase(undefined);setReplay((r) => r + 1); setPlaying(true); }} />
           <IconBtn icon={playing ? 'pause' : 'play'} label={playing ? t('pause') : t('play')} active={playing} onClick={() => {setPhase(undefined);setPlaying(!playing);}} />
+          <button type="button" className={'chip coach-view-toggle' + (view === 'back' ? ' on' : '')} data-testid="coach-view-toggle" data-view={view} onClick={() => setView(view === 'front' ? 'back' : 'front')}>
+            {view === 'front' ? (lang==='fa'?'نمای رو':'Front view') : (lang==='fa'?'نمای پشت':'Back view')}
+          </button>
           <button className="chip" onClick={() => setSettings({ animSpeed: speed >= 2 ? 0.5 : speed + 0.5 })} aria-label={t('speed')}>{n(speed, 1)}×</button>
         </div>
       </div>
+      <section className="card coach-live-view" data-testid="coach-live-view" data-knot-index={ki} data-mode={mode}>
+        <div className="coach-live-head">
+          <span className="studio-eyebrow">{lang==='fa'?'دستبند واقعی تو':'YOUR REAL BRACELET'}</span>
+          <ViewBadge view={view} fa={lang==='fa'} />
+        </div>
+        <LocalBraceletView plan={plan} grid={d.comp.grid} ki={ki} done={false} compact={fast} fa={lang==='fa'} />
+        <div className="coach-inactive-strip" data-testid="coach-inactive-threads">
+          {inactiveForDiagram.length > 0
+            ? inactiveForDiagram.slice(0, 5).map((t) => <span key={t.color} className="coach-inactive-thread"><i style={{ background: t.color, boxShadow: `0 0 0 2px ${threadPaint(t.color).halo}, 0 0 0 3px #d2c3b0` }} />{t.label}</span>)
+            : <span className="muted small">{lang==='fa'?'همه نخ‌های معرفی‌شده فعال‌اند.':'All introduced threads are currently active.'}</span>}
+        </div>
+      </section>
       <button className="link" onClick={()=>setHelp(v=>!v)} aria-expanded={help}>{lang==='fa'?'این حرکت را متوجه نشدم':'I need help with this action'}</button>
       {help&&<div className="studio-tip"><p>{lang==='fa'?'اگر خود گره را بلد نیستی، درس آن را ببین. پیشرفت پروژه حفظ می‌شود.':'If you do not know this knot, open its lesson. Your project progress is retained.'}</p><Btn small onClick={async()=>{await persist();go('learn/'+({F:'forward',B:'backward',FB:'fb',BF:'bf'}[k.type]));}}>{lang==='fa'?'آموزش همین نوع گره':'Learn this knot type'}</Btn></div>}
       <Btn block onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>{lang==='fa'?'نقشه و گزینه‌های بیشتر':'Pattern & more options'}</Btn>
       {expanded && <>
-      <Seg value={fast?'fast':'guided'} onChange={(v:'fast'|'guided')=>setFast(v==='fast')} options={[{v:'guided',l:lang==='fa'?'مرحله‌به‌مرحله':'Guided actions'},{v:'fast',l:lang==='fa'?'گره‌به‌گره':'Fast knots'}]} label={lang==='fa'?'روش راهنمایی':'Coach mode'}/>
+      <Seg value={level} onChange={(v:'beginner'|'compact')=>setLevel(v)} options={lang==='fa'?[{v:'beginner',l:'مبتدی — حرکت‌های راهنما'},{v:'compact',l:'فشرده — گره‌های تند'}]:[{v:'beginner',l:'Beginner — Guided actions'},{v:'compact',l:'Compact — Fast knots'}]} label={lang==='fa'?'سطح راهنمایی':'Coach detail level'}/>
       <ol className="steps">
         {steps.map((s, i) => (
           <li key={i} className={`${i === si ? 'on' : ''} ${i < si ? 'past' : ''} k-${s.kind}`}>

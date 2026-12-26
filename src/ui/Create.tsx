@@ -10,7 +10,7 @@ import { fmtMinutes } from '../core/calc';
 import {CalibrationSheet} from './Project';
 import {stringsForWidth} from '../core/wrist-fit';
 import {DraftPatternEditor} from './DraftPatternEditor';
-import { SetupDiagram } from './SetupDiagram';
+import { PreparationGuide } from './PreparationGuide';
 import {WristFit} from './WristFit';
 import {ActualSize} from './ActualSize';
 import {resampleEdited} from '../core/gridops';
@@ -20,7 +20,7 @@ import { countFeatureMatches, finishWidthCheck, widthOption, PRACTICAL_MAX_CM, t
 import { analyzeSourceDetails } from '../core/source-details';
 import { assessProtection, type PatternStrategy, type ProtectedPoint } from '../core/narrow-strategies';
 import { FeatureProtection, type DetectedFeature } from './FeatureProtection';
-import { SwitchDiagram } from './SwitchDiagram';
+import { SwitchPlayer } from './SwitchDiagram';
 import { colorLabel, colorSwitchInfo } from '../core/instructions';
 import { analyzeDetail } from '../core/gridops';
 import { DEFAULT_CALIBRATION, defaultBracelet, effectiveCal, wovenLength } from '../core/compose';
@@ -1045,13 +1045,8 @@ export function Create() {
       </>}
       {stage===4&&estimate&&<>
         <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۵ از ۵ · شروع بافت':'05 / 05 · START WEAVING'}</span><h2>{lang==='fa'?'نخ‌ها را ثابت کن و شروع کن':'Set up & start'}</h2><p>{lang==='fa'?'چیدمان را آماده کن؛ مربی از گره اول همراهت است.':'Set up once, then the coach guides every knot.'}</p></div>
-        <SetupDiagram baseCount={estimate.plan.cols} baseColor={estimate.plan.palette[estimate.plan.baseColor]} workingColor={estimate.plan.palette[firstKnot?.color ?? 1] ?? estimate.plan.palette[1] ?? estimate.plan.palette[0]} fa={lang==='fa'}/>
-        <section className="setup-card">
-          <div className="setup-step"><b>1</b><div><strong>{lang==='fa'?'ثابت کردن':'Anchor'}</strong><span>{lang==='fa'?`${n(estimate.plan.cols)} نخ پایه را کنار هم ثابت کن؛ نخ ۱ سمت چپ است.`:`Tape or pin all ${n(estimate.plan.cols)} base strings; base 1 is on your left.`}</span></div></div>
-          <div className="setup-step"><b>2</b><div><strong>{lang==='fa'?'نگه داشتن':'Hold'}</strong><span data-testid="setup-hold">{firstKnotInfo?.holdText ?? (lang==='fa'?'نخ پایه ۱ را با دست آزاد صاف و کشیده نگه دار.':'Hold base string 1 straight and taut with your free hand.')}</span></div></div>
-          <div className="setup-step"><b>3</b><div><strong>{lang==='fa'?'حرکت دادن':'Move'}</strong><span data-testid="setup-move">{firstKnotInfo?.moveText ?? (lang==='fa'?`نخ ${colorLabel(estimate.plan, firstKnot?.color ?? 1, lang)} را از روی پایه رد کن، از زیر و داخل حلقه بیاور و محکم بکش؛ دو نیم‌گره یک گره کامل است.`:`Move ${colorLabel(estimate.plan, firstKnot?.color ?? 1, lang)} over the base, under and through the loop, then pull snug; two half-hitches make one knot.`)}</span></div></div>
-        </section>
-        {firstSwitch&&<details className="setup-switch" data-testid="setup-switch"><summary>{lang==='fa'?'پیش‌نمایش تعویض رنگ در این دستبند':'Preview a colour switch in this bracelet'}</summary><SwitchDiagram plan={estimate.plan} info={firstSwitch.info} lang={lang}/><p className="muted small">{lang==='fa'?'این نمودار از وضعیت واقعی همین الگو ساخته شده است.':'Generated from the actual thread state of this pattern.'}</p></details>}
+        <PreparationGuide plan={estimate.plan} meas={estimate} lang={lang} firstInfo={firstKnotInfo}/>
+        {firstSwitch&&<details className="setup-switch" data-testid="setup-switch"><summary>{lang==='fa'?'پیش‌نمایش تعویض رنگ در این دستبند':'Preview a colour switch in this bracelet'}</summary><SwitchPlayer plan={estimate.plan} info={firstSwitch.info} lang={lang} compact/><p className="muted small">{lang==='fa'?'این نمودار از وضعیت واقعی همین الگو ساخته شده است.':'Generated from the actual thread state of this pattern.'}</p></details>}
         <div className="final-summary">
           <div><small>{lang==='fa'?'دستبند':'BRACELET'}</small><b>{n(estimate.widthCm,1)} × {n(estimate.lengthCm,1)} cm</b></div>
           <div><small>{lang==='fa'?'نخ‌ها':'THREADS'}</small><b>{n(estimate.baseStrings)} {lang==='fa'?'پایه':'base'} · {n(estimate.leadingStrings)} {lang==='fa'?'گره‌زن':'working'}</b></div>

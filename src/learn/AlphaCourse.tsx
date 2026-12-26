@@ -3,6 +3,7 @@ import { Header, Btn, Seg } from '../ui/components';
 import { KnotAnim } from '../ui/KnotAnim';
 import { KnotDemo } from './diagrams';
 import { SwitchLab } from './SwitchLab';
+import { DIAGRAM } from '../ui/Instructional';
 import { useStore, go, newProject } from '../ui/store';
 import { getKV, setKV } from '../core/storage';
 import { fromAscii } from '../core/gridops';
@@ -85,8 +86,8 @@ function PatternGrid({ motif, cell = 18 }: { motif: Motif; cell?: number }) {
 }
 
 function AlphaVsNormalDiagram({ fa, mode }: { fa: boolean; mode: 'normal' | 'alpha' }) {
-  return <svg viewBox="0 0 340 190" role="img" aria-label={fa ? 'مقایسه بافت معمولی و آلفا' : 'Normal versus Alpha strand behaviour'} style={{ direction: 'ltr', width: '100%' }} className="course-diagram">
-    <rect x="12" y="10" width="316" height="24" rx="6" fill="var(--bg2)" stroke="var(--line)" />
+  return <svg viewBox="0 0 340 190" role="img" aria-label={fa ? 'مقایسه بافت معمولی و آلفا' : 'Normal versus Alpha strand behaviour'} style={{ direction: 'ltr', width: '100%', background: DIAGRAM.bg, color: DIAGRAM.ink }} className="course-diagram">
+    <rect x="12" y="10" width="316" height="24" rx="6" fill={DIAGRAM.goldSoft} stroke={DIAGRAM.line} />
     <text x="170" y="27" textAnchor="middle" fontSize="12" fill="currentColor">{fa ? 'بالای کار، ثابت روی میز' : 'Top edge, taped to the table'}</text>
     {Array.from({ length: 6 }, (_, i) => {
       const x = 42 + i * 50;
@@ -112,40 +113,42 @@ function AlphaVsNormalDiagram({ fa, mode }: { fa: boolean; mode: 'normal' | 'alp
 }
 
 function RowSetupDiagram({ cols, active, fa }: { cols: number; active: number; fa: boolean }) {
-  return <svg viewBox="0 0 340 175" role="img" aria-label={fa ? 'چیدمان ردیف اول' : 'First-row physical arrangement'} style={{ direction: 'ltr', width: '100%' }} className="course-diagram">
-    <rect x="14" y="8" width="312" height="26" rx="6" fill="#d9c4a0" opacity=".75" />
+  return <svg viewBox="0 0 340 175" role="img" aria-label={fa ? 'چیدمان ردیف اول' : 'First-row physical arrangement'} style={{ direction: 'ltr', width: '100%', background: DIAGRAM.bg, color: DIAGRAM.ink }} className="course-diagram">
+    <rect x="14" y="8" width="312" height="26" rx="6" fill="#d9c4a0" opacity=".85" />
     <text x="170" y="25" textAnchor="middle" fontSize="11" fill="#4e3a29">{fa ? 'چسب روی میز' : 'tape on table'}</text>
     {Array.from({ length: cols }, (_, i) => {
       const x = 36 + (i * 268) / Math.max(1, cols - 1);
       const on = i === active || active < 0;
       return <g key={i}>
-        <line x1={x} y1="34" x2={x} y2="146" stroke="#d8b28f" strokeWidth={on ? 8 : 6} strokeLinecap="round" />
-        <circle cx={x} cy="155" r="10" fill={on ? 'var(--accent)' : 'var(--card)'} stroke="var(--line)" />
-        <text x={x} y="159" textAnchor="middle" fontSize="11" fontWeight="700" fill={on ? '#fff' : 'currentColor'}>{i + 1}</text>
-        {i === active && <path d={`M${x} 58 v48`} stroke="var(--accent)" strokeWidth="3" markerEnd="url(#row-arrow)" />}
+        <line x1={x} y1="34" x2={x} y2="146" stroke={DIAGRAM.paper} strokeWidth={on ? 12 : 10} strokeLinecap="round" />
+        <line x1={x} y1="34" x2={x} y2="146" stroke="#d8b28f" strokeWidth={on ? 7 : 5.5} strokeLinecap="round" />
+        <circle cx={x} cy="155" r="10" fill={on ? DIAGRAM.accent : DIAGRAM.paper} stroke={DIAGRAM.line} />
+        <text x={x} y="159" textAnchor="middle" fontSize="11" fontWeight="700" fill={on ? '#fff' : DIAGRAM.ink}>{i + 1}</text>
+        {i === active && <path d={`M${x} 58 v48`} stroke={DIAGRAM.accent} strokeWidth="3" markerEnd="url(#row-arrow)" />}
       </g>;
     })}
-    <defs><marker id="row-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)" /></marker></defs>
-    <path d="M30 92 H310" stroke="currentColor" strokeWidth="1.5" strokeDasharray="5 5" opacity=".45" />
-    <text x="28" y="120" fontSize="10" fill="currentColor">{fa ? 'پایه ۱' : 'base 1'}</text>
-    <text x="312" y="120" fontSize="10" textAnchor="end" fill="currentColor">{fa ? `پایه ${cols}` : `base ${cols}`}</text>
+    <defs><marker id="row-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill={DIAGRAM.accent} /></marker></defs>
+    <path d="M30 92 H310" stroke={DIAGRAM.muted} strokeWidth="1.5" strokeDasharray="5 5" opacity=".55" />
+    <text x="28" y="120" fontSize="10" fill={DIAGRAM.ink}>{fa ? 'پایه ۱' : 'base 1'}</text>
+    <text x="312" y="120" fontSize="10" textAnchor="end" fill={DIAGRAM.ink}>{fa ? `پایه ${cols}` : `base ${cols}`}</text>
   </svg>;
 }
 
 function DirectionDiagram({ fa, dir }: { fa: boolean; dir: 'ltr' | 'rtl' }) {
-  return <svg viewBox="0 0 340 105" role="img" aria-label={fa ? 'جهت ردیف' : 'Row direction'} style={{ direction: 'ltr', width: '100%' }} className="course-diagram">
+  return <svg viewBox="0 0 340 105" role="img" aria-label={fa ? 'جهت ردیف' : 'Row direction'} style={{ direction: 'ltr', width: '100%', background: DIAGRAM.bg, color: DIAGRAM.ink }} className="course-diagram">
     {[0, 1].map((row) => {
       const y = 26 + row * 40;
       const right = row === 0 ? dir === 'ltr' : dir === 'rtl';
       return <g key={row}>
-        <text x="15" y={y + 4} fontSize="11" fill="currentColor">{fa ? `ردیف ${row + 1}` : `row ${row + 1}`}</text>
-        <line x1="66" y1={y} x2="316" y2={y} stroke="var(--line)" strokeWidth="3" />
-        {Array.from({ length: 6 }, (_, i) => <circle key={i} cx={76 + i * 44} cy={y} r="5" fill="var(--card)" stroke="var(--line)" />)}
-        <path d={right ? `M76 ${y - 12} H292` : `M292 ${y - 12} H76`} stroke="var(--accent)" strokeWidth="3" markerEnd="url(#dir-arrow)" />
-        <text x="308" y={y + 4} textAnchor="end" fontSize="10" fill="currentColor">{row === 0 ? (right ? 'L → R · F F' : 'R → L · B B') : (right ? 'L → R · F F' : 'R → L · B B')}</text>
+        <text x="15" y={y + 4} fontSize="11" fill={DIAGRAM.ink}>{fa ? `ردیف ${row + 1}` : `row ${row + 1}`}</text>
+        <line x1="66" y1={y} x2="316" y2={y} stroke={DIAGRAM.line} strokeWidth="7" strokeLinecap="round" />
+        <line x1="66" y1={y} x2="316" y2={y} stroke={DIAGRAM.paper} strokeWidth="2" strokeDasharray="4 4" />
+        {Array.from({ length: 6 }, (_, i) => <circle key={i} cx={76 + i * 44} cy={y} r="6" fill={DIAGRAM.paper} stroke={DIAGRAM.line} />)}
+        <path d={right ? `M76 ${y - 14} H292` : `M292 ${y - 14} H76`} stroke={DIAGRAM.accent} strokeWidth="3" markerEnd="url(#dir-arrow)" />
+        <text x="308" y={y + 4} textAnchor="end" fontSize="10" fill={DIAGRAM.ink}>{right ? 'L → R · F F' : 'R → L · B B'}</text>
       </g>;
     })}
-    <defs><marker id="dir-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)" /></marker></defs>
+    <defs><marker id="dir-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill={DIAGRAM.accent} /></marker></defs>
   </svg>;
 }
 
@@ -392,9 +395,9 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
         {st === 0 && <>
           {(colorTab === 'edge' || colorTab === 'interior') && <SwitchLab key={'colour-' + colorTab} initialTechnique="standard" initialMode={colorTab} showTechnique={false} showMode={false} showPhasePlayer={false} className="course-color-lab" />}
           <p className="lead">{colorTab === 'intro' && (fa ? 'اولین بار که یک رنگ استفاده می‌شود، نخ گره‌زن را با ۵ تا ۶ سانتی‌متر دنباله پشت کار، در شکاف محل شروع گره قرار بده. گره اول دنباله را مهار می‌کند؛ قیچی نکن تا مطمئن شوی دیگر لازم نیست.' : 'The first time a colour is used, place the working thread with a 5–6 cm tail behind the work in the gap where the knot starts. The first knot anchors the tail; do not trim until you know the colour is finished.')}
-            {colorTab === 'reuse' && (fa ? 'اگر رنگ قبلاً معرفی شده، لازم نیست دنباله جدید بگذاری. نخ را از دسته نخ‌ها بیرون بکش و همان گره را با آن بزن. داخل رج، نخ رنگ قبلی را کنار پایه بگذار تا پنهان شود؛ در لبه، آن را پشت کار و به کنار ببر و از مسیر گره خارج کن.' : 'If the colour is already active, you do not need a new tail. Pull it from the bundle and tie the knot with it. Inside the row, lay the previous thread beside the base so it hides; at an edge, move it behind the work and to the side, out of the knot path.')}
+            {colorTab === 'reuse' && (fa ? 'اگر رنگ قبلاً معرفی شده، لازم نیست دنباله جدید بگذاری. نخ را از دسته نخ‌ها بیرون بکش و همان گره را با آن بزن. نخ رنگ قبلی را پشت کار و از مسیر گره جدید کنار بگذار؛ در آلفای تخت، تعویض داخلی نخ قبلی را بین دو نیم‌گره گیر می‌اندازد.' : 'If the colour is already active, you do not need a new tail. Pull it from the bundle and tie the knot with it. Move the previous thread behind the work and out of the new knot’s path; in Flat Alpha an interior switch traps the old thread between the two half-hitches.')}
             {colorTab === 'edge' && (fa ? 'تعویض در لبه ساده است: نخ قبلی را پشت کار و به سمت جهت حرکت کنار بگذار تا از مسیر گره خارج شود؛ نخ جدید هر دو نیم‌گره را روی نخ پایه می‌زند. در آلفای تخت هم در لبه‌ها «تاک» نمی‌زنیم؛ تاک فقط برای تعویض داخلی است.' : 'An edge switch is simple: move the old thread behind the work and to the side, out of the knot path, then the new thread ties both half-hitches over the base. Even in Flat Alpha we do not tuck at the edges; a tuck belongs only to interior switches.')}
-            {colorTab === 'interior' && (fa ? 'تعویض داخل رج: نخ قبلی را کنار پایه بگیر تا زیر گره جدید پنهان شود. در آلفای تخت، نخ قبلی بین نیم‌گره اول و دوم جدید گیر می‌کند. اگر رنگ قبلی روی نمای رو دیده شد، آن گره با نخ اشتباه زده شده و باید باز شود.' : 'Interior switch: hold the old thread alongside the base so the new knot hides it. In Flat Alpha the old thread is trapped between the new thread’s first and second half-hitches. If the old colour shows on the front, that knot was tied with the wrong thread and should be undone.')}</p>
+            {colorTab === 'interior' && (fa ? 'تعویض داخل رج در آلفای معمولی: نخ قبلی را پشت کار و از مسیر گره جدید کنار بگذار؛ آن را داخل گره نپیچ. در آلفای تخت، نخ قبلی بین نیم‌گره اول و دوم جدید گیر می‌کند. اگر رنگ قبلی روی نمای رو دیده شد، آن گره با نخ اشتباه زده شده و باید باز شود.' : 'Interior switch in Standard Alpha: move the old thread behind the work and out of the new knot’s path; do not lay it inside the knot. In Flat Alpha the old thread is trapped between the new thread’s first and second half-hitches. If the old colour shows on the front, that knot was tied with the wrong thread and should be undone.')}</p>
           <label className="check-line"><input type="checkbox" checked={!!p.checks['courseColour' + colorTab]} onChange={(e) => check('courseColour' + colorTab, e.target.checked)} /> {fa ? 'این موقعیت را با نخ واقعی تمرین کردم.' : 'I practised this situation with real thread.'}</label>
         </>}
         {st === 1 && <>

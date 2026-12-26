@@ -2,34 +2,43 @@
 // left/right never flips with the interface language.
 import React, { useState } from 'react';
 import { KnotAnim } from '../ui/KnotAnim';
+import { DIAGRAM, threadPaint } from '../ui/Instructional';
 import { useStore } from '../ui/store';
 import { IconBtn, Seg } from '../ui/components';
 
 const C = { a: '#e8673c', b: '#2f7fc1', c: '#f6d13a', d: '#3f8f45', base: '#e8d3b0', dark: '#5a3a28', cream: '#f3ead8' };
 
 const Svg = ({ children, h = 220, label }: { children: React.ReactNode; h?: number; label: string }) => (
-  <svg viewBox={`0 0 320 ${h}`} className="diagram" role="img" aria-label={label} style={{ direction: 'ltr' }}>
+  <svg viewBox={`0 0 320 ${h}`} className="diagram" role="img" aria-label={label} style={{ direction: 'ltr', background: DIAGRAM.bg, color: DIAGRAM.ink }}>
+    <rect x="1" y="1" width="318" height={h - 2} rx="12" fill={DIAGRAM.bg} />
     {children}
   </svg>
 );
 
-const Thread = ({ d, c, w = 8, back = false }: { d: string; c: string; w?: number; back?: boolean }) => (
-  <g opacity={back ? 0.45 : 1}>
-    <path d={d} stroke="rgba(0,0,0,.35)" strokeWidth={w + 2} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-    <path d={d} stroke={c} strokeWidth={w} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-  </g>
-);
-const Knot = ({ x, y, c, tilt = 0, s = 1 }: { x: number; y: number; c: string; tilt?: number; s?: number }) => (
-  <ellipse cx={x} cy={y} rx={9 * s} ry={7.5 * s} fill={c} stroke="rgba(0,0,0,.35)" strokeWidth={1.2} transform={`rotate(${tilt} ${x} ${y})`} />
-);
-const Label = ({ x, y, children, anchor = 'middle', size = 12 }: { x: number; y: number; children: React.ReactNode; anchor?: 'start' | 'middle' | 'end'; size?: number }) => (
-  <text x={x} y={y} textAnchor={anchor} fontSize={size} fill="currentColor" fontWeight={600}>{children}</text>
+const Thread = ({ d, c, w = 8, back = false }: { d: string; c: string; w?: number; back?: boolean }) => {
+  const p = threadPaint(c);
+  return <g opacity={back ? 0.62 : 1}>
+    <path d={d} stroke={p.halo} strokeWidth={w + 5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    <path d={d} stroke={back ? p.dark : c} strokeWidth={w} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    <path d={d} stroke={p.sheen} strokeWidth={Math.max(1.2, w * 0.22)} fill="none" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="4 5" opacity={back ? 0.35 : 0.7} />
+  </g>;
+};
+const Knot = ({ x, y, c, tilt = 0, s = 1 }: { x: number; y: number; c: string; tilt?: number; s?: number }) => {
+  const p = threadPaint(c);
+  return <g transform={`rotate(${tilt} ${x} ${y})`}>
+    <ellipse cx={x} cy={y + 1} rx={10 * s} ry={8.5 * s} fill={p.halo} />
+    <ellipse cx={x} cy={y} rx={9 * s} ry={7.5 * s} fill={c} stroke={p.dark} strokeWidth="1.1" />
+    <path d={`M${x - 5 * s} ${y - 1.5 * s} Q${x} ${y - 6 * s} ${x + 5 * s} ${y - 1.5 * s}`} fill="none" stroke={p.sheen} strokeWidth={Math.max(1.2, 1.6 * s)} strokeLinecap="round" />
+  </g>;
+};
+const Label = ({ x, y, children, anchor = 'middle', size = 12, muted = false }: { x: number; y: number; children: React.ReactNode; anchor?: 'start' | 'middle' | 'end'; size?: number; muted?: boolean }) => (
+  <text x={x} y={y} textAnchor={anchor} fontSize={size} fill={muted ? DIAGRAM.muted : DIAGRAM.ink} fontWeight={700}>{children}</text>
 );
 const Arrow = ({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) => {
   const a = Math.atan2(y2 - y1, x2 - x1);
   const h = 8;
   return (
-    <g stroke="currentColor" strokeWidth={2} fill="none" strokeLinecap="round">
+    <g stroke={DIAGRAM.accent} strokeWidth={2.4} fill="none" strokeLinecap="round">
       <line x1={x1} y1={y1} x2={x2} y2={y2} />
       <path d={`M${x2},${y2} L${x2 - h * Math.cos(a - 0.45)},${y2 - h * Math.sin(a - 0.45)} M${x2},${y2} L${x2 - h * Math.cos(a + 0.45)},${y2 - h * Math.sin(a + 0.45)}`} />
     </g>
@@ -57,6 +66,8 @@ export function KnotDemo({ type }: { type: 'F' | 'B' | 'FB' | 'BF' }) {
         view={view}
         replayKey={key}
         manualProgress={phase}
+        fa={lang === 'fa'}
+        baseNumber={1}
         labels={{ over: t('over'), under: t('under'), through: t('throughLoop'), pull: t('pull'), base: t('baseString'), carried: t('carriedShort') }}
         onDone={()=>setPlaying(false)}
       />
@@ -100,16 +111,24 @@ export function ThreadTypes() {
 
 export function Prep() {
   const { t } = useStore();
-  const xs = [90, 110, 130, 150, 170, 190, 210, 230];
+  const xs = [72, 92, 112, 132, 152, 172, 192, 212];
+  const bp = threadPaint(C.base);
   return (
     <Svg label={t('d_prep')} h={240}>
-      <rect x={60} y={14} width={200} height={26} rx={4} fill="#d9c7a7" opacity={0.8} />
-      <Label x={160} y={32} size={11}>{t('d_tape')}</Label>
-      <circle cx={160} cy={58} r={11} fill={C.dark} />
-      {xs.map((x, i) => <Thread key={i} d={`M160 62 Q ${x} 100 ${x} 210`} c={i < 6 ? C.base : i === 6 ? C.a : C.b} w={4} />)}
+      {/* board / table edge, with one wide tape strip physically covering every base string */}
+      <rect x="34" y="62" width="252" height="150" rx="10" fill="#e7d3b6" stroke="#b79c78" />
+      <rect x="46" y="40" width="228" height="34" rx="7" fill="rgba(245,220,160,.85)" stroke="#a8874c" />
+      <Label x={160} y={62} size={11}>{t('d_tape')}</Label>
+      {xs.map((x, i) => <g key={i}>
+        <line x1={x} y1="64" x2={x} y2="194" stroke={bp.halo} strokeWidth="9" strokeLinecap="round" />
+        <line x1={x} y1="64" x2={x} y2="194" stroke={C.base} strokeWidth="4.5" strokeLinecap="round" />
+        <circle cx={x} cy={208} r="8" fill={DIAGRAM.paper} stroke={DIAGRAM.line} />
+        <text x={x} y={211.5} textAnchor="middle" fontSize="9" fontWeight="800" fill={DIAGRAM.ink}>{i + 1}</text>
+      </g>)}
+      <Thread d="M250 188 Q270 160 282 116" c={C.a} w={5} />
+      <Arrow x1={286} y1={62} x2={286} y2={140} />
+      <Label x={298} y={102} size={10} muted>≈4×</Label>
       <Label x={160} y={232} size={11}>{t('d_prepLab')}</Label>
-      <Arrow x1={40} y1={60} x2={40} y2={210} />
-      <Label x={22} y={140} size={11} anchor="middle">~4×</Label>
     </Svg>
   );
 }
