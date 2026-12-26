@@ -112,19 +112,6 @@ function WeaveInner({ proj }: { proj: Project }) {
     return () => { document.removeEventListener('visibilitychange', vis); lock?.release?.(); };
   }, [settings.wakeLock]);
 
-  // voice
-  useEffect(() => {
-    if (!settings.voice || !('speechSynthesis' in window)) return;
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(step.text);
-    u.lang = lang === 'fa' ? 'fa-IR' : 'en-US';
-    u.rate = Math.min(1.4, 0.85 + speed * 0.15);
-    const v = speechSynthesis.getVoices().find((x) => x.lang.startsWith(lang));
-    if (v) u.voice = v;
-    speechSynthesis.speak(u);
-  }, [step.text, settings.voice]);
-  useEffect(() => () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); }, []);
-
   // Physical actions never advance automatically. Only the animation plays.
   useEffect(() => { setPlaying(false); setPhase([.35, .719, 1][hitchPhase]); setHelp(false); }, [ki, si, step.kind, hitchPhase]);
 
@@ -395,8 +382,8 @@ function WeaveInner({ proj }: { proj: Project }) {
           <div className="coach-preview-banner" data-testid="coach-preview-banner">
             <b><i className="coach-mode-dot preview" aria-hidden="true" /> {lang === 'fa' ? 'حالت پیش‌نمایش / تمرین' : 'Preview / Practice mode'}</b>
             <small>{lang === 'fa'
-              ? `بافت واقعی تو محفوظ است: رج ${n(savedKnot.row)} · گره ${n(savedKnot.pos)}. اینجا فقط تماشا و تمرین است و پیشرفت واقعی تغییر نمی‌کند.`
-              : `Your real weaving is saved at Row ${n(savedKnot.row)} · knot ${n(savedKnot.pos)}. Nothing here changes your saved progress.`}</small>
+              ? `تمرین و تماشا؛ بافت واقعی تو در رج ${n(savedKnot.row)} · گره ${n(savedKnot.pos)} محفوظ است.`
+              : `Practice & playback only — your real weaving stays at Row ${n(savedKnot.row)} · knot ${n(savedKnot.pos)}.`}</small>
           </div>
           <div className="coach-preview-actions">
             <Btn small kind="primary" data-testid="coach-return-weave" onClick={returnToWeave}>
@@ -417,7 +404,6 @@ function WeaveInner({ proj }: { proj: Project }) {
         <div className="bar"><i style={{ width: pct + '%' }} /></div>
         <span className="small">{t('progressLine', { p: pct, r: k.row, rt: plan.rows, k: ki + 1, kt: total })}</span>
       </div>
-      <IconBtn icon={settings.voice ? 'volume' : 'mute'} label={t('voice')} active={settings.voice} onClick={() => setSettings({ voice: !settings.voice })} />
     </div>
   );
   const jumpSheet = (
@@ -525,10 +511,11 @@ function WeaveInner({ proj }: { proj: Project }) {
         <button type="button" aria-label={lang === 'fa' ? 'گره قبل' : 'Previous knot'} data-testid="coach-prev-knot" disabled={!previewFinish && ki === 0} onClick={navPrevKnot}>‹</button>
         <button type="button" aria-label={lang === 'fa' ? 'گره بعد' : 'Next knot'} data-testid="coach-next-knot" disabled={previewFinish || ki >= total - 1} onClick={navNextKnot}>›</button>
       </div>
-      <div className="jump-group">
-        <span>{lang === 'fa' ? 'تعویض' : 'Switch'}</span>
-        <button type="button" aria-label={lang === 'fa' ? 'تعویض رنگ قبل' : 'Previous color switch'} data-testid="coach-prev-switch" disabled={prevSwitchIndex == null} onClick={navPrevSwitch}>‹</button>
-        <button type="button" aria-label={lang === 'fa' ? 'تعویض رنگ بعد' : 'Next color switch'} data-testid="coach-next-switch" disabled={nextSwitchIndex == null} onClick={navNextSwitch}>›</button>
+      <div className="jump-group jump-switch-group">
+        <button type="button" aria-label={lang === 'fa' ? 'تعویض رنگ قبل' : 'Previous color switch'} title={lang === 'fa' ? 'تعویض رنگ قبل' : 'Previous color switch'} data-testid="coach-prev-switch" disabled={prevSwitchIndex == null} onClick={navPrevSwitch}>‹</button>
+        <button type="button" className="jump-next-colour" aria-label={lang === 'fa' ? 'تعویض رنگ بعد' : 'Next color switch'} data-testid="coach-next-switch" disabled={nextSwitchIndex == null} onClick={navNextSwitch}>
+          <span>{lang === 'fa' ? 'رنگ بعدی' : 'Next colour'}</span><b aria-hidden="true">›</b>
+        </button>
       </div>
       <button type="button" className="chip jump-open" data-testid="coach-jump-open" onClick={openJump}>{lang === 'fa' ? 'پرش…' : 'Jump…'}</button>
     </section>
@@ -682,9 +669,6 @@ function WeaveInner({ proj }: { proj: Project }) {
       </div>
       <button className="link" onClick={()=>setHelp(v=>!v)} aria-expanded={help}>{lang==='fa'?'این حرکت را متوجه نشدم':'I need help with this action'}</button>
       {help&&<div className="studio-tip"><p>{lang==='fa'?'اگر خود گره را بلد نیستی، درس آن را ببین. پیشرفت پروژه حفظ می‌شود.':'If you do not know this knot, open its lesson. Your project progress is retained.'}</p><Btn small onClick={async()=>{await persist();go('learn/'+({F:'forward',B:'backward',FB:'fb',BF:'bf'}[k.type]));}}>{lang==='fa'?'آموزش همین نوع گره':'Learn this knot type'}</Btn></div>}
-      <p className="muted small center">{mode === 'preview'
-        ? (lang === 'fa' ? 'حالت تمرین: نمایش را جلو ببر و آزادانه تمرین کن؛ پیشرفت واقعی بافت تغییر نمی‌کند.' : 'Practice mode: step through and replay freely; your saved weaving progress will not change.')
-        : (lang === 'fa' ? 'پس از انجام حرکت با نخ واقعی، دکمه پایین را بزن.' : 'Tap the bottom button after completing this action with real thread.')}</p>
       <Btn block onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>{lang==='fa'?'نقشه و گزینه‌های بیشتر':'Pattern & more options'}</Btn>
       {expanded && <>
       <Seg value={fast?'fast':'guided'} onChange={(v:'fast'|'guided')=>setFast(v==='fast')} options={[{v:'guided',l:lang==='fa'?'مرحله‌به‌مرحله':'Guided actions'},{v:'fast',l:lang==='fa'?'گره‌به‌گره':'Fast knots'}]} label={lang==='fa'?'روش راهنمایی':'Coach mode'}/>

@@ -190,7 +190,6 @@ export interface SavedImage {
 export interface AppSettings {
   lang: 'en' | 'fa';
   theme: 'light' | 'dark' | 'system';
-  voice: boolean;
   wakeLock: boolean;
   animSpeed: number;
   calibration: Record<ThreadSize, Calibration>;

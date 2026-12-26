@@ -80,14 +80,17 @@ export function profileSource(src:HTMLCanvasElement){
  }
  const baseColors=clusters.length?(uniform||transparentArt?1+fgColors:Math.min(4,1+fgColors)):4;
  const suggestedColors=Math.max(2,Math.min(5,transparentArt&&supportedMarks>=Math.max(3,points.length*.002)?Math.max(3,baseColors):baseColors));
- return {twoTone,bgColor,transparent:transparentArt,suggestedColors};
+ return {twoTone,bgColor,transparent:transparentArt,uniformBackground:uniform||transparentArt,suggestedColors};
 }
 
 // Explicit, reversible crop of uniform background margins. Do not recolour
 // the image or delete small disconnected features; all foreground counts.
 export function focusSubject(src:HTMLCanvasElement):HTMLCanvasElement|null{
  const p=profileSource(src);
- if(!p.transparent&&(!p.twoTone||!p.bgColor))return null;
+ // Crop outer margins for transparent artwork and for any source with a
+ // confidently uniform opaque border (not only two-tone art). The original
+ // image stays untouched; this is a reversible prepared-source crop.
+ if(!p.transparent&&!(p.uniformBackground&&p.bgColor))return null;
  const scale=Math.min(1,256/Math.max(src.width,src.height));
  const thumb=document.createElement('canvas');thumb.width=Math.max(1,Math.round(src.width*scale));thumb.height=Math.max(1,Math.round(src.height*scale));
  const ctx=thumb.getContext('2d',{willReadFrequently:true})!;ctx.drawImage(src,0,0,thumb.width,thumb.height);
@@ -100,7 +103,7 @@ export function focusSubject(src:HTMLCanvasElement):HTMLCanvasElement|null{
   x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);
  }
  if(x1<x0||y1<y0)return null;
- const pad=Math.max(2,Math.ceil(Math.max(x1-x0+1,y1-y0+1)*.07));
+ const pad=Math.max(1,Math.ceil(Math.max(x1-x0+1,y1-y0+1)*.04));
  x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w-1,x1+pad);y1=Math.min(h-1,y1+pad);
  const cw=x1-x0+1,ch=y1-y0+1;
  if(cw*ch>w*h*.95)return null;

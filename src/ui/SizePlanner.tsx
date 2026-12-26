@@ -29,6 +29,7 @@ export interface SizePlannerProps {
   hasImage?: boolean;
   patternHint?: string;
   widthNote?: string;
+  compact?: boolean;
 }
 
 function DimensionDiagram({ plan, lang, n }: { plan: SizingPlan; lang: 'en' | 'fa'; n: (v: number, d?: number) => string }) {
@@ -77,31 +78,38 @@ export function SizePlanner(props: SizePlannerProps) {
     plan, lang, n, start, onStart, wrist, onWrist, widthValueCm, onWidth,
     desiredLengthCm, onDesiredLength, closure, onClosure, fitAllowanceCm,
     onFitAllowance, thread, onThread, onCalibrate, showPrimaryInputs,
-    hasImage, patternHint, widthNote,
+    hasImage, patternHint, widthNote, compact,
   } = props;
   const fa = lang === 'fa';
   const practical = practicalThreads(plan);
   const expectedLength = start === 'known' ? (desiredLengthCm ?? plan.requestedWovenLengthCm) : plan.requestedWovenLengthCm;
 
   return (
-    <section className="card size-planner-card" data-testid="size-planner" data-estimated={plan.estimated ? 'true' : 'false'} data-calibration={plan.calibrationSource}>
-      <div className="size-planner-head">
-        <div>
-          <span className="studio-eyebrow">{fa ? 'محاسبه‌گر اندازه و نخ' : 'SIZING & MATERIALS PLANNER'}</span>
-          <h3>{fa ? 'اندازه و نخ‌ها را از همین حالا بدان' : 'Know your size and threads before you start'}</h3>
-          <p className="muted small">{fa ? 'دور مچ، عرض دلخواه و طول دلخواه را بده؛ تعداد نخ‌های پایه، طول بافت و نخ‌های لازم از همان نقشه واقعی بافت حساب می‌شود.' : 'Enter your wrist, desired width and desired length. Base strings, woven length and thread needs are calculated from the real weaving plan.'}</p>
+    <section className={'card size-planner-card'+(compact?' compact':'')} data-testid="size-planner" data-estimated={plan.estimated ? 'true' : 'false'} data-calibration={plan.calibrationSource}>
+      {compact ? (
+        <div className="size-planner-compact-title">
+          <b>{fa ? 'طول بافت و نخ‌های لازم' : 'Length & thread plan'}</b>
+          <small>{fa ? 'از همان نقشه واقعی بافت' : 'From the real weaving plan'}</small>
         </div>
-      </div>
+      ) : (
+        <div className="size-planner-head">
+          <div>
+            <span className="studio-eyebrow">{fa ? 'محاسبه‌گر اندازه و نخ' : 'SIZING & MATERIALS PLANNER'}</span>
+            <h3>{fa ? 'اندازه و نخ‌ها را از همین حالا بدان' : 'Know your size and threads before you start'}</h3>
+            <p className="muted small">{fa ? 'دور مچ، عرض دلخواه و طول دلخواه را بده؛ تعداد نخ‌های پایه، طول بافت و نخ‌های لازم از همان نقشه واقعی بافت حساب می‌شود.' : 'Enter your wrist, desired width and desired length. Base strings, woven length and thread needs are calculated from the real weaving plan.'}</p>
+          </div>
+        </div>
+      )}
 
-      <div className="planner-start" role="radiogroup" aria-label={fa ? 'نقطه شروع اندازه' : 'Sizing starting point'}>
+      <div className="planner-start" role="radiogroup" aria-label={fa ? 'حالت طول بافت' : 'Woven length mode'}>
         <Seg
           value={start}
           onChange={(v) => onStart(v)}
           options={[
-            { v: 'wrist', l: fa ? 'با دور مچ، اندازه را پیشنهاد بده' : 'Help me choose for my wrist' },
-            { v: 'known', l: fa ? 'اندازه دستبندم را می‌دانم' : 'I know my bracelet size' },
+            { v: 'wrist', l: fa ? 'طول خودکار از مچ' : 'Automatic length' },
+            { v: 'known', l: fa ? 'طول را خودم تعیین می‌کنم' : 'Set length myself' },
           ]}
-          label={fa ? 'نقطه شروع' : 'Starting point'}
+          label={fa ? 'حالت طول' : 'Length mode'}
         />
         <input type="hidden" data-testid="planner-start-value" value={start} />
       </div>
@@ -136,6 +144,13 @@ export function SizePlanner(props: SizePlannerProps) {
         </div>
       )}
 
+      {compact && (
+        <div className="planner-compact-summary" data-testid="planner-compact-summary">
+          <span>{fa ? 'نخ پایه' : 'Base'}: <b dir="ltr">{n(practical.base.count)} × {n(practical.base.cutEachCm)} cm</b></span>
+          <span>{fa ? 'نخ گره‌زن' : 'Working'}: <b>{n(practical.working.length)}</b> {fa ? 'رنگ' : 'thread(s)'}</span>
+          <span>{fa ? 'برش عملی' : 'Practical cut'}: <b dir="ltr">{n(plan.practicalTotalM, 1)} m</b></span>
+        </div>
+      )}
       {!showPrimaryInputs && (
         <div className="planner-inline-mode">
           {start === 'known' ? (
@@ -178,12 +193,12 @@ export function SizePlanner(props: SizePlannerProps) {
         <DimensionDiagram plan={plan} lang={lang} n={n} />
       </div>
 
-      <div className="planner-pattern-answer" data-testid="planner-pattern-answer">
+      {!compact && <div className="planner-pattern-answer" data-testid="planner-pattern-answer">
         <b>{fa ? 'بهترین نقش در این عرض:' : 'Best pattern at this width:'}</b>{' '}
         <span>{hasImage
           ? (patternHint ?? (fa ? `طرح روی همین ${n(plan.baseStrings)} نخ پایه ساخته می‌شود؛ عرض دستبند بیشتر نمی‌شود.` : `Converted on exactly ${n(plan.baseStrings)} base strings; the bracelet width is never forced wider.`))
           : (fa ? `تصویرت را اضافه کن؛ دقیقاً برای ${n(plan.baseStrings)} نخ پایه (${n(plan.achievableWidthCm, 1)} سانتی‌متر) تبدیل می‌شود و عرض را بیشتر نمی‌کنیم.` : `Add your picture — it will be converted for exactly ${n(plan.baseStrings)} base strings (${n(plan.achievableWidthCm, 1)} cm), never forced wider.`)}</span>
-      </div>
+      </div>}
       {widthNote && <p className="width-check-note" data-testid="planner-width-note">{widthNote}</p>}
 
       <div className="planner-threads" data-testid="planner-threads">
@@ -207,14 +222,22 @@ export function SizePlanner(props: SizePlannerProps) {
                 <i className="thread-swatch" style={{ background: threadHex }} />
                 <div>
                   <b>{fa ? `نخ گره‌زن ${colorName(threadHex, lang)}` : `Working thread — ${colorName(threadHex, lang)}`}</b>
-                  <small>
-                    {fa ? 'مصرف تخمینی' : 'Estimated need'}: <span dir="ltr">{n(t.estimatedNeedCm)} cm</span>
-                    {' · '}
-                    {t.pieces > 1
-                      ? (fa ? `شروع عملی: ${n(t.pieces)} × ${n(t.startEachCm)} cm` : `practical start: ${n(t.pieces)} × ${n(t.startEachCm)} cm`)
-                      : (fa ? `یک تکه ${n(t.startEachCm)} cm` : `one piece, ${n(t.startEachCm)} cm`)}
-                  </small>
-                  {t.pieces > 1 && <small className="thread-join-hint">{fa ? `شامل ${n(t.joinAllowanceCm)} cm اضافه برای اتصال (۶ cm هم‌پوشانی در هر اتصال)` : `includes ${n(t.joinAllowanceCm)} cm join allowance (6 cm overlap per join)`}</small>}
+                  {compact ? (
+                    <small>{t.pieces > 1
+                      ? (fa ? `${n(t.startEachCm)} cm × ${n(t.pieces)} تکه` : `${n(t.startEachCm)} cm × ${n(t.pieces)} pieces`)
+                      : (fa ? `یک تکه ${n(t.startEachCm)} cm` : `one piece, ${n(t.startEachCm)} cm`)}</small>
+                  ) : (
+                    <>
+                      <small>
+                        {fa ? 'مصرف تخمینی' : 'Estimated need'}: <span dir="ltr">{n(t.estimatedNeedCm)} cm</span>
+                        {' · '}
+                        {t.pieces > 1
+                          ? (fa ? `شروع عملی: ${n(t.pieces)} × ${n(t.startEachCm)} cm` : `practical start: ${n(t.pieces)} × ${n(t.startEachCm)} cm`)
+                          : (fa ? `یک تکه ${n(t.startEachCm)} cm` : `one piece, ${n(t.startEachCm)} cm`)}
+                      </small>
+                      {t.pieces > 1 && <small className="thread-join-hint">{fa ? `شامل ${n(t.joinAllowanceCm)} cm اضافه برای اتصال (۶ cm هم‌پوشانی در هر اتصال)` : `includes ${n(t.joinAllowanceCm)} cm join allowance (6 cm overlap per join)`}</small>}
+                    </>
+                  )}
                 </div>
                 <strong dir="ltr">{n(t.practicalCutCm)} cm</strong>
               </li>
@@ -222,9 +245,13 @@ export function SizePlanner(props: SizePlannerProps) {
           })}
         </ul>
         <p className="muted small" data-testid="planner-distinction">
-          {fa
-            ? `جمع تخمینی مصرف ${n(plan.totalThreadM, 1)} متر (با ۱۵٪ حاشیه اطمینان)؛ برش عملی ${n(plan.practicalTotalM, 1)} متر شامل گرد کردن، دنباله‌ها و ${n(plan.joinAllowanceCm)} cm اضافه اتصال. این‌ها تخمین‌اند تا با نمونه واقعی کالیبره شوند.`
-            : `Estimated consumption ${n(plan.totalThreadM, 1)} m (includes 15% safety); practical cutting total ${n(plan.practicalTotalM, 1)} m includes rounding, closure tails and ${n(plan.joinAllowanceCm)} cm join allowance. These remain estimates until checked with a real sample.`}
+          {compact
+            ? (fa
+              ? `برش عملی ${n(plan.practicalTotalM, 1)} متر · مصرف تخمینی ${n(plan.totalThreadM, 1)} متر؛ تخمینی تا کالیبره با نمونه.`
+              : `Practical cut ${n(plan.practicalTotalM, 1)} m · estimated need ${n(plan.totalThreadM, 1)} m; estimates until calibrated with a sample.`)
+            : (fa
+              ? `جمع تخمینی مصرف ${n(plan.totalThreadM, 1)} متر (با ۱۵٪ حاشیه اطمینان)؛ برش عملی ${n(plan.practicalTotalM, 1)} متر شامل گرد کردن، دنباله‌ها و ${n(plan.joinAllowanceCm)} cm اضافه اتصال. این‌ها تخمین‌اند تا با نمونه واقعی کالیبره شوند.`
+              : `Estimated consumption ${n(plan.totalThreadM, 1)} m (includes 15% safety); practical cutting total ${n(plan.practicalTotalM, 1)} m includes rounding, closure tails and ${n(plan.joinAllowanceCm)} cm join allowance. These remain estimates until checked with a real sample.`)}
         </p>
       </div>
 

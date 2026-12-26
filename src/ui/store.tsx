@@ -12,7 +12,6 @@ export const APP_VERSION = '1.0.0';
 export const defaultSettings = (): AppSettings => ({
   lang: (navigator.language || '').startsWith('fa') ? 'fa' : 'en',
   theme: 'system',
-  voice: false,
   wakeLock: true,
   animSpeed: 1,
   calibration: structuredClone(DEFAULT_CALIBRATION),
@@ -90,7 +89,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       const s = await db.getKV<AppSettings>(db.SETTINGS_KEY);
-      if (s) setS({ ...defaultSettings(), ...s, calibration: { ...DEFAULT_CALIBRATION, ...(s.calibration || {}) } });
+      if (s) {
+        // Ignore and strip retired preferences (for example the removed TTS
+        // voice flag) so an old profile can never reactivate a removed feature.
+        const { voice: _retiredVoice, ...legacy } = s as AppSettings & { voice?: unknown };
+        const clean: AppSettings = { ...defaultSettings(), ...legacy, calibration: { ...DEFAULT_CALIBRATION, ...(legacy.calibration || {}) } };
+        setS(clean);
+        if ('voice' in (s as any)) void db.setKV(db.SETTINGS_KEY, clean);
+      }
       const ps = await db.listProjects();
       setProjects(ps.sort((a, b) => b.updatedAt - a.updatedAt));
       setReady(true);

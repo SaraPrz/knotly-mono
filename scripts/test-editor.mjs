@@ -115,7 +115,18 @@ try {
   assert.equal(await page.getByTestId('draft-show-edits').getAttribute('aria-pressed'), 'true');
   await page.getByTestId('draft-zoom-in').click();
   await page.getByTestId('draft-fit').click();
+  // Reference overlay helps locate features lost at narrow width.
+  assert.equal(await page.getByTestId('draft-reference-overlay').count(), 1);
+  const beforeOverlay = await pixel(cx, cy);
+  await page.getByTestId('draft-reference-overlay').click();
+  assert.equal(await page.getByTestId('draft-reference-overlay').getAttribute('aria-pressed'), 'true');
+  await page.getByTestId('draft-reference-opacity').waitFor();
+  await page.getByTestId('draft-reference-opacity').fill('0.65');
+  await page.waitForTimeout(120);
+  const afterOverlay = await pixel(cx, cy);
+  assert.notEqual(afterOverlay, beforeOverlay, 'reference overlay visibly composites over the grid');
   await page.screenshot({ path: '.test/editor/draft-editor-tools.png', fullPage: true });
+  await page.getByTestId('draft-reference-overlay').click();
   const layout = await page.evaluate(() => ({ iw: innerWidth, sw: document.documentElement.scrollWidth }));
   assert.ok(layout.sw <= layout.iw + 1, JSON.stringify(layout));
   await page.getByTestId('draft-apply').click();

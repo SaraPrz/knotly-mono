@@ -27,15 +27,26 @@ try {
     rows.push({ ...rest, file, candidates });
   }
   await fs.writeFile('.test/pattern-audit/results.json', JSON.stringify({ sources: Object.fromEntries(Object.entries(audit.sources).map(([k, v]) => [k, { category: v.category, profile: v.profile }])), rows }, null, 2));
-  const sections = rows.filter((r) => !r.error).map((r) => `<section><h2>${r.source} · ${r.widthCm} cm · ${r.strings} base strings · ${r.w}×${r.h} cells <small>${r.category} · source features ${r.sourceDetails} · distinct candidates ${r.distinct}/4</small></h2><img src="${r.file}"></section>`).join('');
+  const sections = rows.filter((r) => !r.error).map((r) => `<section><h2>${r.source} · ${r.widthCm} cm · ${r.strings} base strings · ${r.w}×${r.h} cells <small>${r.category} · source features ${r.sourceDetails} · distinct styles shown ${r.distinct}/4</small></h2><img src="${r.file}"></section>`).join('');
   await fs.writeFile('.test/pattern-audit/comparison.html', `<!doctype html><meta charset="utf-8"><title>Narrow-width pattern audit</title><style>body{font:14px system-ui;max-width:1360px;margin:auto;padding:18px;background:#f5f0e9;color:#29221b}section{margin:18px 0;border-bottom:1px solid #ccc;padding-bottom:12px}h2{font-size:16px}small{font-weight:400;color:#666}img{max-width:100%;display:block;border:1px solid #ddd}</style><h1>Narrow-width pattern audit — standard calibration</h1><p>Widths 1.5, 1.8, 2.4, 3.0, 3.6 cm at 0.30 cm knot width. Every candidate uses the same requested grid. Metrics are geometric aids; visual inspection of the rendered grids is required.</p>${sections}`);
   const ok = rows.filter((r) => !r.error);
   console.log(`Rows: ${ok.length}/${rows.length}`);
-  const bad = ok.filter((r) => r.distinct < 4);
-  console.log(`Rows with fewer than 4 distinct candidates: ${bad.length}`);
-  for (const r of bad.slice(0, 20)) console.log(`  ${r.source} ${r.widthCm}cm distinct=${r.distinct}`);
+  const counts = {};
+  for (const r of ok) counts[r.distinct] = (counts[r.distinct] || 0) + 1;
+  console.log(`Distinct-style counts (forced distinctness removed): ${JSON.stringify(counts)}`);
   if (ok.length !== rows.length) throw new Error('pattern audit had row errors');
-  if (bad.length) throw new Error(`${bad.length} rows have fewer than 4 genuinely distinct candidates at the same width`);
+  for (const r of ok) {
+    const rec = r.candidates[0];
+    if (!rec || rec.error === 'missing') throw new Error(`${r.source} ${r.widthCm}cm has no recommended pattern`);
+    if (typeof rec.qualityScore === 'number') {
+      for (const other of r.candidates.slice(1)) {
+        if (!other || other.error === 'missing' || other.id === rec.id || other.cells === rec.cells) continue;
+        if (typeof other.qualityScore === 'number' && rec.qualityScore > other.qualityScore + 1e-6) {
+          throw new Error(`${r.source} ${r.widthCm}cm recommended ${rec.id} (${rec.qualityScore}) is weaker than ${other.id} (${other.qualityScore})`);
+        }
+      }
+    }
+  }
   for (const r of ok) {
     const limit = audit.sources[r.source].profile.suggestedColors;
     for (const c of r.candidates) {
@@ -44,6 +55,9 @@ try {
     }
   }
   const at = (source, widthCm) => ok.find((r) => r.source === source && r.widthCm === widthCm);
+  if (!ok.some((r) => r.distinct < 4)) throw new Error('forced four-way distinctness is still active; inferior styles should not be invented');
+  const mushroom36 = at('mushroom_flat', 3.6);
+  if (!mushroom36 || mushroom36.w / mushroom36.h < 1.4) throw new Error('uniform background margins were not cropped to subject proportions at 3.6 cm');
   const heart = at('heart_transparent', 2.4);
   if (!heart?.candidates[0].palette.some((h) => h.toLowerCase() === '#fce9ee' || h.toLowerCase() === '#fbe2e9') || heart.candidates[0].details < 1) throw new Error('heart highlight/negative space lost at 2.4 cm');
   if ((at('small_eyes', 2.4)?.candidates[0].details ?? 0) < 2) throw new Error('small_eyes did not preserve both eyes at 2.4 cm');

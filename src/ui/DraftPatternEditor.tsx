@@ -25,6 +25,8 @@ export function DraftPatternEditor({ motif, source, sessionKey, onApply, onClose
   const [mirrorX, setMirrorX] = useState(false);
   const [mirrorY, setMirrorY] = useState(false);
   const [showEdits, setShowEdits] = useState(false);
+  const [showReference, setShowReference] = useState(false);
+  const [referenceOpacity, setReferenceOpacity] = useState(0.35);
   const [zoom, setZoom] = useState(() => fitZoom());
   const [custom, setCustom] = useState('#ffffff');
   const [coords, setCoords] = useState<[number, number] | null>(null);
@@ -76,6 +78,15 @@ export function DraftPatternEditor({ motif, source, sessionKey, onApply, onClose
       ctx.fillStyle = m.palette[m.cells[y * m.w + x]];
       ctx.fillRect(x * zoom, y * zoom, zoom, zoom);
     }
+    // Optional aligned reference overlay: the prepared source is stretched to
+    // the same motif grid so the weaver can see where a feature should land.
+    if (showReference) {
+      ctx.save();
+      ctx.globalAlpha = referenceOpacity;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(source, 0, 0, c.width, c.height);
+      ctx.restore();
+    }
     ctx.strokeStyle = '#8888';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -102,7 +113,7 @@ export function DraftPatternEditor({ motif, source, sessionKey, onApply, onClose
       if (mirrorY) { ctx.beginPath(); ctx.moveTo(0, c.height / 2); ctx.lineTo(c.width, c.height / 2); ctx.stroke(); }
       ctx.restore();
     }
-  }, [m, zoom, loaded, mirrorX, mirrorY, showEdits, motif]);
+  }, [m, zoom, loaded, mirrorX, mirrorY, showEdits, showReference, referenceOpacity, source, motif]);
 
   useEffect(() => { const old = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = old; }; }, []);
 
@@ -218,7 +229,7 @@ export function DraftPatternEditor({ motif, source, sessionKey, onApply, onClose
         <b>{fa ? 'تغییرات ذخیره‌نشده بازیابی شد' : 'Unsaved editor changes restored'}</b>
         <div className="row-gap"><Btn small onClick={() => setRestored(false)}>{fa ? 'ادامه' : 'Keep them'}</Btn><Btn small kind="ghost" onClick={resetRestored}>{fa ? 'کنار گذاشتن' : 'Discard them'}</Btn></div>
       </div>}
-      <div className="draft-reference"><CanvasView canvas={source} alt={fa ? 'عکس مرجع' : 'Reference photo'} /><p>{fa ? 'یک رنگ انتخاب کن و روی خانه بزن. برای چشم‌ها و خطوط ریز، بزرگ‌نمایی کن. ابزار جابه‌جایی برای حرکت روی شبکه است.':'Choose a colour and tap a square. Zoom for eyes and thin lines. Use Pan to move around the grid.'}</p></div>
+      <div className="draft-reference"><CanvasView canvas={source} alt={fa ? 'عکس مرجع' : 'Reference photo'} /><p>{fa ? 'یک رنگ انتخاب کن و روی خانه بزن. برای جای دقیق چشم‌ها و خطوط، لایه مرجع را روی شبکه روشن کن.':'Choose a colour and tap a square. Turn on the reference overlay to line up eyes and thin details on the grid.'}</p></div>
       <div className="draft-palette">
         <span>{fa ? 'رنگ گره' : 'Knot colour'} · <b dir="ltr">{m.palette[Math.min(color, m.palette.length - 1)]}</b></span>
         <div className="studio-bg-swatches">{m.palette.map((hex, i) => <button type="button" key={i} style={{ background: hex }} aria-label={hex} data-testid={'draft-color-' + i} aria-pressed={i === color && tool === 'draw'} onClick={() => { setColor(i); setTool('draw'); }} />)}</div>
@@ -242,7 +253,13 @@ export function DraftPatternEditor({ motif, source, sessionKey, onApply, onClose
         <Btn small kind="ghost" data-testid="draft-fill-gaps" disabled={!gapCount} onClick={fillGaps}>{fa ? `پر کردن شکاف‌های تک‌گرهی${gapCount ? ` (${n(gapCount)})` : ''}` : `Fill single-knot gaps${gapCount ? ` (${n(gapCount)})` : ''}`}</Btn>
         <Btn small kind="ghost" data-testid="draft-symmetrize" onClick={copyLeftToRight}>{fa ? 'کپی نیمه چپ ← راست' : 'Copy left half → right'}</Btn>
         <button type="button" className={'chip ' + (showEdits ? 'on' : '')} aria-pressed={showEdits} data-testid="draft-show-edits" onClick={() => setShowEdits((v) => !v)}>{fa ? 'نمایش تغییرات' : 'Show edits'}</button>
+        <button type="button" className={'chip ' + (showReference ? 'on' : '')} aria-pressed={showReference} data-testid="draft-reference-overlay" onClick={() => setShowReference((v) => !v)}>{fa ? 'لایه عکس مرجع' : 'Reference overlay'}</button>
       </div>
+      {showReference && <div className="draft-overlay-opacity">
+        <span>{fa ? 'شفافیت لایه مرجع' : 'Reference overlay opacity'}</span>
+        <input type="range" min={0.1} max={0.8} step={0.05} value={referenceOpacity} data-testid="draft-reference-opacity" aria-label={fa ? 'شفافیت لایه مرجع' : 'Reference overlay opacity'} onChange={(e) => setReferenceOpacity(Number(e.target.value))} />
+        <small dir="ltr">{Math.round(referenceOpacity * 100)}%</small>
+      </div>}
       <div className="draft-zoom">
         <span>{fa ? 'بزرگ‌نمایی' : 'Zoom'}</span>
         <button type="button" data-testid="draft-zoom-out" aria-label={fa ? 'کوچک‌تر' : 'Zoom out'} onClick={() => setZoom((z) => Math.max(8, z - 2))}>−</button>

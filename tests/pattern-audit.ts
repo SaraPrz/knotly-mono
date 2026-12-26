@@ -70,14 +70,14 @@ async function run() {
         const details = analyzeSourceDetails(focused, p, profile);
         const set: any = generateCandidates(focused, p, 'horizontal');
         const roles: [string, string][] = [
-          ['recognizable', 'Most recognizable'],
+          ['recommended', 'Recommended'],
           ['minimalist', 'Minimalist'],
           ['closest', 'Closest to original'],
           ['easy', 'Easiest to weave'],
         ];
         const raw = (id: string) => set.all.find((x: any) => x.id === id);
         const candidates = roles.map(([role, label]) => {
-          const c = role === 'recognizable' ? (raw('narrow-recognizable') ?? set.recommended)
+          const c = role === 'recommended' ? set.recommended
             : role === 'minimalist' ? (raw('narrow-minimalist') ?? set.simplified)
             : role === 'closest' ? (raw('narrow-closest') ?? set.closest)
             : (raw('narrow-easy') ?? set.easyWeave ?? set.easy);
@@ -92,6 +92,8 @@ async function run() {
             featureRecall: details.features.length ? +(countFeatureMatches(m, details.features) / details.features.length).toFixed(2) : null,
             silhouetteLoss: c.silhouetteLoss === undefined ? null : +c.silhouetteLoss.toFixed(3),
             featureLoss: c.featureLoss === undefined ? null : +c.featureLoss.toFixed(3),
+            qualityScore: c.qualityScore ?? null,
+            error: c.error, edgeError: c.edgeError, complexity: c.complexity,
             maskUsed: !!c.maskUsed, symmetry: +(c.symmetry ?? 0).toFixed(2), symmetryApplied: !!c.symmetryApplied, debug: c.debug ?? null,
             cells: m.cells.join(','),
           };
@@ -139,6 +141,12 @@ async function run() {
           source: key, category: fixture.category, widthCm, strings, w: p.w, h: p.h,
           sourceDetails: details.features.length, distinct,
           candidates,
+          allRoles: set.all.filter((c: any) => String(c.id).startsWith('narrow-')).map((c: any) => ({
+            id: c.id, q: c.qualityScore ?? null, error: c.error, edgeError: c.edgeError, complexity: c.complexity,
+            featureLoss: c.featureLoss ?? null, silhouetteLoss: c.silhouetteLoss ?? null,
+            featureTotal: c.featureTotal ?? null, featureKept: c.featureKept ?? null,
+            colors: c.motif.palette.length, palette: c.motif.palette,
+          })),
           rowImage,
         });
       } catch (e: any) {

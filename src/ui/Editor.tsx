@@ -7,6 +7,8 @@ import type { Motif, Project } from '../core/types';
 import { THREAD_COLORS, inkOn } from '../core/color';
 import { effectiveCal } from '../core/compose';
 import { projectWithEditedMaster } from '../core/project-master';
+import * as ip from '../core/imageproc';
+import { getKV, getImage } from '../core/storage';
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'dropper' | 'pan' | 'select';
 
@@ -24,6 +26,9 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
   const [color, setColor] = useState(Math.min(1, m.palette.length - 1));
   const [zoom, setZoom] = useState(22);
   const [sel, setSel] = useState<{ axis: 'row' | 'col'; i: number } | null>(null);
+  const [showReference, setShowReference] = useState(false);
+  const [referenceOpacity, setReferenceOpacity] = useState(0.35);
+  const [refCanvas, setRefCanvas] = useState<HTMLCanvasElement | null>(null);
   const [sheet, setSheet] = useState<null | 'color' | 'repeat' | 'replace' | 'resize'>(null);
   const [editColor, setEditColor] = useState<number>(0);
   const [rep, setRep] = useState({ times: 2, gap: 2 });
@@ -36,6 +41,7 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
   const cw = zoom * (orient === 'horizontal' ? cellAspect : 1);
   const ch = zoom * (orient === 'horizontal' ? 1 : 1 / cellAspect);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fa = settings.lang === 'fa';
   const mRef = useRef(m);
   mRef.current = m;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -81,6 +87,25 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
     return () => clearTimeout(tm);
   }, [m, name]);
 
+  // Optional aligned reference image for repairing lost details. The prepared
+  // project source is framed into the current grid exactly like conversion did.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        let blob: Blob | undefined = await getKV<Blob>('project-source:' + proj.id) ?? undefined;
+        if (!blob && proj.imageId) { const img = await getImage(proj.imageId); blob = img?.blob ?? undefined; }
+        if (!blob) { if (alive) setRefCanvas(null); return; }
+        const raw = await ip.loadImage(blob);
+        const params = (proj.sourceConversion?.params && typeof proj.sourceConversion.params === 'object' ? proj.sourceConversion.params : null) as any;
+        const frame: ip.Frame = params?.frame && typeof params.frame === 'object' ? params.frame as ip.Frame : ip.defaultFrame();
+        const aligned = ip.drawFramed(raw, frame, Math.max(1, m.w * 18), Math.max(1, m.h * 18), cellAspect);
+        if (alive) setRefCanvas(aligned);
+      } catch { if (alive) setRefCanvas(null); }
+    })();
+    return () => { alive = false; };
+  }, [proj.id, proj.imageId, proj.sourceConversion, m.w, m.h, cellAspect]);
+
   // draw
   useEffect(() => {
     const c = canvasRef.current;
@@ -97,6 +122,13 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
         ctx.fillStyle = m.palette[m.cells[y * m.w + x]];
         ctx.fillRect(x * cw, y * ch, cw + 0.5, ch + 0.5);
       }
+    if (showReference && refCanvas) {
+      ctx.save();
+      ctx.globalAlpha = referenceOpacity;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(refCanvas, 0, 0, m.w * cw, m.h * ch);
+      ctx.restore();
+    }
     ctx.strokeStyle = 'rgba(40,25,15,.18)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -117,7 +149,7 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
       if (sel.axis === 'row') ctx.strokeRect(1, sel.i * ch + 1, m.w * cw - 2, ch - 2);
       else ctx.strokeRect(sel.i * cw + 1, 1, cw - 2, m.h * ch - 2);
     }
-  }, [m, cw, ch, sel]);
+  }, [m, cw, ch, sel, showReference, referenceOpacity, refCanvas]);
 
   const cellAt = (e: React.PointerEvent): [number, number] => {
     const r = canvasRef.current!.getBoundingClientRect();
@@ -240,6 +272,13 @@ function EditorInner({ proj, t, n, save, settings, toast }: { proj: Project; t: 
         <span>{orient === 'horizontal' ? t('axisLength') : t('axisStrings')} →</span>
         <span>↓ {orient === 'horizontal' ? t('axisStrings') : t('axisLength')}</span>
       </div>
+      {refCanvas && <div className="editor-reference-bar">
+        <button type="button" className={'chip ' + (showReference ? 'on' : '')} aria-pressed={showReference} data-testid="editor-reference-overlay" onClick={() => setShowReference((v) => !v)}>{fa ? 'لایه عکس مرجع' : 'Reference overlay'}</button>
+        {showReference && <>
+          <input type="range" min={0.1} max={0.8} step={0.05} value={referenceOpacity} aria-label={fa ? 'شفافیت لایه مرجع' : 'Reference overlay opacity'} data-testid="editor-reference-opacity" onChange={(e) => setReferenceOpacity(Number(e.target.value))} />
+          <small dir="ltr">{Math.round(referenceOpacity * 100)}%</small>
+        </>}
+      </div>}
       <div className="grid-scroll" ref={scrollRef} dir="ltr">
         <canvas
           ref={canvasRef}

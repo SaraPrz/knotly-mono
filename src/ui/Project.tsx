@@ -16,6 +16,7 @@ import { downloadBlob, canvasToBlob } from '../core/render';
 import { colorName } from '../core/color';
 import { wovenLength } from '../core/compose';
 import { WristFit, type WidthChoice } from './WristFit';
+import { SetupDiagram } from './SetupDiagram';
 import { ActualSize } from './ActualSize';
 import { deriveProjectStage, projectStageLabel } from '../core/project-stage';
 
@@ -292,8 +293,8 @@ function ProjectInner({ proj }: { proj: Project }) {
 
           {stage === 'prepare' && <div className="stage-card stage-prepare studio-prepare">
             <span className="studio-eyebrow">{lang==='fa'?'مرحله ۲ · آماده‌سازی':'STAGE 2 · PREPARE'}</span>
-            <h2>{lang==='fa'?'نخ‌ها را آماده کن.':'Gather your threads.'}</h2>
-            <p>{lang==='fa'?'هر کدام را که بریدی یا ثابت کردی تیک بزن. چک‌لیست خودکار ذخیره می‌شود و با رفتن چیزی پاک نمی‌شود.':'Tick items as you cut and anchor them. The checklist saves automatically and nothing resets if you leave.'}</p>
+            <h2>{lang==='fa'?'نخ‌ها را ببر و ثابت کن.':'Cut, tick and set up.'}</h2>
+            <p>{lang==='fa'?'هر تکه را که بریدی تیک بزن؛ چک‌لیست خودکار ذخیره می‌شود.':'Tick each piece as you cut it; the checklist saves automatically.'}</p>
             <div className="guided-checklist-head">
               <b>{lang==='fa'?'چک‌لیست نخ‌ها':'Materials checklist'}</b>
               <small>{n(prepared.length)} / {n(meas.threads.length+2)} {lang==='fa'?'آماده':'ready'}</small>
@@ -303,8 +304,9 @@ function ProjectInner({ proj }: { proj: Project }) {
               <label className={prepared.includes('tools')?'done':''}><input type="checkbox" checked={prepared.includes('tools')} onChange={()=>tick('tools')} data-testid="material-tools"/><Icon name="ruler"/><span>{lang==='fa'?'قیچی، متر و چسب یا تخته‌شاسی':'Scissors, ruler and tape or clipboard'}</span></label>
               <label className={prepared.includes('setup')?'done':''}><input type="checkbox" checked={prepared.includes('setup')} onChange={()=>tick('setup')} data-testid="material-setup"/><Icon name="spool"/><span>{lang==='fa'?'نخ‌های پایه را به ترتیب ثابت کرده‌ام':'Base strings secured and arranged'}</span></label>
             </div>
+            <SetupDiagram baseCount={plan.cols} baseColor={plan.palette[plan.baseColor]} workingColor={plan.palette[firstKnot?.color ?? 1] ?? plan.palette[1] ?? plan.palette[0]} fa={lang==='fa'}/>
             <details className="guided-disclosure" open>
-              <summary>{lang==='fa'?'راهنمای آماده‌سازی و اولین گره':'Setup & first knot'}</summary>
+              <summary>{lang==='fa'?'چیدمان و اولین گره':'Setup & first knot'}</summary>
               <ol className="project-setup-mini">
                 <li><b>{lang==='fa'?'ثابت کن':'Anchor'}</b><span>{lang==='fa'?`هر ${n(plan.cols)} نخ پایه را با چسب یا سنجاق کنار هم ثابت کن؛ نخ پایه ۱ سمت چپ است.`:`Tape or pin all ${n(plan.cols)} base threads together; base thread 1 is on your left.`}</span></li>
                 <li><b>{lang==='fa'?'نگه دار':'Hold'}</b><span>{firstKnotInfo ? firstKnotInfo.holdText : (lang==='fa'?'نخ پایه ۱ را صاف و کشیده نگه دار.':'Hold base thread 1 straight and taut.')}</span></li>

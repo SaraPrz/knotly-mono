@@ -338,7 +338,6 @@ export function Settings() {
       </section>
       <section className="card">
         <h3>{t('weavingMode')}</h3>
-        <Toggle label={t('voice')} hint={t('voiceHint')} value={settings.voice} onChange={(v) => setSettings({ voice: v })} />
         <Toggle label={t('keepAwake')} hint={'wakeLock' in navigator ? t('keepAwakeHint') : t('notSupported')} value={settings.wakeLock} onChange={(v) => setSettings({ wakeLock: v })} />
       </section>
       <section className="card">

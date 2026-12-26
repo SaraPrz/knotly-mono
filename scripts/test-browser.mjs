@@ -189,8 +189,8 @@ try {
   const minimum=Number(await page.getByTestId('minimum-length').getAttribute('data-cm'));
   await page.getByTestId('size-wrist').fill('10');await page.waitForFunction(()=>Number(document.querySelector('[data-testid=target-length]')?.getAttribute('data-cm'))===8.5);
   assert.ok(Math.abs(Number(await page.getByTestId('actual-length').getAttribute('data-cm'))-Math.max(8.5,minimum))<.26);
-  await page.locator('.size-advanced > summary').click();
-  await page.getByRole('radio',{name:'Custom length',exact:true}).click();const customActual=await page.getByTestId('actual-length').getAttribute('data-cm');await page.getByTestId('size-wrist').fill('26');assert.equal(await page.getByTestId('actual-length').getAttribute('data-cm'),customActual);await page.getByRole('radio',{name:'Automatic fit',exact:true}).click();await page.getByTestId('size-wrist').fill('16');
+  await page.locator('.planner-start').getByRole('radio',{name:'Set length myself',exact:true}).click();
+  const customActual=await page.getByTestId('actual-length').getAttribute('data-cm');await page.getByTestId('size-wrist').fill('26');assert.equal(await page.getByTestId('actual-length').getAttribute('data-cm'),customActual);await page.locator('.planner-start').getByRole('radio',{name:'Automatic length',exact:true}).click();await page.getByTestId('size-wrist').fill('16');
   await page.getByTestId('width-cm').fill('2.1');await page.getByTestId('width-cm').press('Enter');
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='7'&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false');
   for(const wristTest of [14,16,18,20]){
@@ -729,8 +729,10 @@ try {
   await page.getByTestId('journey-next').click();
   await page.getByTestId('size-summary').waitFor();
   await page.waitForFunction(()=>document.querySelectorAll('.size-width-option').length===3&&document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-testid=journey-next]')?.disabled,{}, {timeout:120000});
-  await page.waitForFunction(()=>document.querySelector('[data-testid=size-width-8]')?.getAttribute('aria-pressed')==='true',{}, {timeout:60000});
-  assert.equal(await page.getByTestId('width-strings').inputValue(),'8','new projects auto-select the recommended width');
+  const recommendedId=await page.locator('.size-width-option[data-width-role=recommended]').getAttribute('data-testid');
+  const recommendedStrings=String(recommendedId||'').replace('size-width-','');
+  await page.waitForFunction(id=>document.querySelector('[data-testid='+id+']')?.getAttribute('aria-pressed')==='true',recommendedId,{timeout:60000});
+  assert.equal(await page.getByTestId('width-strings').inputValue(),recommendedStrings,'new projects auto-select the recommended width');
   await openDetails(page,'[data-testid=size-custom]');
   await page.getByTestId('width-cm').fill('3.0');await page.getByTestId('width-cm').press('Enter');
   await page.waitForFunction(()=>document.querySelector('[data-testid=width-slider]')?.value==='10');
@@ -807,14 +809,25 @@ try {
   await openDetails(page,'[data-testid=review-optional]');
   await page.getByTestId('strategy-picker').waitFor();
   const strategySigs={};
-  for(const st of ['closest','simplified','easy']){
-    await page.getByTestId('strategy-'+st).click();
+  const shownStrategies=['recommended','simplified','closest','easy'].filter(async()=>true);
+  for(const st of ['recommended','simplified','closest','easy']){
+    const btn=page.getByTestId('strategy-'+st);
+    if(!(await btn.count()))continue;
+    await btn.click();
     await page.waitForTimeout(350);
     strategySigs[st]=await page.getByTestId('current-pattern-signature').getAttribute('data-signature');
   }
-  assert.ok(new Set(Object.values(strategySigs)).size>=2,'the strategy buttons must produce genuinely different grids: '+JSON.stringify(strategySigs));
+  assert.ok(strategySigs.recommended,'recommended style stays available');
+  assert.equal(new Set(Object.values(strategySigs)).size,Object.keys(strategySigs).length,'shown strategy buttons must produce genuinely different grids: '+JSON.stringify(strategySigs));
+  let persistedStrategy='simplified';
+  if(!(await page.getByTestId('strategy-'+persistedStrategy).count())){
+    persistedStrategy=await page.locator('.strategy-option').evaluateAll(els=>{const ids=els.map(e=>(e.getAttribute('data-testid')||'').replace('strategy-',''));return ids.find(id=>id!=='recommended')||'recommended';});
+  }
+  await page.getByTestId('strategy-'+persistedStrategy).click();
+  await page.waitForTimeout(350);
   await page.getByTestId('protect-details').locator('summary').click();
   await page.getByTestId('protect-canvas').waitFor();
+  await page.getByTestId('protect-canvas').scrollIntoViewIfNeeded();
   const pbox=await page.getByTestId('protect-canvas').boundingBox();
   await page.mouse.click(pbox.x+pbox.width*0.42,pbox.y+pbox.height*0.45);
   await page.getByTestId('protection-status').waitFor();
@@ -823,8 +836,8 @@ try {
   await page.reload();
   await page.waitForFunction(()=>document.querySelector('.mono-result')?.getAttribute('aria-busy')==='false',{}, {timeout:120000});
   await openDetails(page,'[data-testid=review-optional]');
-  await page.getByTestId('strategy-easy').waitFor();
-  assert.equal(await page.getByTestId('strategy-easy').getAttribute('aria-pressed'),'true','strategy choice must survive reload');
+  await page.getByTestId('strategy-'+persistedStrategy).waitFor();
+  assert.equal(await page.getByTestId('strategy-'+persistedStrategy).getAttribute('aria-pressed'),'true','strategy choice must survive reload');
   await page.getByTestId('protect-details').locator('summary').click();
   await page.getByTestId('protect-canvas').waitFor();
   assert.ok(await page.getByTestId('protect-points').locator('button').count()>=1,'protected details must survive reload');

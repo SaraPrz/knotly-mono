@@ -1,5 +1,5 @@
 // One physical action at a time. Generated from the Plan, shared by the weaving
-// assistant, voice, PDF and PNG exports. Left/right always mean the weaver's
+// assistant, PDF and PNG exports. Left/right always mean the weaver's
 // physical left/right while facing the work, in every language.
 import type { Knot, Plan } from './types';
 import { colorName } from './color';

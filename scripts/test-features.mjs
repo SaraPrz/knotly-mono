@@ -58,7 +58,7 @@ try {
   assert.equal(await page.locator('.planner-start input[type=hidden]').inputValue(), 'wrist');
 
   // A: known desired length is independent from wrist circumference.
-  await page.locator('.planner-start').getByRole('radio', { name: 'I know my bracelet size' }).click();
+  await page.locator('.planner-start').getByRole('radio', { name: 'Set length myself' }).click();
   await page.getByTestId('planner-length').waitFor();
   await page.getByTestId('planner-length').fill('15');
   await page.waitForFunction(() => document.querySelector('[data-testid=answer-length]')?.textContent?.includes('15 cm'));
@@ -69,7 +69,7 @@ try {
   await page.getByTestId('planner-wrist').fill('14');
 
   // Back to B and verify closure/fit allowance independently change automatic length.
-  await page.locator('.planner-start').getByRole('radio', { name: 'Help me choose for my wrist' }).click();
+  await page.locator('.planner-start').getByRole('radio', { name: 'Automatic length' }).click();
   await openDetails('[data-testid=planner-advanced]');
   const adv = page.getByTestId('planner-advanced');
   await adv.getByRole('radio', { name: 'Loop & knot', exact: true }).click();
@@ -155,7 +155,7 @@ try {
   await waitResultIdle();
 
   // Known desired woven length in the Size stage.
-  await page.locator('.planner-start').getByRole('radio', { name: 'I know my bracelet size' }).click();
+  await page.locator('.planner-start').getByRole('radio', { name: 'Set length myself' }).click();
   await page.getByTestId('planner-length').fill('15');
   await page.getByTestId('size-wrist').fill('20');
   await page.waitForTimeout(150);
@@ -166,23 +166,24 @@ try {
   const plannerBaseText = await page.getByTestId('planner-base-thread').textContent();
   const plannerThreadsText = await page.getByTestId('planner-threads').textContent();
 
-  // Four narrow-width candidates at the same requested width.
+  // Strongest result is recommended; inferior duplicates/alternatives are not forced.
   await page.getByTestId('journey-next').click();
   await page.getByTestId('review-summary').waitFor();
   await openDetails('[data-testid=review-optional]');
   await page.getByTestId('strategy-picker').waitFor();
-  const strategies = ['recommended', 'simplified', 'closest', 'easy'];
-  assert.equal(await page.locator('.strategy-option').count(), 4, 'four pattern styles are offered');
-  for (const st of strategies) assert.equal(await page.getByTestId('strategy-' + st).count(), 1);
+  const offered = await page.locator('.strategy-option').evaluateAll((els) => els.map((e) => (e.getAttribute('data-testid') || '').replace('strategy-', '')));
+  assert.ok(offered.includes('recommended'), 'recommended style is always available');
+  assert.ok(offered.length >= 1 && offered.length <= 4, 'only useful pattern styles are shown: ' + JSON.stringify(offered));
+  for (const st of offered) assert.equal(await page.getByTestId('strategy-' + st).count(), 1);
   const labels = await page.locator('.strategy-option b').allTextContents();
-  assert.deepEqual(labels, ['Most recognizable', 'Minimalist', 'Closest to original', 'Easiest to weave']);
+  assert.equal(labels[0], 'Recommended', 'strongest result is labelled Recommended');
   const sigs = [];
-  for (const st of strategies) {
+  for (const st of offered) {
     await page.getByTestId('strategy-' + st).click();
     await waitResultIdle();
     sigs.push(await page.getByTestId('current-pattern-signature').getAttribute('data-signature'));
   }
-  assert.equal(new Set(sigs).size, 4, 'all four styles are genuinely different at the same width');
+  assert.equal(new Set(sigs).size, offered.length, 'shown styles produce distinct grids at the same width');
   await page.getByTestId('strategy-recommended').click();
   await waitResultIdle();
   await page.screenshot({ path: '.test/features/four-styles-en.png', fullPage: true });
@@ -194,7 +195,7 @@ try {
   assert.equal(await page.getByTestId('size-thread-0').getAttribute('data-count'), '8');
   assert.match(plannerBaseText, /8 ×/);
   assert.match(plannerThreadsText, /practical|برش عملی/i);
-  assert.match(await page.locator('.size-step-materials').textContent(), /practical cutting|برش عملی/i);
+  assert.match(await page.locator('.size-step-materials').textContent(), /practical cut|برش عملی/i);
   assert.match(await page.locator('.size-step-materials').textContent(), /join allowance|اضافه اتصال/i);
   await page.getByTestId('journey-next').click();
   await page.getByTestId('setup-hold').waitFor();

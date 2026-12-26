@@ -11,7 +11,44 @@ import { withStrategies, type PatternStrategy, type ProtectedPoint } from './nar
 import { generateNarrowCandidates } from './shape-reduce';
 import type { Motif, Orientation } from './types';
 
-export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number; strategy?: PatternStrategy; symmetry?: number; symmetryApplied?: boolean; maskUsed?: boolean; featureTotal?: number; featureKept?: number };
+export type Candidate = { id: string; motif: Motif; error: number; complexity: number; edgeError: number; bgRemovedPx: number; featureLoss?: number; silhouetteLoss?: number; strategy?: PatternStrategy; symmetry?: number; symmetryApplied?: boolean; maskUsed?: boolean; featureTotal?: number; featureKept?: number; qualityScore?: number };
+
+/** Compare shape-aware, direct pixel and processed candidates on one scale:
+ * reproduce the source visually, retain defining features, preserve silhouette
+ * and avoid needless weave complexity. Lower is stronger. */
+function candidateQuality(c: Candidate): number {
+  const featureLoss = c.featureTotal
+    ? 1 - (c.featureKept ?? 0) / Math.max(1, c.featureTotal)
+    : (c.featureLoss ?? 0);
+  const visual = c.error + 0.65 * c.edgeError;
+  const bgHex = c.motif.palette[c.motif.bg] ?? c.motif.palette[0] ?? '#ffffff';
+  const bgLab = hexToLab(bgHex);
+  let lowContrast = 0;
+  // A dark background swallows a near-identical dark foreground (for example
+  // shoulders on transparent art). On light backgrounds a subtle pale fill
+  // can be a real detail (wall/highlight), so do not punish it blindly.
+  for (let i = 0; i < c.motif.palette.length; i++) {
+    if (i === c.motif.bg) continue;
+    const d = labDist(hexToLab(c.motif.palette[i]), bgLab);
+    if (d < 0.12 && bgLab[0] < 0.35) lowContrast = Math.max(lowContrast, (0.12 - d) / 0.12);
+  }
+  return visual + 0.35 * featureLoss + 0.18 * (c.silhouetteLoss ?? 0) + 0.05 * c.complexity + 0.30 * lowContrast;
+}
+function strongestCandidate(candidates: Candidate[]): Candidate | null {
+  const usable = candidates.filter((c) => c.motif.cells.some((v) => v !== c.motif.bg));
+  if (!usable.length) return null;
+  return usable.slice().sort((a, b) => candidateQuality(a) - candidateQuality(b) || a.id.localeCompare(b.id))[0];
+}
+function markQuality(set: CandidateSet): CandidateSet {
+  const seen = new Set<Candidate>();
+  const all = [set.recommended, set.closest, set.simplified, set.easyWeave, set.easy, set.detail, set.baseline, set.previous, set.topology, set.protected, set.manual, ...set.all];
+  for (const c of all) {
+    if (!c || seen.has(c)) continue;
+    seen.add(c);
+    c.qualityScore = Math.round(candidateQuality(c) * 1000) / 1000;
+  }
+  return set;
+}
 export type CandidateSet = { recommended: Candidate; easy?: Candidate; detail?: Candidate; baseline: Candidate; manual: Candidate; protected?: Candidate; previous: Candidate; topology?: Candidate; closest?: Candidate; simplified?: Candidate; easyWeave?: Candidate; sourceDetailCount?: number; sourceFeatures?: {kind:'hole'|'mark'|'thin';nx:number;ny:number;color:string}[]; all: Candidate[]; backgroundWarning?: string };
 type Reference = ShapeReference & {bgRemovedPx:number};
 function reference(src: HTMLCanvasElement,p: ConvertParams): Reference {
@@ -173,7 +210,8 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     const oldRecommended=featurePriority
       ?(ranked.find(c=>solid(c)&&(c.silhouetteLoss??0)<=0.55&&keepsFeature(c))??shapeFirst.find(c=>(c.silhouetteLoss??0)<=0.55)??shapeFirst[0])
       :ranked[0];
-    const recommended=all.find(c=>c.id==='narrow-recognizable')??oldRecommended;
+    const narrowPool=all.filter(c=>c.id.startsWith('narrow-'));
+    const recommended=strongestCandidate(narrowPool.length?narrowPool:all)??oldRecommended;
     const distinct=ranked.filter(c=>signature(c.motif)!==signature(recommended.motif));
     const easy=distinct.find(c=>c.complexity<recommended.complexity),detail=distinct.find(c=>c!==easy&&visual(c)<visual(recommended));
     const topology=all.filter(c=>c.id.startsWith('topo-')).sort((a,b)=>(a.featureLoss??1)-(b.featureLoss??1)||newScore(a)-newScore(b))[0];
@@ -181,7 +219,7 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
     const protectedCandidate=topology&&signature(topology.motif)!==signature(recommended.motif)&&(topology.featureLoss??0)<(recommended.featureLoss??0)
       ?topology
       :protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
-    return withStrategies({recommended,easy,detail,protected:protectedCandidate,topology,baseline:all[0],manual:all[0],previous,sourceDetailCount:!sourceHasAlpha(src)&&topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all,backgroundWarning:masked.warning},orientation,protectedPoints);
+    return markQuality(withStrategies({recommended,easy,detail,protected:protectedCandidate,topology,baseline:all[0],manual:all[0],previous,sourceDetailCount:!sourceHasAlpha(src)&&topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all,backgroundWarning:masked.warning},orientation,protectedPoints));
   }
   const r=reference(src,p);
   const variants:[string,ConvertParams][]=[
@@ -248,8 +286,7 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
   const oldRecommended=featurePriority
     ?(finalRanked.find(c=>solid(c)&&(c.silhouetteLoss??0)<=0.55&&keepsFeature(c))??shapeFirst.find(c=>(c.silhouetteLoss??0)<=0.55)??shapeFirst[0])
     :finalRanked[0];
-  const narrowRecommended=narrowList.find(c=>c.id==='narrow-recognizable');
-  const recommended=narrowRecommended??oldRecommended;
+  const recommended=strongestCandidate(narrowList.length?narrowList:finalRanked)??oldRecommended;
   const distinct=finalRanked.filter(c=>signature(c.motif)!==signature(recommended.motif));
   const easy=distinct.filter(c=>c.complexity<recommended.complexity && visual(c)<=visual(recommended)+0.10).sort((a,b)=>a.complexity-b.complexity||visual(a)-visual(b))[0];
   const detail=distinct.filter(c=>c!==easy && visual(c)<visual(recommended)).sort((a,b)=>visual(a)-visual(b))[0];
@@ -258,5 +295,5 @@ export function generateCandidates(src:HTMLCanvasElement,p:ConvertParams,orienta
   const protectedCandidate=topology&&signature(topology.motif)!==signature(recommended.motif)&&(topology.featureLoss??0)<(recommended.featureLoss??0)
     ?topology
     :protectedShape&&![recommended,easy,detail].some(c=>c&&signature(c.motif)===signature(protectedShape.motif))?protectedShape:undefined;
-  return withStrategies({recommended,easy,detail,baseline,manual:all[0],protected:protectedCandidate,previous,topology,sourceDetailCount:topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all},orientation,protectedPoints);
+  return markQuality(withStrategies({recommended,easy,detail,baseline,manual:all[0],protected:protectedCandidate,previous,topology,sourceDetailCount:topo.detected?topo.sourceHoles+topo.sourceMarks:undefined,sourceFeatures:topo.detected?topo.features.filter(f=>f.kind!=='thin').map(f=>({kind:f.kind,nx:f.nx,ny:f.ny,color:f.color})):undefined,all},orientation,protectedPoints));
 }

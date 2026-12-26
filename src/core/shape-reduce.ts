@@ -723,6 +723,18 @@ function maskCandidate(
       if (lab > 0) { final.cells[i] = lab; final.cells[j] = lab; }
     }
   }
+  // A carved hole that ended up open to the outer background is a broken
+  // notch, not a readable eye/counter. Fill it with the dominant neighbour.
+  for (let i = 0; i < final.cells.length; i++) {
+    if (!lockedBg[i] || final.cells[i] !== final.bg) continue;
+    const x = i % final.w, y = Math.floor(i / final.w);
+    const ns = [x ? i - 1 : -1, x + 1 < final.w ? i + 1 : -1, y ? i - final.w : -1, y + 1 < final.h ? i + final.w : -1].filter((j) => j >= 0);
+    if (x > 0 && y > 0 && x < final.w - 1 && y < final.h - 1 && ns.every((j) => final.cells[j] !== final.bg)) continue;
+    const tally = new Map<number, number>();
+    for (const j of ns) if (final.cells[j] !== final.bg) tally.set(final.cells[j], (tally.get(final.cells[j]) ?? 0) + 1);
+    const fill = [...tally.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
+    if (fill !== undefined) final.cells[i] = fill;
+  }
   // Role-specific final shaping.
   if (role === 'minimalist') {
     // A bolder/cleaner silhouette: erase tiny non-feature foreground islands.
@@ -1213,12 +1225,6 @@ export function generateNarrowCandidates(input: ShapeReduceInput): NarrowCandida
   // Every non-empty source deserves a visible pattern in every role. If a
   // mask simplified away completely, retain the strongest source-supported
   // knot instead of showing an empty grid as a "candidate".
-  const dominantFgColor = (m: Motif): number => {
-    const usage = new Map<number, number>();
-    for (const v of m.cells) if (v !== m.bg) usage.set(v, (usage.get(v) ?? 0) + 1);
-    const best = [...usage.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
-    return best ? best[0] : m.palette.findIndex((_, i) => i !== m.bg);
-  };
   const covOrder = Array.from({ length: cells }, (_, i) => i)
     .sort((a, b) => cov[b] - cov[a] || a - b);
   const ensureVisible = (m: Motif): Motif => {
@@ -1240,63 +1246,6 @@ export function generateNarrowCandidates(input: ShapeReduceInput): NarrowCandida
     out.cells[covOrder.find((i) => cov[i] > 0) ?? 0] = fg;
     return compactPalette(out);
   };
-  const simplifyWithFeatures = (m: Motif, mode: 'simplified' | 'easy'): Motif => {
-    const holes: number[] = [];
-    const marks: { cell: number; color: string }[] = [];
-    for (const f of features) {
-      if (f.cell < 0 || f.cell >= m.cells.length) continue;
-      if (f.kind === 'hole') {
-        if (holeIsIntact(m.cells, m.w, m.h, f.cell, m.bg)) holes.push(f.cell);
-      } else if (m.cells[f.cell] !== m.bg) {
-        const hex = m.palette[m.cells[f.cell]];
-        if (hex && labDist(hexToLab(hex), hexToLab(f.color)) < 0.16) marks.push({ cell: f.cell, color: f.color });
-      }
-    }
-    const s = simplifyMotif(m, mode, input.protectedPoints ?? []).motif;
-    if (s.w !== m.w || s.h !== m.h) return s;
-    const out = { ...s, cells: s.cells.slice(), palette: s.palette.slice() };
-    const fgSource = m.cells.find((v) => v !== m.bg);
-    const fgHex = fgSource !== undefined ? m.palette[fgSource] : null;
-    let fgLabel = -1;
-    if (fgHex) {
-      let bd = Infinity;
-      for (let k = 0; k < out.palette.length; k++) {
-        if (k === out.bg) continue;
-        const d = labDist(hexToLab(out.palette[k]), hexToLab(fgHex));
-        if (d < bd) { bd = d; fgLabel = k; }
-      }
-    }
-    for (const ci of holes) {
-      out.cells[ci] = out.bg;
-      const x = ci % out.w, y = Math.floor(ci / out.w);
-      const ns = [x ? ci - 1 : -1, x + 1 < out.w ? ci + 1 : -1, y ? ci - out.w : -1, y + 1 < out.h ? ci + out.w : -1]
-        .filter((n) => n >= 0 && !holes.includes(n));
-      let fgN = ns.filter((n) => out.cells[n] !== out.bg).length;
-      if (fgN < 2 && fgLabel >= 0) {
-        for (const n of ns) {
-          if (fgN >= 2) break;
-          if (out.cells[n] === out.bg) { out.cells[n] = fgLabel; fgN++; }
-        }
-      }
-    }
-    for (const mk of marks) {
-      const target = hexToLab(mk.color);
-      let best = -1, bd = Infinity;
-      for (let k = 0; k < out.palette.length; k++) {
-        if (k === out.bg) continue;
-        const d = labDist(hexToLab(out.palette[k]), target);
-        if (d < bd) { bd = d; best = k; }
-      }
-      if (best < 0 || bd > 0.16) {
-        const srcIdx = m.palette.findIndex((h) => labDist(hexToLab(h), target) < 0.16);
-        if (srcIdx >= 0 && out.palette.length < Math.max(2, colors)) {
-          out.palette.push(m.palette[srcIdx]);
-          out.cells[mk.cell] = out.palette.length - 1;
-        } else if (best >= 0) out.cells[mk.cell] = best;
-      } else out.cells[mk.cell] = best;
-    }
-    return compactPalette(out);
-  };
   const sourceHasInk = fgFraction > 0.005;
   if (sourceHasInk) {
     for (const role of ['recognizable', 'minimalist', 'easy'] as NarrowRole[]) {
@@ -1309,90 +1258,6 @@ export function generateNarrowCandidates(input: ShapeReduceInput): NarrowCandida
     for (const role of ['recognizable', 'minimalist', 'closest', 'easy'] as NarrowRole[]) used.add(signature(results[role].motif));
   }
 
-  // Final distinctness guard: derive genuinely different interpretations at
-  // the same grid, preferring meaningful simplification and otherwise the
-  // lowest-confidence source boundary knot. Feature cells are changed last.
-  const featureCells = new Set<number>();
-  for (const f of features) {
-    if (f.cell >= 0) featureCells.add(f.cell);
-    for (const ci of f.cells) if (ci >= 0) featureCells.add(ci);
-  }
-  const symmetricSource = symmetry >= 0.78 && colorSym >= 0.72 && fgFraction <= 0.78 && w >= 4;
-  const roleOrder: NarrowRole[] = ['minimalist', 'easy', 'recognizable', 'closest'];
-  for (let pass = 0; pass < 6; pass++) {
-    let changedAny = false;
-    for (const role of roleOrder) {
-      if (role === 'closest') continue;
-      const c = results[role];
-      const sig = signature(c.motif);
-      const others = new Set(roleOrder.filter((other) => other !== role).map((other) => signature(results[other].motif)));
-      if (!others.has(sig)) continue;
-      let alt: Motif | null = null;
-      const dominant = dominantFgColor(c.motif);
-      const fgColors = c.motif.palette.map((_, i) => i).filter((i) => i !== c.motif.bg);
-      const preferRemove = role === 'minimalist' || role === 'easy';
-      const fgNeighbors = (m: Motif, ci: number): number => {
-        const x = ci % w, y = Math.floor(ci / w);
-        let n = 0;
-        for (const j of [x ? ci - 1 : -1, x + 1 < w ? ci + 1 : -1, y ? ci - w : -1, y + 1 < h ? ci + w : -1]) {
-          if (j >= 0 && m.cells[j] !== m.bg) n++;
-        }
-        return n;
-      };
-      const order = Array.from({ length: cells }, (_, i) => i)
-        .sort((a, b) => {
-          const fa = featureCells.has(a) ? 1 : 0, fb = featureCells.has(b) ? 1 : 0;
-          if (fa !== fb) return fa - fb;
-          const aBg = c.motif.cells[a] === c.motif.bg ? 0 : 1;
-          const bBg = c.motif.cells[b] === c.motif.bg ? 0 : 1;
-          if (aBg !== bBg) return preferRemove ? bBg - aBg : aBg - bBg;
-          if (aBg === 0) return cov[b] - cov[a];
-          // Remove protruding/low-support edge cells before carving notches
-          // into a solid shape.
-          const an = fgNeighbors(c.motif, a), bn = fgNeighbors(c.motif, b);
-          return an - bn || cov[a] - cov[b];
-        });
-      for (const i of order) {
-        const copy = { ...c.motif, cells: c.motif.cells.slice(), palette: c.motif.palette.slice() };
-        const x = i % w, y = Math.floor(i / w);
-        const mi = y * w + (w - 1 - x);
-        if (symmetricSource && mi !== i && (featureCells.has(i) || featureCells.has(mi))) continue;
-        if (symmetricSource && Math.max(cov[i], cov[mi]) <= 0.08) continue;
-        const original = copy.cells[i];
-        if (!symmetricSource && original === copy.bg && cov[i] <= 0.08) continue;
-        const tries: number[] = [];
-        if (original === copy.bg) {
-          if (dominant > 0) tries.push(dominant);
-          for (const fg of fgColors) if (!tries.includes(fg)) tries.push(fg);
-        } else {
-          tries.push(copy.bg);
-          for (const fg of fgColors) if (fg !== original) tries.push(fg);
-        }
-        for (const target of tries) {
-          copy.cells[i] = target;
-          if (symmetricSource && mi !== i) copy.cells[mi] = target;
-          if (sourceHasInk && !copy.cells.some((v) => v !== copy.bg)) continue;
-          const cand = compactPalette(copy);
-          const csig = signature(cand);
-          if (csig !== sig && !others.has(csig)) { alt = cand; break; }
-        }
-        if (alt) break;
-      }
-      if (!alt && role !== 'recognizable') {
-        const simp = simplifyWithFeatures(c.motif, role === 'minimalist' ? 'simplified' : 'easy');
-        const fgCount = c.motif.cells.filter((v) => v !== c.motif.bg).length;
-        const simpFg = simp.cells.filter((v) => v !== simp.bg).length;
-        const enoughArea = !sourceHasInk || simpFg >= Math.max(1, Math.ceil(fgCount * 0.8));
-        const keepsFeatures = featureKeptIn(simp) >= featureKeptIn(c.motif);
-        if (enoughArea && keepsFeatures && signature(simp) !== sig && !others.has(signature(simp))) alt = simp;
-      }
-      if (alt) {
-        results[role] = { ...c, motif: alt, featureKept: featureKeptIn(alt) };
-        changedAny = true;
-      }
-    }
-    if (!changedAny) break;
-  }
   return [results.recognizable, results.minimalist, results.closest, results.easy];
 }
 
@@ -1421,15 +1286,9 @@ export function generateEditedNarrowCandidates(
   const list: NarrowCandidate[] = [];
   const outClosest = make('closest', closest);
   list.push(outClosest); used.add(sig(closest));
-  let outRecognizable = make('recognizable', sig(recognizable) !== sig(closest) ? recognizable : deriveDistinct(closest, 'recognizable', points));
-  if (used.has(sig(outRecognizable.motif))) outRecognizable = make('recognizable', deriveDistinct(closest, 'recognizable', points));
-  list.unshift(outRecognizable); used.add(sig(outRecognizable.motif));
-  let outMin = make('minimalist', sig(simplified) !== sig(closest) && !used.has(sig(simplified)) ? simplified : deriveDistinct(closest, 'minimalist', points));
-  if (used.has(sig(outMin.motif))) outMin = make('minimalist', deriveDistinct(closest, 'minimalist', points));
-  list.push(outMin); used.add(sig(outMin.motif));
-  let outEasy = make('easy', sig(easy) !== sig(closest) && !used.has(sig(easy)) ? easy : deriveDistinct(closest, 'easy', points));
-  if (used.has(sig(outEasy.motif))) outEasy = make('easy', deriveDistinct(closest, 'easy', points));
-  list.push(outEasy);
+  const outRecognizable = make('recognizable', recognizable);
+  const outMin = make('minimalist', simplified);
+  const outEasy = make('easy', easy);
   return [outRecognizable, outMin, outClosest, outEasy];
 }
 
@@ -1446,26 +1305,4 @@ function refinedRecognizableFromMotif(base: Motif, colors: number): Motif {
     if (ns.every((n) => n !== v) && ns.every((n) => n === ns[0])) out.cells[i] = ns[0];
   }
   return compactPalette(out);
-}
-
-function deriveDistinct(base: Motif, role: NarrowRole, points: ProtectedPoint[]): Motif {
-  if (role === 'minimalist') {
-    const s = simplifyMotif(base, 'simplified', points).motif;
-    if (`${s.cells.join(',')}` !== `${base.cells.join(',')}`) return s;
-  }
-  if (role === 'easy') {
-    const s = simplifyMotif(base, 'easy', points).motif;
-    if (`${s.cells.join(',')}` !== `${base.cells.join(',')}`) return s;
-  }
-  // Edge-aware fallback: shift one unprotected interior boundary cell to the
-  // majority of its neighbours, preserving width, height and palette.
-  const copy = { ...base, cells: base.cells.slice(), palette: base.palette.slice() };
-  for (let y = 1; y < copy.h - 1; y++) for (let x = 1; x < copy.w - 1; x++) {
-    const i = y * copy.w + x;
-    if (points.some((p) => Math.floor(p.nx * copy.w) === x && Math.floor(p.ny * copy.h) === y)) continue;
-    const ns = [copy.cells[i - 1], copy.cells[i + 1], copy.cells[i - copy.w], copy.cells[i + copy.w]];
-    const alt = role === 'easy' ? ns.find((n) => n !== copy.cells[i]) : ns.find((n) => n !== copy.cells[i] && n !== copy.bg) ?? ns.find((n) => n !== copy.cells[i]);
-    if (alt !== undefined) { copy.cells[i] = alt; return compactPalette(copy); }
-  }
-  return compactPalette(copy);
 }
