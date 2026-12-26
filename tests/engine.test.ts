@@ -1,5 +1,6 @@
 import { knotThreadContext, rowTransitionContext, switchPhaseKeys, finishStepKeys, threadLetter } from '../src/core/instruction-model';
 import { stepsForKnot, colorSwitchInfo } from '../src/core/instructions';
+import { buildKnotFilm, sampleSim, filmTimeForStep, filmCaption, filmActionRange, hitchDirs } from '../src/core/weaving-sim';
 // Node tests for the deterministic weaving engine. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -935,4 +936,76 @@ test('instruction model derives thread context, row transitions and switch/finis
   assert.deepEqual(finishStepKeys('loop'), ['lastKnot', 'secureWork', 'tails', 'closure', 'trim', 'check']);
   assert.equal(threadLetter(0), 'A');
   assert.equal(threadLetter(26), 'A1');
+});
+
+test('continuous weaving film preserves thread identity, direction and switch sequence', () => {
+  const fixtures = [
+    { rows: ['0110221', '1220110', '2011220', '1102201', '0221102', '2010112', '1122001', '0201210'], palette: ['#f3ead8', '#d7262c', '#1f4fa0', '#e8b62c'], carry: 'float' as const, colorSwitch: 'flat' as const },
+    { rows: ['000000', '011110', '011110', '001100', '000000', '010010', '000000', '000000'], palette: ['#f3ead8', '#d7262c'], carry: 'inside' as const, colorSwitch: 'regular' as const },
+  ];
+  for (const fx of fixtures) {
+    const motif = ops.fromAscii(fx.rows, { '1': 1, '2': 2, '3': 3 }, fx.palette, 0);
+    const comp = composeBracelet(motif, { ...defaultBracelet(), orientation: 'vertical', lengthMode: 'manual', wovenLengthCm: 2, layout: 'single', straightEdges: true, carry: fx.carry, colorSwitch: fx.colorSwitch, introduceWhenNeeded: true, baseColor: 0 }, DEFAULT_CALIBRATION.standard);
+    const plan = buildPlan(comp.grid, { straightEdges: true, carry: fx.carry, colorSwitch: fx.colorSwitch, introduceWhenNeeded: true, baseColor: 0 });
+    for (const k of plan.knots) {
+      const film = buildKnotFilm(plan, k.i, 'en');
+      assert.equal(film.knotIndex, k.i);
+      assert.equal(film.hex, plan.palette[k.color]);
+      assert.equal(film.baseColor, plan.palette[plan.baseColor]);
+      assert.equal(film.baseNumber, k.col);
+      assert.deepEqual([film.hitches[0].dir, film.hitches[1].dir], hitchDirs(k.type));
+      assert.equal(film.segments[0].start, 0);
+      assert.equal(film.segments[film.segments.length - 1].end, 1);
+      for (let i = 1; i < film.segments.length; i++) assert.ok(film.segments[i].start >= film.segments[i - 1].end - 0.0002, 'segments stay ordered without jumps');
+      assert.equal(film.tuck, k.tuckPrevious !== undefined);
+      const tuckSeg = film.segments.find((s) => s.key === 'tuck');
+      if (k.tuckPrevious !== undefined) {
+        assert.ok(tuckSeg, 'Flat interior tuck knot has a tuck segment');
+        assert.ok(tuckSeg!.start >= film.hitches[0].end - 0.0002 && tuckSeg!.end <= film.hitches[1].start + 0.0002, 'old thread is layered after h1 and before h2');
+      } else {
+        assert.equal(tuckSeg, undefined, 'ordinary knots never show a tuck segment');
+      }
+      const start = sampleSim(plan, k.i, 0, 'en');
+      const end = sampleSim(plan, k.i, 1, 'en');
+      assert.equal(start.activeColor, plan.palette[k.color]);
+      assert.equal(end.activeColor, plan.palette[k.color]);
+      assert.equal(start.hitch, null);
+      assert.equal(start.settled, false);
+      assert.equal(end.settled, true);
+      assert.equal(end.firstTighten, 1);
+      assert.equal(end.secondTighten, 1);
+      assert.equal(start.startSide, k.gapBefore === k.col - 1 ? 'left' : 'right');
+      assert.equal(end.endSide, k.gapAfter === k.col ? 'right' : 'left');
+      assert.equal(end.endSide, film.hitches[1].dir === 'f' ? 'right' : 'left');
+      if (k.tuckPrevious !== undefined) assert.equal(sampleSim(plan, k.i, tuckSeg!.start + 0.01, 'en').tuckColor, plan.palette[k.tuckPrevious]);
+      const sw = film.switchInfo;
+      if (sw && sw.from !== null) assert.equal(end.previousColor, plan.palette[sw.from]);
+      // Monotonic reveal/tighten across the whole knot (a scrubbed state cannot jump backwards).
+      let prevFirst = 0; let prevSecond = 0; let prevFirstT = 0; let prevSecondT = 0;
+      for (let i = 0; i <= 50; i++) {
+        const t = i / 50;
+        const s = sampleSim(plan, k.i, t, 'en');
+        assert.ok(s.firstReveal >= prevFirst - 1e-9);
+        assert.ok(s.secondReveal >= prevSecond - 1e-9);
+        assert.ok(s.firstTighten >= prevFirstT - 1e-9);
+        assert.ok(s.secondTighten >= prevSecondT - 1e-9);
+        assert.ok(s.t >= 0 && s.t <= 1);
+        assert.ok(filmCaption(film, t, 'en').length > 0);
+        prevFirst = s.firstReveal; prevSecond = s.secondReveal; prevFirstT = s.firstTighten; prevSecondT = s.secondTighten;
+      }
+      // Every compiled action maps onto a valid film slice, and the same time always samples the same state.
+      for (const step of stepsForKnot(plan, k, 'en')) {
+        const t = filmTimeForStep(film, step, 0.5, 0.5);
+        assert.ok(t >= 0 && t <= 1);
+        const a = sampleSim(plan, k.i, t, 'en');
+        const b = sampleSim(plan, k.i, t, 'en');
+        assert.deepEqual(
+          { seg: a.segment.key, color: a.activeColor, base: a.baseNumber, hitch: a.hitch, motion: a.motion, p: a.hitchProgress },
+          { seg: b.segment.key, color: b.activeColor, base: b.baseNumber, hitch: b.hitch, motion: b.motion, p: b.hitchProgress },
+        );
+        const [lo, hi] = filmActionRange(film, step);
+        assert.ok(lo >= 0 && hi <= 1 && lo <= hi, 'action film range is valid and scrub-safe');
+      }
+    }
+  }
 });

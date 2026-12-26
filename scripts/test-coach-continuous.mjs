@@ -103,7 +103,7 @@ try {
       actionCount: m ? Number(m[2]) : null,
       phase: action ? Number(action.getAttribute('data-hitch-phase')) : null,
       actionText: action?.textContent?.trim() || '',
-      stepTitle: document.querySelector('.coach-instruction h2')?.textContent?.trim() || '',
+      stepTitle: document.querySelector('.coach-instruction .coach-step-head .studio-eyebrow')?.textContent?.trim() || document.querySelector('.coach-instruction h2')?.textContent?.trim() || '',
       nextLabel: next?.textContent?.trim() || '',
       backDisabled: back?.disabled ?? null,
       switchVisible: !!switchEl,

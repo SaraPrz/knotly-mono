@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Header, Btn, Seg } from '../ui/components';
-import { KnotAnim } from '../ui/KnotAnim';
-import { KnotDemo } from './diagrams';
+import { buildKnotFilm } from '../core/weaving-sim';
+import { TechniqueDemo } from './TechniqueDemo';
+import { rowLessonPlan } from './simPlans';
 import { SwitchLab } from './SwitchLab';
+import { PreparationPlayer } from '../ui/PreparationPlayer';
 import { DIAGRAM } from '../ui/Instructional';
 import { useStore, go, newProject } from '../ui/store';
 import { getKV, setKV } from '../core/storage';
@@ -224,6 +226,11 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
   const braceletSettings = courseSettings();
   const built = useMemo(() => buildBracelet(design.motif, { ...defaultForCourse(), ...braceletSettings }, DEFAULT_CALIBRATION), [design.motif]);
   const row1 = useMemo(() => built.plan.knots.filter((k) => k.row === 1), [built]);
+  const rowFilm = useMemo(() => buildKnotFilm(built.plan, row1[rowStep]?.i ?? 0, lang === 'fa' ? 'fa' : 'en'), [built, row1, rowStep, lang]);
+  const rowDemo = useMemo(() => rowLessonPlan(), []);
+  const dirRow = direction === 'ltr' ? 1 : 2;
+  const dirKnot = useMemo(() => rowDemo.plan.knots.find((k) => k.row === dirRow && k.pos === 1) ?? rowDemo.plan.knots[0], [rowDemo, dirRow]);
+  const dirFilm = useMemo(() => buildKnotFilm(rowDemo.plan, dirKnot?.i ?? 0, lang === 'fa' ? 'fa' : 'en'), [rowDemo, dirKnot, lang]);
   const courseProject = p.projectId ? projects.find((x) => x.id === p.projectId) : null;
   const courseProgress = courseProject?.progress.knot ?? 0;
   const courseTotal = built.plan.knots.length;
@@ -330,11 +337,12 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
             <b dir="ltr">{n(th.count)} × {n(th.lengthCm)} cm</b>
           </div>)}</div>
           <p className="muted small">{fa ? 'طول‌ها تخمینی‌اند و بر اساس کالیبراسیون پیش‌فرض‌اند؛ اگر نمونه بافتی، از بخش کالیبره استفاده کن. حدود ۵ تا ۶ سانتی‌متر دنباله برای پنهان کردن سر نخ اضافه بگذار.' : 'Lengths are estimates using the default calibration; if you have a woven sample, calibrate first. Leave a 5–6 cm tail to hide when introducing a working thread.'}</p>
+          <div data-testid="alpha-prep-demo"><PreparationPlayer plan={built.plan} meas={built.meas} lang={lang === 'fa' ? 'fa' : 'en'} closure={braceletSettings.closure} closureTieCm={built.spec?.closureTieCm} stage={0} compact /></div>
           <label className="check-line"><input type="checkbox" checked={!!p.checks.courseCut} onChange={(e) => check('courseCut', e.target.checked)} /> {fa ? 'نخ‌های پایه و گره‌زن را به همین طول‌ها بریدم.' : 'I cut the base and working threads to these lengths.'}</label>
         </>}
         {st === 1 && <>
           <div className="studio-tip"><b>{fa ? 'چیدمان پایه‌ها' : 'Base-string layout'}</b><p>{fa ? `سر ${n(built.plan.cols)} نخ پایه را یک‌جا با چسب به میز بچسبان. نخ پایه ۱ چپ‌ترین است و نخ‌ها با فاصله یکنواخت کنار هم قرار می‌گیرند. رنگ نخ‌های پایه را نزدیک رنگ زمینه طرح انتخاب کن.` : `Tape the tops of all ${n(built.plan.cols)} base strings to the table together. Base string 1 is leftmost; spread them evenly. Pick base-string colours close to the pattern background.`}</p></div>
-          <RowSetupDiagram cols={built.plan.cols} active={-1} fa={fa} />
+          <PreparationPlayer plan={built.plan} meas={built.meas} lang={lang === 'fa' ? 'fa' : 'en'} closure={braceletSettings.closure} closureTieCm={built.spec?.closureTieCm} stage={1} compact />
           <label className="check-line"><input type="checkbox" checked={!!p.checks.courseArranged} onChange={(e) => check('courseArranged', e.target.checked)} /> {fa ? 'نخ‌های پایه را ثابت کردم و شماره ۱ سمت چپ است.' : 'I taped the base strings and base 1 is on my left.'}</label>
           <label className="check-line"><input type="checkbox" checked={!!p.checks.courseWorkingReady} onChange={(e) => check('courseWorkingReady', e.target.checked)} /> {fa ? 'نخ‌های گره‌زن را مرتب کنار کار گذاشتم.' : 'I placed the working threads tidy beside the work.'}</label>
         </>}
@@ -345,15 +353,15 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
           <p className="lead">{fa ? `روی میز ${n(built.plan.cols)} نخ پایه داری. نخ‌های گره‌زن را نزدیک لبه‌ای که ردیف اول از آن شروع می‌شود نگه دار. برای ردیف اول، رنگ زمینه (همان رنگ بیشتر خانه‌ها) معمولاً کافی است؛ هر خانه با نخ همان رنگ بسته می‌شود.` : `You have ${n(built.plan.cols)} base strings taped down. Keep the working threads near the edge where row 1 starts. For row 1, the background working thread is usually all you need; each cell is tied with its cell colour.`}</p>
           <RowSetupDiagram cols={built.plan.cols} active={rowStep} fa={fa} />
           <div className="course-row-controls">
-            <Btn small disabled={rowStep <= 0} onClick={() => setRowStep((s) => Math.max(0, s - 1))}>{fa ? 'قبلی' : 'Previous'}</Btn>
+            <Btn small disabled={rowStep <= 0} onClick={() => { setPlaying(false); setRowStep((s) => Math.max(0, s - 1)); }}>{fa ? 'قبلی' : 'Previous'}</Btn>
             <span>{fa ? 'پایه' : 'Base'} <b>{n(Math.min(built.plan.cols, rowStep + 1))}</b></span>
-            <Btn small kind="primary" onClick={() => setRowStep((s) => Math.min(built.plan.cols - 1, s + 1))}>{fa ? 'بعدی' : 'Next'}</Btn>
+            <Btn small kind="primary" onClick={() => { setPlaying(false); setRowStep((s) => Math.min(built.plan.cols - 1, s + 1)); }}>{fa ? 'بعدی' : 'Next'}</Btn>
           </div>
           {row1[rowStep] && <div className="studio-tip">
             <b dir="ltr">{row1[rowStep].type} · {fa ? 'پایه' : 'base'} {row1[rowStep].col} · {fa ? 'جهت' : 'direction'} {row1[rowStep].dir === 'R' ? 'L → R' : 'R → L'}</b>
             <p>{fa ? 'نخ پایه را با دست آزاد کشیده نگه دار. نخ گره‌زن را از روی پایه رد کن، از زیر و داخل حلقه بیاور و به سمت جهت ردیف بکش. دو نیم‌گره یک گره کامل می‌سازد.' : 'Hold the base string taut with your free hand. Cross the working thread over the base, bring it under and through the loop, and pull toward the row direction. Two half-hitches make one full knot.'}</p>
           </div>}
-          <KnotAnim hitches={row1[rowStep]?.type === 'B' || row1[rowStep]?.type === 'BF' ? (row1[rowStep]?.type === 'BF' ? ['b', 'f'] : ['b', 'b']) : row1[rowStep]?.type === 'FB' ? ['f', 'b'] : ['f', 'f']} active={0} color={built.plan.palette[row1[rowStep]?.color ?? 1] ?? '#e8673c'} baseColor={built.plan.palette[built.plan.baseColor] ?? '#f3ead8'} playing={playing} manualProgress={playing ? undefined : .71} speed={slow} view="front" replayKey={replay} labels={{ over: t('over'), under: t('under'), through: t('throughLoop'), pull: t('pull'), base: t('baseString'), carried: t('carriedShort') }} onDone={() => setPlaying(false)} />
+          <TechniqueDemo plan={built.plan} ki={row1[rowStep]?.i ?? 0} lang={lang === 'fa' ? 'fa' : 'en'} filmT={rowFilm.hitches[0].start} toT={rowFilm.hitches[0].end} playing={playing} speed={slow} restartKey={replay} onDone={() => setPlaying(false)} compact />
           <div className="course-anim-btns"><Btn small onClick={() => { setReplay((r) => r + 1); setPlaying(true); }}>{fa ? 'نمایش نیم‌گره' : 'Watch half-hitch'}</Btn><Btn small onClick={() => setSlow((s) => (s >= 1.2 ? 0.6 : s + 0.3))}>{fa ? 'سرعت' : 'Speed'} {n(slow, 1)}×</Btn></div>
         </>}
         {st === 1 && <>
@@ -367,12 +375,12 @@ export function AlphaCourse({ initialModule }: { initialModule?: number } = {}) 
 
       {p.module === 3 && <>
         {st === 0 && <>
-          <Seg value={direction} onChange={setDirection} options={[{ v: 'ltr', l: fa ? 'ردیف فرد · چپ به راست' : 'Odd row · L → R' }, { v: 'rtl', l: fa ? 'ردیف زوج · راست به چپ' : 'Even row · R → L' }]} label={fa ? 'جهت ردیف' : 'Row direction'} />
-          <DirectionDiagram fa={fa} dir={direction} />
+          <Seg value={direction} onChange={(v) => { setPlaying(false); setDirection(v as 'ltr' | 'rtl'); }} options={[{ v: 'ltr', l: fa ? 'ردیف فرد · چپ به راست' : 'Odd row · L → R' }, { v: 'rtl', l: fa ? 'ردیف زوج · راست به چپ' : 'Even row · R → L' }]} label={fa ? 'جهت ردیف' : 'Row direction'} />
           <p className="lead">{direction === 'ltr'
             ? (fa ? 'ردیف اول از نخ پایه ۱ (چپ) شروع می‌شود و با گره F به سمت راست می‌رود. نخ گره‌زن پس از هر گره به سمت راست حرکت می‌کند.' : 'Row 1 starts on base string 1 (left) and moves right with F knots. The working thread travels right after each knot.')
             : (fa ? 'ردیف دوم از آخرین پایه (راست) برمی‌گردد و با گره B به سمت چپ می‌رود. نخ گره‌زن هر بار به سمت چپ می‌رود.' : 'Row 2 returns from the last base string (right) and moves left with B knots. The working thread travels left after each knot.')}</p>
-          <KnotDemo type={direction === 'ltr' ? 'F' : 'B'} />
+          <TechniqueDemo plan={rowDemo.plan} ki={dirKnot?.i ?? 0} lang={lang === 'fa' ? 'fa' : 'en'} filmT={0} toT={1} playing={playing} speed={slow} restartKey={replay} onDone={() => setPlaying(false)} compact />
+          <div className="course-anim-btns"><Btn small onClick={() => { setReplay((r) => r + 1); setPlaying(true); }}>{fa ? 'نمایش برگشت ردیف' : 'Watch the row turn'}</Btn><Btn small onClick={() => setSlow((s) => (s >= 1.2 ? 0.6 : s + 0.3))}>{fa ? 'سرعت' : 'Speed'} {n(slow, 1)}×</Btn>{dirFilm.row > 1 && <span className="muted small">{fa ? 'شروع ردیف ۲ · گره ' : 'Row 2 start · knot '}{n((dirKnot?.i ?? 0) + 1)}</span>}</div>
           <label className="check-line"><input type="checkbox" checked={!!p.checks.courseTurn} onChange={(e) => check('courseTurn', e.target.checked)} /> {fa ? 'حرکت برگشت را با نخ واقعی تمرین کردم.' : 'I practised the return motion with real thread.'}</label>
         </>}
         {st === 1 && <>

@@ -1,0 +1,20 @@
+{
+  "capturedAt": "2026-12-26T19:18:05.837Z",
+  "viewport": "430x900",
+  "headlessChromium": true,
+  "prototypeRaf": {
+    "canvas2d": {
+      "frames": 122,
+      "fps": 60.5,
+      "medianMs": 16.7,
+      "p95Ms": 16.7
+    },
+    "three": {
+      "frames": 47,
+      "fps": 23,
+      "medianMs": 50,
+      "p95Ms": 50.1
+    }
+  },
+  "note": "Prototype rAF loop measured over 2s in headless Chromium; fixed-t captures at 0.22, 0.48, 0.88."
+}

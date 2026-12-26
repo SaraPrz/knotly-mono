@@ -568,7 +568,8 @@ try {
   await page.getByTestId('lab-phase-2').click();
   assert.equal(await page.getByTestId('switch-lab').getAttribute('data-phase'),'2');
   assert.match((await page.getByTestId('lab-caption').textContent())||'',/Lay the old thread across/i,'phase caption explains the tuck step');
-  assert.equal(await page.getByTestId('lab-phase-stage').locator('svg').count(),1,'phase player renders the interactive diagram');
+  assert.equal(await page.getByTestId('lab-phase-stage').locator('[data-testid=sim-canvas]').count(),1,'phase player renders the continuous Canvas workbench');
+  assert.equal(await page.getByTestId('lab-phase-stage').locator('[data-testid=weaving-simulator]').getAttribute('data-phase-key'),'tuck','phase 2 maps to the physical tuck segment');
   await page.getByTestId('lab-mode-edge').click();
   assert.equal(await page.getByTestId('switch-lab').getAttribute('data-mode'),'edge');
   assert.match((await page.getByTestId('lab-caption').textContent())||'',/At an edge/i,'edge lab explains ordinary edge placement');
@@ -708,7 +709,7 @@ try {
     assert.match(edgeSequence,/behind the work|پشت کار/,'edge switch moves the old thread behind the work');
     assert.match(edgeSequence,/out of (?:this knot|the knot path)|از مسیر گره خارج|نپیچ/,'edge switch keeps the old thread out of the knot path');
     assert.doesNotMatch(edgeSequence,/hidden inside|داخل گره پنهان/,'edge switch must not tuck the old thread inside the edge knot');
-    assert.equal(await page.locator('.switch-diagram').count(),1);
+    assert.equal(await page.getByTestId('sim-canvas').isVisible(), true, 'colour switch is shown by the shared continuous workbench');
     await page.screenshot({path:`.test/browser/switch-${tech}-edge-en.png`,fullPage:true});
     if(tech==='flat'){
       const inner=await advanceToSwitch(page,'inside the row');

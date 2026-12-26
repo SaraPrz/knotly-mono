@@ -1,7 +1,9 @@
 // Static instructional SVGs. All drawn in a fixed physical frame (dir=ltr) so that
 // left/right never flips with the interface language.
-import React, { useState } from 'react';
-import { KnotAnim } from '../ui/KnotAnim';
+import React, { useMemo, useState } from 'react';
+import { buildKnotFilm } from '../core/weaving-sim';
+import { TechniqueDemo } from './TechniqueDemo';
+import { knotPracticePlan } from './simPlans';
 import { DIAGRAM, threadPaint } from '../ui/Instructional';
 import { useStore } from '../ui/store';
 import { IconBtn, Seg } from '../ui/components';
@@ -54,23 +56,18 @@ export function KnotDemo({ type }: { type: 'F' | 'B' | 'FB' | 'BF' }) {
   const [key, setKey] = useState(0);
   const [speed, setSpeed] = useState(settings.animSpeed);
   const hitches: ('f' | 'b')[] = type === 'F' ? ['f', 'f'] : type === 'B' ? ['b', 'b'] : type === 'FB' ? ['f', 'b'] : ['b', 'f'];
+  const practice = useMemo(() => knotPracticePlan(type), [type]);
+  const film = useMemo(() => buildKnotFilm(practice.plan, practice.ki, lang), [practice, lang]);
+  const h = film.hitches[active];
+  const startT = active === 0 ? film.hitches[0].start : film.hitches[1].start;
+  const endT = active === 0 ? film.hitches[0].end : 1;
+  const halfT = phase === undefined ? startT
+    : phase >= 0.99 ? Math.max(h.loop.start + 0.01, h.tighten.end - 0.01)
+      : phase >= 0.66 ? (h.through.start + h.through.end) / 2
+        : (h.loop.start + h.loop.end) / 2;
   return (
     <div className="knot-demo">
-      <KnotAnim
-        hitches={hitches}
-        active={active}
-        color={C.a}
-        baseColor={C.b}
-        playing={playing}
-        speed={speed}
-        view={view}
-        replayKey={key}
-        manualProgress={phase}
-        fa={lang === 'fa'}
-        baseNumber={1}
-        labels={{ over: t('over'), under: t('under'), through: t('throughLoop'), pull: t('pull'), base: t('baseString'), carried: t('carriedShort') }}
-        onDone={()=>setPlaying(false)}
-      />
+      <TechniqueDemo plan={practice.plan} ki={practice.ki} lang={lang} filmT={halfT} toT={endT} playing={playing} speed={speed} restartKey={key} view={view} onViewChange={setView} onDone={() => setPlaying(false)} compact />
       <div className="anim-legend muted small"><span><i />{lang==='fa'?'روی نخ':'in front'}</span><span><i className="lg-back" />{lang==='fa'?'پشت نخ':'behind base'}</span><span>→ {t('pull')}</span></div>
       <div className="mono-motion-steps">
         <Seg value={String(active)} onChange={(v:string)=>{setActive(Number(v));setPhase(0.34);setPlaying(false);}} options={[{v:'0',l:lang==='fa'?'نیم‌گره اول':'First half'},{v:'1',l:lang==='fa'?'نیم‌گره دوم':'Second half'}]}/>

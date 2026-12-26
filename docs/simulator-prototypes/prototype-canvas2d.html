@@ -1,0 +1,286 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Knotly simulator prototype — Canvas 2D / 2.5D workbench</title>
+<style>
+  html, body { margin: 0; background: #2b2119; height: 100%; overflow: hidden; }
+  canvas { width: 100vw; height: 100vh; display: block; }
+  .cap { position: fixed; left: 16px; top: 14px; color: #3a2b21; font: 700 14px system-ui; background: rgba(255,247,232,.86); padding: 6px 12px; border-radius: 999px; box-shadow: 0 4px 14px rgba(60,35,15,.16); }
+</style>
+<canvas id="c"></canvas>
+<div class="cap" id="cap">Canvas 2.5D prototype — continuous forward half-hitch</div>
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  c.width = W * DPR; c.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+const COLS = 6;
+const COLORS = ['#d8c3a5', '#d8c3a5', '#d8c3a5', '#d8c3a5', '#d8c3a5', '#d8c3a5'];
+const WORK = '#cf3d2e';
+const PAPER = '#efe2cb';
+
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  let r=(n>>16)&255, g=(n>>8)&255, b=n&255;
+  const f = (v) => Math.max(0, Math.min(255, Math.round(amt >= 0 ? v + (255-v)*amt : v * (1+amt))));
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+function lum(hex) {
+  const n = parseInt(hex.slice(1),16); return (0.299*((n>>16)&255)+0.587*((n>>8)&255)+0.114*(n&255))/255;
+}
+function smooth(points, t=0.5) {
+  // Catmull-Rom sampling into a smooth polyline
+  const out=[];
+  const p = [points[0], ...points, points[points.length-1]];
+  for (let i=1;i<p.length-2;i++) {
+    const p0=p[i-1], p1=p[i], p2=p[i+1], p3=p[i+2];
+    for (let j=0;j<10;j++) {
+      const u=j/10, u2=u*u, u3=u2*u;
+      out.push([
+        0.5*((2*p1[0])+(-p0[0]+p2[0])*u+(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*u2+(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*u3),
+        0.5*((2*p1[1])+(-p0[1]+p2[1])*u+(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*u2+(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*u3),
+      ]);
+    }
+  }
+  out.push(points[points.length-1]);
+  return out;
+}
+function pathLine(pts) {
+  ctx.beginPath();
+  pts.forEach((p,i)=> i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));
+}
+function drawThread(pts, color, width, opts={}) {
+  const light = lum(color) > 0.52;
+  // soft contact shadow
+  ctx.save();
+  ctx.shadowColor = opts.shadow === false ? 'transparent' : 'rgba(50,30,16,.34)';
+  ctx.shadowBlur = width * 0.75;
+  ctx.shadowOffsetY = opts.shadow === false ? 0 : Math.max(2, width*0.28);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  pathLine(pts);
+  ctx.strokeStyle = light ? 'rgba(62,42,28,.72)' : shade(color,-0.42);
+  ctx.lineWidth = width + 2.4;
+  ctx.stroke();
+  ctx.restore();
+  // body
+  ctx.lineCap='round'; ctx.lineJoin='round';
+  pathLine(pts);
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, shade(color, 0.06));
+  grad.addColorStop(0.5, color);
+  grad.addColorStop(1, shade(color, -0.08));
+  ctx.strokeStyle = grad; ctx.lineWidth = width; ctx.stroke();
+  // highlight offset for cylindrical sheen
+  ctx.save();
+  ctx.translate(-width*0.20, -width*0.18);
+  pathLine(pts); ctx.strokeStyle = light ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.34)';
+  ctx.lineWidth = Math.max(1, width*0.28); ctx.stroke();
+  ctx.restore();
+  // twisted fibre texture
+  ctx.save();
+  ctx.setLineDash([Math.max(2,width*0.36), Math.max(2,width*0.44)]);
+  ctx.lineDashOffset = opts.dash || 0;
+  pathLine(pts);
+  ctx.strokeStyle = light ? 'rgba(80,55,35,.16)' : 'rgba(255,255,255,.18)';
+  ctx.lineWidth = Math.max(1, width*0.2); ctx.stroke();
+  ctx.restore();
+  // dark bottom edge
+  ctx.save();
+  ctx.translate(width*0.10, width*0.20);
+  pathLine(pts); ctx.strokeStyle = 'rgba(30,18,10,.16)'; ctx.lineWidth = Math.max(1, width*0.18); ctx.stroke();
+  ctx.restore();
+}
+function drawKnot(x, y, color, tilt=0) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(tilt);
+  const w=42, h=27;
+  // shadow
+  ctx.save(); ctx.shadowColor='rgba(50,30,16,.38)'; ctx.shadowBlur=7; ctx.shadowOffsetY=4;
+  ctx.fillStyle = shade(color,-0.25); ctx.beginPath(); ctx.roundRect(-w/2,-h/2,w,h,10); ctx.fill();
+  ctx.restore();
+  // body satin ridges
+  const light = lum(color) > 0.52;
+  for (let r=0;r<6;r++) {
+    const yy=-h/2+2 + r*(h-4)/5;
+    ctx.beginPath();
+    ctx.moveTo(-w/2+5, yy+3);
+    ctx.quadraticCurveTo(0, yy-4, w/2-5, yy+3);
+    ctx.lineWidth = h/5.2;
+    ctx.strokeStyle = r%2 ? shade(color, light?0.10:0.16) : shade(color, light?-0.06:-0.12);
+    ctx.lineCap='round'; ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-w/2+8, yy+0.5);
+    ctx.quadraticCurveTo(0, yy-5, w/2-8, yy+0.5);
+    ctx.lineWidth = 1.6; ctx.strokeStyle='rgba(255,255,255,.25)'; ctx.stroke();
+  }
+  // side wraps
+  ctx.beginPath(); ctx.roundRect(-w/2,-h/2,w,h,10);
+  ctx.strokeStyle = light ? 'rgba(80,55,35,.55)' : 'rgba(20,12,8,.5)'; ctx.lineWidth=1.6; ctx.stroke();
+  ctx.restore();
+}
+function background() {
+  const g = ctx.createRadialGradient(W*0.42, H*0.25, 30, W*0.5, H*0.5, H*0.9);
+  g.addColorStop(0, '#f7eedf'); g.addColorStop(0.55, '#e7d7bf'); g.addColorStop(1, '#cbb696');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  // table grain / woven mat texture
+  ctx.save(); ctx.globalAlpha = 0.08; ctx.strokeStyle = '#6a4b31'; ctx.lineWidth = 1;
+  for (let y=0;y<H;y+=5) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y+Math.sin(y*0.11)*2); ctx.stroke(); }
+  for (let x=0;x<W;x+=7) { ctx.beginPath(); ctx.moveTo(x+Math.sin(x)*1.2,0); ctx.lineTo(x,H); ctx.stroke(); }
+  ctx.restore();
+  // clipboard board
+  const bw = Math.min(W*0.88, 440), bx=(W-bw)/2, by=52, bh=H-90;
+  ctx.save(); ctx.shadowColor='rgba(65,40,20,.25)'; ctx.shadowBlur=22; ctx.shadowOffsetY=10;
+  ctx.fillStyle='#d9c4a3'; ctx.beginPath(); ctx.roundRect(bx,by,bw,bh,20); ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(bx,by,bw,bh,20); ctx.clip();
+  const bg2=ctx.createLinearGradient(bx,by,bx+bw,by+bh); bg2.addColorStop(0,'rgba(255,255,255,.22)'); bg2.addColorStop(.6,'rgba(255,255,255,0)'); bg2.addColorStop(1,'rgba(70,40,15,.12)');
+  ctx.fillStyle=bg2; ctx.fillRect(bx,by,bw,bh);
+  ctx.globalAlpha=.07; ctx.strokeStyle='#6f4e32'; ctx.lineWidth=1.2;
+  for(let y=by+6;y<by+bh;y+=9){ctx.beginPath();ctx.moveTo(bx,y);ctx.lineTo(bx+bw,y+4);ctx.stroke();}
+  ctx.restore();
+  // clip / tape
+  const tx=bw*0.42, ty=by+10;
+  ctx.save(); ctx.shadowColor='rgba(40,25,12,.28)'; ctx.shadowBlur=7; ctx.shadowOffsetY=3;
+  ctx.fillStyle='rgba(247,226,177,.94)'; ctx.beginPath(); ctx.roundRect(tx-70,ty,140,26,5); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle='rgba(255,255,255,.5)'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(tx-62,ty+6); ctx.lineTo(tx+62,ty+6); ctx.stroke();
+  ctx.strokeStyle='rgba(120,90,50,.28)'; ctx.beginPath(); ctx.moveTo(tx-62,ty+19); ctx.lineTo(tx+62,ty+19); ctx.stroke();
+}
+
+function scene(t) {
+  background();
+  const boardB = document.querySelector('.cap');
+  const cols = COLS;
+  const gap = 54;
+  const x0 = W/2 - ((cols-1)*gap)/2;
+  const top = 100;
+  const bottom = H - 90;
+  const row1 = top + 72;
+  const rowH = 58;
+  const preWovenCols = 3; // completed knots partial row
+  // base strings
+  for (let c=0;c<cols;c++) {
+    const x = x0 + c*gap;
+    const sway = Math.sin(t*Math.PI*2 + c)*2.2;
+    const pts = smooth([[x,top-4],[x+sway*0.2,top+110],[x-sway*0.25,top+240],[x+sway*0.3,top+380],[x,bottom]], 0.5);
+    drawThread(pts, '#d9c2a0', 7.5, { shadow:true, dash:c*7 });
+  }
+  // woven row 1 partial knots + row 2 partial
+  const palette = ['#b83f32', '#dfc9aa', '#b83f32', '#dfc9aa', '#3f6e72', '#dfc9aa'];
+  for (let c=0;c<cols;c++) {
+    if (c < preWovenCols) drawKnot(x0 + c*gap, row1, palette[c], c%2?-0.08:0.06);
+    if (c < 2) drawKnot(x0 + c*gap, row1+rowH, palette[cols-1-c], c%2?0.07:-0.05);
+  }
+  // inactive working threads on the side/back (muted)
+  const yBase = row1 + rowH*2 + 16;
+  for (let c=0;c<cols;c++) {
+    if (c===0) continue;
+    const sx = x0 - 28 - c*6;
+    const pts = smooth([[sx, top+30],[sx+4, row1+60],[sx-2, row1+140+c*8],[sx+6, bottom-60]], .5);
+    drawThread(pts, ['#3c6d73','#d2a447','#8c5c9b'][c%3], 4.2, { shadow:false, dash:c*3 });
+  }
+  // current knot animation around base 3 (index 3)
+  const baseX = x0 + 3*gap;
+  const ky = row1;
+  const s = 1;
+  // active thread approach from previous knot/gap
+  const phase = Math.min(1, Math.max(0, t));
+  const pull = phase > .72 ? (phase-.72)/.28 : 0;
+  const ease = pull<0.5 ? 2*pull*pull : 1-Math.pow(-2*pull+2,2)/2;
+  const u = 46;
+  const entry = [baseX - u*1.55, ky + 0.32*u];
+  // loop control points loose -> tight
+  const L = {
+    p1:[baseX - 0.45*u, ky + 0.30*u],
+    p2:[baseX + 0.18*u, ky + 0.16*u],
+    p3:[baseX + 0.62*u, ky + 0.02*u],
+    p4:[baseX + 0.64*u, ky - 0.22*u],
+    p5:[baseX + 0.24*u, ky - 0.34*u],
+    p6:[baseX - 0.32*u, ky - 0.26*u],
+    p7:[baseX - 0.46*u, ky - 0.02*u],
+    p8:[baseX - 0.08*u, ky + 0.12*u],
+    p9:[baseX + 0.38*u, ky - 0.20*u],
+    p10:[baseX + 0.58*u, ky - 0.48*u],
+  };
+  const T = {
+    p1:[baseX - 0.22*u, ky + 0.16*u],
+    p2:[baseX + 0.02*u, ky + 0.10*u],
+    p3:[baseX + 0.20*u, ky + 0.04*u],
+    p4:[baseX + 0.24*u, ky - 0.04*u],
+    p5:[baseX + 0.15*u, ky - 0.12*u],
+    p6:[baseX - 0.08*u, ky - 0.09*u],
+    p7:[baseX - 0.17*u, ky + 0.01*u],
+    p8:[baseX - 0.03*u, ky + 0.05*u],
+    p9:[baseX + 0.14*u, ky - 0.06*u],
+    p10:[baseX + 0.26*u, ky - 0.20*u],
+  };
+  const mix=(a,b,k)=>[a[0]+(b[0]-a[0])*k, a[1]+(b[1]-a[1])*k];
+  const loopPts = {};
+  for (const k of Object.keys(L)) loopPts[k] = mix(L[k], T[k], ease);
+  // reveal path progressively: approach + loop
+  const loopT = Math.min(1, phase / .72);
+  const front1 = [entry, [entry[0]+22, entry[1]-6], loopPts.p1, loopPts.p2, loopPts.p3];
+  const back1 = [loopPts.p3, loopPts.p4, loopPts.p5, loopPts.p6];
+  const front2 = [loopPts.p6, loopPts.p7, loopPts.p8, loopPts.p9, loopPts.p10];
+  const tail = [loopPts.p10, [baseX+0.95*u - 20*ease, ky-0.85*u - 10*ease], [baseX+1.4*u, ky-1.35*u]];
+  const frontA = smooth([...front1, ...front2.slice(1), ...tail.slice(1)], .5);
+  const backA = smooth(back1, .5);
+  // draw back segments first, behind base
+  const frame = (arr, k) => {
+    const end = Math.max(1, Math.floor(arr.length * k));
+    return arr.slice(0, end);
+  };
+  if (phase > .36) {
+    drawThread(frame(backA, Math.min(1,(loopT-.22)/.46)), WORK, 13, { shadow:false, dash: -phase*40 });
+  }
+  // redraw base over back part? base already drawn; redraw thin base segment to occlude behind? simpler: overlay base base-colored thread segment on top of back thread
+  if (phase > .36) {
+    const occl = smooth([[baseX, ky-0.88*u],[baseX, ky+0.85*u]],.5);
+    drawThread(occl, '#d9c2a0', 7.5, { shadow:false, dash: 3*7 });
+  }
+  // active front segments
+  const reveal = Math.min(1, phase/.22); // approach
+  let frontReveal = 1;
+  if (phase < .22) frontReveal = phase/.22;
+  else if (phase < .92) frontReveal = Math.min(1, .22 + (phase-.22)*.92);
+  else frontReveal = 1;
+  drawThread(frame(frontA, Math.max(.08, frontReveal)), WORK, 13, { shadow:true, dash:-phase*44 });
+  // needle tip? tiny thread end glow
+  const endPt = frontA[Math.max(0, Math.floor(frontA.length*Math.min(1,Math.max(.08,frontReveal)))-1)];
+  if (endPt && phase < .95) {
+    ctx.save(); ctx.beginPath(); ctx.arc(endPt[0],endPt[1],5.6,0,7); ctx.fillStyle='#f6e5d2'; ctx.strokeStyle=WORK; ctx.lineWidth=2; ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  // settled knot bead when tightened
+  if (ease > .84) drawKnot(baseX, ky, WORK, -0.04);
+
+  // overlay phase marker (prototype only)
+  const marks = [[.12,'approach'],[.26,'loop'],[.42,'under / through'],[.82,'pull tight']];
+  ctx.save();
+  ctx.fillStyle='rgba(255,248,236,.82)'; ctx.beginPath(); ctx.roundRect(W/2-95,H-58,190,34,17); ctx.fill();
+  ctx.fillStyle='#3a2b21'; ctx.font='700 13px system-ui'; ctx.textAlign='center';
+  const label = t < .2 ? 'Approach base' : t < .38 ? 'Cross over — form loop' : t < .72 ? 'Pass under & through loop' : 'Pull tight';
+  ctx.fillText(label, W/2, H-36);
+  ctx.restore();
+  // fibre noise overlay
+  ctx.save(); ctx.globalAlpha=.05; for(let i=0;i<70;i++){const rx=(Math.sin(i*12.3+1)*.5+.5)*W, ry=(Math.cos(i*7.7)*.5+.5)*H; ctx.fillStyle='#fff'; ctx.fillRect(rx,ry,1.5,1.5);} ctx.restore();
+}
+
+const speed = 0.00115; // cycle per ms
+let start = performance.now();
+function frame(now) {
+  const t = ((now - start) * speed) % 1.55; // pause at end
+  const tt = t > 1 ? 1 : t;
+  scene(tt);
+  requestAnimationFrame(frame);
+}
+const fixedT = new URLSearchParams(location.search).get('t');
+if (fixedT !== null) scene(Math.max(0, Math.min(1, Number(fixedT))));
+else requestAnimationFrame(frame);
+</script>

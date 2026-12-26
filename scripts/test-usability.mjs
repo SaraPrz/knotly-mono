@@ -66,10 +66,11 @@ try {
       animSvg: rect('.coach-animation .knot-anim'),
     };
   });
-  assert.ok(boxes.instruction && boxes.animation && boxes.instruction.top < boxes.animation.top, 'current action precedes the knot animation');
+  assert.ok(boxes.instruction && boxes.animation && boxes.animation.top < boxes.instruction.top, 'video-like workbench precedes the short synchronized instruction');
   const supporting = boxes.switchCard || boxes.followCard;
-  assert.ok(supporting && boxes.animation.top < supporting.top, 'supporting thread state follows the demonstration');
-  assert.ok(boxes.animSvg && boxes.animSvg.h >= 220, 'knot animation is large and clear');
+  assert.ok(supporting && boxes.instruction.top < supporting.top, 'supporting thread state and actions follow the short instruction');
+  assert.ok(boxes.animSvg && boxes.animSvg.h >= 220, 'knot visualization is large and clear');
+  assert.ok(boxes.instruction.h <= 260, 'instruction stays short, not a wall of cards');
   assert.ok(boxes.nextColour, 'next colour control is directly available');
   assert.ok(boxes.back && boxes.next, 'obvious Back/Next controls remain');
   await shot('journey-06-coach');

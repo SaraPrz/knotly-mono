@@ -305,7 +305,7 @@ function ProjectInner({ proj }: { proj: Project }) {
               <label className={prepared.includes('tools')?'done':''}><input type="checkbox" checked={prepared.includes('tools')} onChange={()=>tick('tools')} data-testid="material-tools"/><Icon name="ruler"/><span>{lang==='fa'?'قیچی، متر و چسب یا تخته‌شاسی':'Scissors, ruler and tape or clipboard'}</span></label>
               <label className={prepared.includes('setup')?'done':''}><input type="checkbox" checked={prepared.includes('setup')} onChange={()=>tick('setup')} data-testid="material-setup"/><Icon name="spool"/><span>{lang==='fa'?'نخ‌های پایه را به ترتیب ثابت کرده‌ام':'Base strings secured and arranged'}</span></label>
             </div>
-            <PreparationGuide plan={plan} meas={meas} lang={lang} firstInfo={firstKnotInfo} compact/>
+            <PreparationGuide plan={plan} meas={meas} lang={lang} firstInfo={firstKnotInfo} closure={b.closure} closureTieCm={d.spec.closureTieCm} compact/>
             <details className="guided-disclosure">
               <summary>{lang==='fa'?'نکته‌های طول نخ و راهنماها':'Thread lengths & extra help'}</summary>
               <p className="muted small">{lang==='fa'?'هر رنگ گره‌زن یک نخ بلند است. اگر کلاف کوتاه‌تر بود، یک تکه جدید را با ۶ سانتی‌متر هم‌پوشانی پشت کار وصل کن.':'Each working colour is one long thread. If your skein is shorter, join a new piece at the back with a 6 cm overlap.'}</p>

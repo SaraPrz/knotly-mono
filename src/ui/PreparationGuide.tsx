@@ -4,6 +4,7 @@
 // expected result, with replay/revisit controls.
 import React, { useMemo, useState } from 'react';
 import type { Measurements, ThreadLine } from '../core/calc';
+import { PreparationPlayer } from './PreparationPlayer';
 import type { Knot, Plan } from '../core/types';
 import { colorName } from '../core/color';
 import { colorLabel, type ColorSwitchInfo, type Lang } from '../core/instructions';
@@ -13,12 +14,14 @@ import { BaseNumberBadge, DIAGRAM, ThreadChip, ThreadStroke, threadPaint, KnotBe
 const STEPS = ['materials', 'arrange', 'secure', 'ready'] as const;
 type StepKey = typeof STEPS[number];
 
-export function PreparationGuide({ plan, meas, lang, firstInfo, compact = false }: {
+export function PreparationGuide({ plan, meas, lang, firstInfo, compact = false, closure = 'braids', closureTieCm }: {
   plan: Plan;
   meas: Pick<Measurements, 'threads' | 'widthCm' | 'lengthCm' | 'totalLengthCm' | 'practicalTotalCm' | 'totalThreadM'> | null;
   lang: Lang;
   firstInfo?: ColorSwitchInfo | null;
   compact?: boolean;
+  closure?: 'braids' | 'loop' | 'sliding';
+  closureTieCm?: number;
 }) {
   const fa = lang === 'fa';
   const n = (v: number, d = 0) => new Intl.NumberFormat(fa ? 'fa-IR' : 'en-US', { maximumFractionDigits: d, minimumFractionDigits: d }).format(v);
@@ -98,10 +101,7 @@ export function PreparationGuide({ plan, meas, lang, firstInfo, compact = false 
         </button>
       </div>
       <div className="prep-visual" data-testid="prep-visual">
-        {key === 'materials' && <MaterialsVisual plan={plan} meas={meas} lang={lang} baseThread={baseThread} workingLines={workingLines} firstColor={firstColor} />}
-        {key === 'arrange' && <ArrangeVisual plan={plan} lang={lang} baseColor={baseColor} firstColor={firstColor} firstLetter={firstLetter} />}
-        {key === 'secure' && <SecureVisual plan={plan} lang={lang} baseColor={baseColor} firstColor={firstColor} />}
-        {key === 'ready' && <ReadyVisual plan={plan} lang={lang} baseColor={baseColor} firstColor={firstColor} firstLetter={firstLetter} firstKnot={firstKnot} />}
+        <PreparationPlayer plan={plan} meas={meas} lang={lang} closure={closure} closureTieCm={closureTieCm} stage={step} onStage={setStep} compact={compact} />
       </div>
       <div className="prep-action" data-testid="prep-action">
         <span>{fa ? 'انجام بده' : 'DO THIS'}</span>

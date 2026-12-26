@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Header, Btn, Seg } from '../ui/components';
-import { KnotAnim } from '../ui/KnotAnim';
+import { buildKnotFilm } from '../core/weaving-sim';
+import { TechniqueDemo } from './TechniqueDemo';
+import { knotPracticePlan } from './simPlans';
 import { useStore, go } from '../ui/store';
 import { getKV, setKV } from '../core/storage';
 
@@ -15,10 +17,13 @@ export function KnotSchool() {
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [replay, setReplay] = useState(0);
+  const [playRange, setPlayRange] = useState<[number, number] | null>(null);
   const [checked, setChecked] = useState(false);
   const key = 'knot-school-v1:' + type;
   const total = 7;
   const hs = HITCHES[type];
+  const practice = useMemo(() => knotPracticePlan(type), [type]);
+  const film = useMemo(() => buildKnotFilm(practice.plan, practice.ki, lang), [practice, lang]);
 
   useEffect(() => {
     let alive = true;
@@ -33,12 +38,32 @@ export function KnotSchool() {
 
   const move = async (v: number) => {
     setPlaying(false);
+    setPlayRange(null);
     setStep(Math.max(0, Math.min(total, v)));
     setReplay((r) => r + 1);
     await setKV(key, Math.max(0, Math.min(total, v)));
   };
   const half = step >= 1 && step <= 3 ? 0 : step >= 4 && step <= 6 ? 1 : step >= 7 ? 2 : -1;
-  const phase = step === 1 || step === 4 ? 0.34 : step === 2 || step === 5 ? 0.71 : step === 3 || step === 6 || step >= 7 ? 1 : 0.34;
+  const stepFilmT = (() => {
+    const mid = (s: { start: number; end: number }) => (s.start + s.end) / 2;
+    if (step === 1) return mid(film.hitches[0].loop);
+    if (step === 2) return mid(film.hitches[0].through);
+    if (step === 3) return Math.max(film.hitches[0].loop.start + 0.01, film.hitches[0].tighten.end - 0.01);
+    if (step === 4) return mid(film.hitches[1].loop);
+    if (step === 5) return mid(film.hitches[1].through);
+    if (step === 6) return Math.max(film.hitches[1].loop.start + 0.01, film.hitches[1].tighten.end - 0.01);
+    const settle = film.segments.find((s) => s.key === 'settle') ?? film.segments[film.segments.length - 1];
+    return Math.min(0.995, settle.start + (settle.end - settle.start) * 0.55);
+  })();
+  const replayStep = () => {
+    const range: [number, number] =
+      step >= 1 && step <= 3 ? [film.hitches[0].start, film.hitches[0].end]
+        : step >= 4 && step <= 6 ? [film.hitches[1].start, film.hitches[1].end]
+          : (() => { const sg = film.segments.find((s) => s.key === 'settle') ?? film.segments[film.segments.length - 1]; return [sg.start, 1]; })();
+    setPlayRange(range);
+    setReplay((r) => r + 1);
+    setPlaying(true);
+  };
   const dir = hs[Math.min(1, Math.max(0, half < 0 ? 0 : half))];
   const motion = step === 1 || step === 4 ? 'over' : step === 2 || step === 5 ? 'through' : step === 3 || step === 6 ? 'pull' : 'check';
   const text = useMemo(() => {
@@ -68,7 +93,7 @@ export function KnotSchool() {
           <p className="lead">{text}</p>
           <div className="studio-tip">{fa ? 'اگر گره را اشتباه زدی، همان نیم‌گره را با سنجاق باز کن. لازم نیست کل کار را از اول شروع کنی.' : 'If a half-hitch is wrong, loosen that half-hitch with a pin. You do not need to restart the whole sample.'}</div>
         </> : <>
-          <KnotAnim hitches={hs} active={half} color="#e8673c" baseColor="#2f7fc1" playing={playing} manualProgress={playing ? undefined : phase} speed={.6} view="front" replayKey={replay} labels={{ over: t('over'), under: t('under'), through: t('throughLoop'), pull: t('pull'), base: t('baseString'), carried: t('carriedShort') }} onDone={() => setPlaying(false)} />
+          <TechniqueDemo plan={practice.plan} ki={practice.ki} lang={lang} filmT={playRange ? playRange[0] : stepFilmT} toT={playRange ? playRange[1] : 1} playing={playing} speed={.6} restartKey={replay} onDone={() => setPlaying(false)} compact />
           <p className="lead" data-testid="knot-school-action">{text}</p>
           <div className="coach-hitches" aria-label={fa ? 'دو نیم‌گره' : 'Two half-hitches'}>
             {hs.map((h, i) => <div key={i} className={step >= 4 && i === 0 ? 'done' : half === i ? 'active' : ''}><b>{step >= 4 && i === 0 ? '✓' : n(i + 1)}</b><span>{h === 'f' ? (fa ? '۴ معمولی' : 'Forward 4') : (fa ? '۴ برعکس' : 'Mirrored 4')}</span></div>)}
@@ -81,7 +106,7 @@ export function KnotSchool() {
           </div>}
           <div className="mono-lesson-nav">
             <Btn disabled={step === 0} onClick={() => move(step - 1)}>{t('back')}</Btn>
-            <Btn kind="ghost" onClick={() => { setReplay((r) => r + 1); setPlaying(true); }}>{t('replay')}</Btn>
+            <Btn kind="ghost" onClick={replayStep}>{t('replay')}</Btn>
             {step >= total ? <Btn kind="primary" onClick={() => move(1)}>{fa ? 'تمرین دوباره' : 'Practise again'}</Btn> : <Btn kind="primary" data-testid="knot-school-next" onClick={() => move(step + 1)}>{step >= total - 1 ? (fa ? 'بررسی نتیجه' : 'Check result') : (fa ? 'انجام دادم' : 'I did it')}</Btn>}
           </div>
         </>}

@@ -8,6 +8,8 @@ import { TwoColorSwitch } from './TwoColorSwitch';
 import { AlphaCourse } from './AlphaCourse';
 import { SwitchLab } from './SwitchLab';
 import { FinishingGuide } from '../ui/FinishingGuide';
+import { PreparationPlayer } from '../ui/PreparationPlayer';
+import { prepLessonPlan } from './simPlans';
 import { ProjectReturn } from '../ui/ProjectReturn';
 import { buildBracelet } from '../core/bracelet-spec';
 import { DEFAULT_CALIBRATION, defaultBracelet } from '../core/compose';
@@ -323,6 +325,7 @@ function GuidedLesson({ lesson: L, next }: { lesson: typeof LESSONS[number]; nex
   const s = L.steps[Math.min(step, L.steps.length - 1)];
   const D = s.diagram ? DIAGRAMS[s.diagram] : null;
   const switchLesson = L.id === 'flatalpha' || L.id === 'switching';
+  const prepPlan = useMemo(() => prepLessonPlan(), []);
   if (!loaded) return <p role="status">{lang === 'fa' ? 'در حال باز کردن درس…' : 'Opening lesson…'}</p>;
   return <>
     {switchLesson
@@ -331,7 +334,9 @@ function GuidedLesson({ lesson: L, next }: { lesson: typeof LESSONS[number]; nex
     <div className="bar" role="progressbar" aria-valuenow={Math.min(step, L.steps.length)} aria-valuemin={0} aria-valuemax={L.steps.length}><i style={{ width: 100 * Math.min(step, L.steps.length) / L.steps.length + '%' }} /></div>
     {!done ? <section className="card mono-lesson-action">
       <small className="muted">{n(step + 1)} / {n(L.steps.length)}</small>
-      {D && <div className="diagram-wrap"><D /></div>}
+      {L.id === 'prep'
+        ? <div className="lesson-prep-demo" data-testid="lesson-prep-demo"><PreparationPlayer plan={prepPlan.plan} meas={prepPlan.meas} lang={lang} closure="braids" stage={Math.min(3, step)} compact /></div>
+        : D && <div className="diagram-wrap"><D /></div>}
       <p className="lead">{s.text[lang]}</p>
       {L.id === 'finishing' && s.diagram === 'closures' && <FinishingPractice />}
       {L.id === 'knot-school' && <Btn block kind="primary" onClick={() => go('learn/knot-school')}>{lang === 'fa' ? 'باز کردن مدرسه گره' : 'Open Knot school'}</Btn>}

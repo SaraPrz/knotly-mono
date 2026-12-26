@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import type { BraceletSpec } from '../core/bracelet-spec';
 import { finishStepKeys, threadLetter, type FinishStepKey } from '../core/instruction-model';
 import type { BraceletSettings, Closure, Plan, WeaveGrid } from '../core/types';
+import { FinishingPlayer } from './FinishingPlayer';
 import { DIAGRAM, KnotBead, threadPaint } from './Instructional';
 
 export function closureName(c: Closure, fa: boolean): string {
@@ -126,7 +127,7 @@ export function FinishingGuide({ plan, grid, bracelet, spec, lang, compact = fal
         <span className="finish-closure-badge">{fa ? 'بستن: ' : 'Closure: '}{closureName(closure, fa)}</span>
       </div>
       <div className="finish-visual" data-testid="finish-visual">
-        <ClosureVisual plan={plan} grid={grid} closure={closure} step={key} lang={lang} widthCm={widthCm} wovenCm={wovenCm} wearableCm={wearableCm} tieCm={tieCm} working={working.map((t) => ({ color: t.color, hex: plan.palette[t.color] }))} baseColor={baseColor} />
+        <FinishingPlayer plan={plan} grid={grid} bracelet={bracelet} spec={spec} lang={lang} stage={step} onStage={setStep} compact={compact} />
       </div>
       <div className="finish-action" data-testid="finish-action">
         <span>{fa ? 'انجام بده' : 'DO THIS'}</span>

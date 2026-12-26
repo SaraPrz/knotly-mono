@@ -16,8 +16,7 @@ const url = `http://127.0.0.1:${port}`;
 const errors = [];
 let page;
 
-const PAPER = 'rgb(247, 240, 228)';
-const INK = 'rgb(43, 33, 25)';
+const SURFACE = 'rgb(233, 220, 199)';
 
 const rowsA = ['000000', '011110', '011110', '001100', '000000', '010010', '000000', '000000'];
 const rowsB = ['0110221', '1220110', '2011220', '1102201', '0221102', '2010112', '1122001', '0201210'];
@@ -144,15 +143,54 @@ const clickEvent = async (id) => {
   await waitMode('preview');
   await page.waitForTimeout(40);
 };
-const phaseSequence = async () => {
-  const player = page.getByTestId('switch-player');
-  const n = Number(await player.getAttribute('data-phase-count'));
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    await page.getByTestId('switch-dot-' + i).click();
-    out.push(await player.getAttribute('data-phase'));
+const simAttrs = () => page.evaluate(() => {
+  const el = document.querySelector('[data-testid=weaving-simulator]');
+  if (!el) return null;
+  return {
+    knotIndex: Number(el.getAttribute('data-knot-index')),
+    row: Number(el.getAttribute('data-row')),
+    pos: Number(el.getAttribute('data-pos')),
+    col: Number(el.getAttribute('data-col')),
+    phaseKey: el.getAttribute('data-phase-key'),
+    filmT: Number(el.getAttribute('data-film-t')),
+    view: el.getAttribute('data-view'),
+    camera: el.getAttribute('data-camera-mode'),
+  };
+});
+const simCaption = () => page.getByTestId('sim-phase-caption').textContent().then((t) => t || '');
+const markerLabels = () => page.locator('.sim-marker-labels button').allTextContents();
+const canvasStats = () => page.getByTestId('sim-canvas').evaluate((c) => {
+  const ctx = c.getContext('2d');
+  if (!ctx || !c.width || !c.height) return { colors: 0, dark: 0, light: 0, w: 0, h: 0 };
+  const d = ctx.getImageData(0, 0, c.width, c.height).data;
+  const set = new Set();
+  let dark = 0; let light = 0;
+  const stride = Math.max(1, Math.floor((c.width * c.height) / 6000));
+  for (let p = 0; p < c.width * c.height; p += stride) {
+    const i = p * 4; const r = d[i]; const g = d[i + 1]; const b = d[i + 2];
+    set.add((r >> 4) + ',' + (g >> 4) + ',' + (b >> 4));
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum < 70) dark++; if (lum > 200) light++;
   }
-  return out;
+  return { colors: set.size, dark, light, w: c.width, h: c.height };
+});
+const hasCanvasColor = (tr, tg, tb) => page.getByTestId('sim-canvas').evaluate((c, [r0, g0, b0]) => {
+  const ctx = c.getContext('2d');
+  if (!ctx || !c.width || !c.height) return 0;
+  const d = ctx.getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4 * 7) {
+    if (Math.abs(d[i] - r0) < 30 && Math.abs(d[i + 1] - g0) < 30 && Math.abs(d[i + 2] - b0) < 30) n++;
+  }
+  return n;
+}, [tr, tg, tb]);
+const scrubTo = async (t) => {
+  await page.getByTestId('sim-scrub').evaluate((el, val) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(el, String(val));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, t);
+  await page.waitForTimeout(60);
 };
 
 try {
@@ -205,13 +243,20 @@ try {
   await page.waitForURL(/#\/weave\/proj-a/);
   await page.getByTestId('coach-action').waitFor();
   await waitIdle();
-  assert.equal(await page.getByTestId('coach-overview').isVisible(), true, 'full-pattern overview always visible');
-  assert.equal(await page.getByTestId('coach-live-view').isVisible(), true, 'project-specific local bracelet view visible');
-  assert.equal(await page.locator('.knot-anim').boundingBox().then((b) => b.height >= 220), true, 'knot animation stays large');
+  assert.equal(await page.getByTestId('weaving-simulator').isVisible(), true, 'project-specific Canvas workbench is visible');
+  const canvasBox = await page.getByTestId('sim-canvas').boundingBox();
+  assert.ok(canvasBox && canvasBox.height >= 220, 'workbench visualization stays large');
+  const draftCanvas = await canvasStats();
+  assert.ok(draftCanvas.colors >= 8, 'workbench draws the board, threads and knot texture (not an empty canvas)');
+  assert.equal(await page.getByTestId('coach-overview').count(), 0, 'full-pattern overview is secondary, not always shown');
+  await page.getByTestId('coach-more').click();
+  await page.getByTestId('coach-overview').waitFor();
+  assert.equal(await page.getByTestId('coach-overview').isVisible(), true, 'full-pattern overview is reachable from Pattern & more options');
+  await page.getByTestId('coach-more').click();
   assert.equal((await locState()).level, 'beginner', 'Beginner is the default level');
-  assert.equal(await page.getByTestId('row-transition-demo').getAttribute('data-row'), '1');
-  assert.equal(await page.getByTestId('row-transition-demo').getAttribute('data-start-base'), '1');
-  assert.equal(await page.getByTestId('row-transition-demo').getAttribute('data-previous-row'), '');
+  const startSim = await simAttrs();
+  assert.deepEqual([startSim.row, startSim.pos, startSim.col, startSim.knotIndex], [1, 1, 1, 0]);
+  assert.ok(['approach', 'prepare'].includes(startSim.phaseKey), 'initial action shows the approach/hold part of the continuous film');
   assert.equal(await page.getByTestId('coach-switch').getAttribute('data-technique'), 'standard');
   assert.equal(await page.getByTestId('coach-switch').getAttribute('data-tuck'), '0');
   const startState = await locState();
@@ -254,17 +299,24 @@ try {
   const swA = page.getByTestId('coach-switch');
   assert.equal(await swA.getAttribute('data-technique'), 'standard');
   assert.equal(await swA.getAttribute('data-tuck'), '0');
-  const phasesA = await phaseSequence();
-  assert.equal(phasesA.includes('tuck'), false, 'Standard Alpha never shows a tuck frame');
-  assert.ok(phasesA.length >= 4, 'switch demo steps through real physical phases');
-  assert.equal(await page.getByTestId('switch-player').getAttribute('data-view'), 'front');
-  await page.getByTestId('switch-view-back').click();
-  assert.equal(await page.getByTestId('switch-player').getAttribute('data-view'), 'back');
-  assert.equal(await page.locator('.switch-player .switch-diagram').evaluate((e) => getComputedStyle(e).backgroundColor), PAPER, 'diagram paper stays neutral');
+  const markersA = await markerLabels();
+  assert.equal(markersA.some((l) => /Tuck|جا دادن/i.test(l)), false, 'Standard Alpha never shows a tuck marker/phase');
+  assert.ok(markersA.length >= 6, 'timeline exposes meaningful loop/through/tighten markers');
+  assert.equal((await simAttrs()).view, 'front');
+  await page.getByTestId('sim-view-toggle').click();
+  await page.waitForTimeout(50);
+  assert.equal((await simAttrs()).view, 'back', 'workbench can inspect the back of the work');
+  assert.match((await page.getByTestId('sim-view-badge').textContent()) || '', /BACK/i);
+  assert.equal(await page.getByTestId('sim-canvas').evaluate((e) => getComputedStyle(e).backgroundColor), SURFACE, 'workbench surface stays neutral');
   await page.screenshot({ path: '.test/instructional/switch-standard-back.png', fullPage: true });
-  await page.getByTestId('switch-view-front').click();
-  await page.getByTestId('switch-dot-2').click();
+  await page.getByTestId('sim-view-toggle').click();
+  await page.getByTestId('sim-marker-2').click();
+  await page.waitForTimeout(60);
+  const scrubA = await simAttrs();
+  assert.equal(scrubA.phaseKey, 'h1-through', 'timeline marker scrubs to the through-loop state');
+  assert.match(await simCaption(), /Pass under and through|از زیر/i, 'caption and state stay synchronized after scrubbing');
   await page.screenshot({ path: '.test/instructional/switch-standard.png', fullPage: true });
+  await page.getByTestId('coach-more').click();
   await page.getByTestId('coach-mini-20').click();
   await page.waitForFunction(() => document.querySelector('[data-testid=coach-location]')?.getAttribute('data-knot-index') === '20');
   assert.equal((await locState()).mode, 'preview');
@@ -278,17 +330,17 @@ try {
     'returning restores exact saved knot/action/half-hitch phase',
   );
 
-  // Row reversal: row 2 starts after row 1's completed last knot.
+  // Row reversal: same workbench continues from row 1 into the row-2 start.
   await jumpRowKnot(2, 1);
-  await page.getByTestId('row-transition-demo').waitFor();
-  const rt = page.getByTestId('row-transition-demo');
-  assert.equal(await rt.getAttribute('data-row'), '2');
-  assert.equal(await rt.getAttribute('data-previous-row'), '1');
-  assert.ok((await rt.getAttribute('data-start-base')).length > 0);
-  assert.ok((await rt.getAttribute('data-previous-last-base')).length > 0);
-  const rtExpected = (await page.getByTestId('row-transition-expected').textContent()) || '';
-  assert.match(rtExpected, /last knot of row 1 on base \d+ is complete/i);
-  assert.match(rtExpected, /Now start row 2 on base \d+/i);
+  await page.waitForTimeout(90);
+  const rt = await simAttrs();
+  assert.equal(rt.row, 2, 'workbench shows row 2');
+  assert.equal(rt.phaseKey, 'row', 'row-start action shows the continuous move-to-row segment');
+  assert.match(await simCaption(), /Move to row 2|رفتن به رج/i, 'film caption names the physical row transition');
+  assert.ok(rt.knotIndex > 0);
+  const rtLoc = await locState();
+  assert.equal(rtLoc.row, 2);
+  assert.equal(rtLoc.pos, 1);
   await page.screenshot({ path: '.test/instructional/row-reversal.png', fullPage: true });
 
   // Reused colour and edge switch in Standard Alpha.
@@ -307,9 +359,9 @@ try {
   if (edgeEv) {
     await clickEvent(edgeEv.id);
     await page.getByTestId('coach-switch').waitFor();
-    assert.match(await page.getByTestId('coach-switch').getAttribute('data-location'), /edge/);
+    assert.match(await page.getByTestId('coach-switch').getAttribute('data-location') || '', /edge/);
     assert.equal(await page.getByTestId('coach-switch').getAttribute('data-tuck'), '0');
-    assert.equal((await phaseSequence()).includes('tuck'), false);
+    assert.equal((await markerLabels()).some((l) => /Tuck|جا دادن/i.test(l)), false, 'edge switch never shows a tuck phase');
     assert.match((await page.getByTestId('switch-expected').textContent()) || '', /outside/i);
   } else {
     await page.keyboard.press('Escape');
@@ -371,21 +423,26 @@ try {
   assert.equal(await swB.getAttribute('data-technique'), 'flat');
   assert.equal(await swB.getAttribute('data-location'), 'inside the row');
   assert.equal(await swB.getAttribute('data-tuck'), '1');
-  const phasesB = await phaseSequence();
-  assert.ok(phasesB.includes('tuck'), 'Flat interior switch has a tuck phase');
-  assert.ok(phasesB.indexOf('tuck') > phasesB.indexOf('firstHitch'));
-  assert.ok(phasesB.indexOf('tuck') < phasesB.indexOf('secondHitch'));
-  const tuckIndex = phasesB.indexOf('tuck');
-  await page.getByTestId('switch-dot-' + tuckIndex).click();
-  assert.equal(await page.getByTestId('switch-player').getAttribute('data-phase'), 'tuck');
-  assert.equal(await page.locator('.switch-player .switch-diagram').evaluate((e) => getComputedStyle(e).backgroundColor), PAPER);
-  await page.getByTestId('switch-view-back').click();
-  assert.equal(await page.getByTestId('switch-player').getAttribute('data-view'), 'back');
-  assert.match((await page.locator('.switch-player .switch-diagram').textContent()) || '', /trapped between half-hitches/i, 'back view explains the trapped old thread');
-  assert.ok((await page.locator('.coach-inactive-thread').count()) >= 1, 'project-specific inactive threads are shown');
+  const markersB = await markerLabels();
+  const tuckMarkerIndex = markersB.findIndex((l) => /Tuck|جا دادن/i.test(l));
+  assert.ok(tuckMarkerIndex >= 0, 'Flat interior switch exposes the tuck marker on the continuous timeline');
+  await page.getByTestId('sim-marker-' + tuckMarkerIndex).click();
+  await page.waitForTimeout(70);
+  const tuckState = await simAttrs();
+  assert.equal(tuckState.phaseKey, 'tuck', 'Flat Alpha interior timeline scrubs to the real tuck segment');
+  assert.match(await simCaption(), /Lay the old thread across/i, 'phase caption explains the tuck step');
+  assert.equal(await page.getByTestId('sim-canvas').evaluate((e) => getComputedStyle(e).backgroundColor), SURFACE);
+  const flatDrawn = await canvasStats();
+  assert.ok(flatDrawn.colors >= 8, 'Flat Alpha switch draws project-specific threads and knot');
+  await page.getByTestId('sim-view-toggle').click();
+  await page.waitForTimeout(50);
+  assert.equal((await simAttrs()).view, 'back', 'back view of the same physical switch state');
+  assert.match((await page.getByTestId('sim-view-badge').textContent()) || '', /BACK/i);
+  assert.match((await page.getByTestId('coach-switch').textContent()) || '', /trapped|across the first half-hitch|بین دو نیم‌گره/i, 'switch details explain the trapped old thread');
   await page.screenshot({ path: '.test/instructional/switch-flat-back.png', fullPage: true });
-  await page.getByTestId('switch-view-front').click();
-  await page.getByTestId('switch-dot-' + (tuckIndex - 1)).click();
+  await page.getByTestId('sim-view-toggle').click();
+  await scrubTo(Math.max(0, tuckState.filmT - 0.03));
+  await page.waitForTimeout(60);
   await page.screenshot({ path: '.test/instructional/switch-flat-interior.png', fullPage: true });
 
   evs = await eventList();
@@ -396,20 +453,21 @@ try {
   assert.equal(await page.getByTestId('coach-switch').getAttribute('data-technique'), 'flat');
   assert.match(await page.getByTestId('coach-switch').getAttribute('data-location'), /edge/);
   assert.equal(await page.getByTestId('coach-switch').getAttribute('data-tuck'), '0');
-  const edgePhases = await phaseSequence();
-  assert.equal(edgePhases.includes('tuck'), false, 'Flat Alpha edge switches stay ordinary');
+  assert.equal((await markerLabels()).some((l) => /Tuck|جا دادن/i.test(l)), false, 'Flat Alpha edge switches stay ordinary (no tuck)');
   assert.match((await page.getByTestId('switch-expected').textContent()) || '', /outside/i);
-  await page.getByTestId('switch-view-back').click();
-  await page.getByTestId('switch-dot-2').click();
+  await page.getByTestId('sim-view-toggle').click();
+  await page.getByTestId('sim-marker-2').click();
+  await page.waitForTimeout(60);
+  assert.equal((await simAttrs()).phaseKey, 'h1-through');
   await page.screenshot({ path: '.test/instructional/switch-flat-edge.png', fullPage: true });
 
   await jumpRowKnot(2, 1);
-  await page.getByTestId('row-transition-demo').waitFor();
-  assert.equal(await page.getByTestId('row-transition-demo').getAttribute('data-row'), '2');
-  assert.equal(await page.getByTestId('row-transition-demo').getAttribute('data-previous-row'), '1');
-  const rtB = (await page.getByTestId('row-transition-expected').textContent()) || '';
-  assert.match(rtB, /last knot of row 1 .* is complete/i);
-  assert.match(rtB, /start row 2 on base \d+/i);
+  await page.waitForTimeout(90);
+  const rtB = await simAttrs();
+  assert.equal(rtB.row, 2);
+  assert.equal(rtB.phaseKey, 'row');
+  assert.match(await simCaption(), /Move to row 2|رفتن به رج/i);
+  assert.equal((await locState()).pos, 1);
 
   await openJump();
   await page.getByTestId('coach-filter-finish').click();
@@ -438,7 +496,8 @@ try {
   await page.waitForFunction(() => !document.querySelector('[data-testid=coach-jump-panel]'));
   await waitMode('preview');
   assert.equal((await locState()).knot, 7);
-  assert.ok((await page.locator('.local-bracelet-svg [fill="#22a06b"]').count()) > 0, 'local view uses the edited knot colour');
+  await page.waitForTimeout(320);
+  assert.ok((await hasCanvasColor(34, 160, 107)) > 5, 'workbench renders the edited green knot colour from the project plan');
   const pC = await readProject('proj-c');
   assert.equal(pC.manualEdited, true);
   assert.equal(pC.motif.cells.every((v) => v === 1), true);
@@ -461,11 +520,9 @@ try {
     { knot: savedBefore.knot, savedAction: String(savedBefore.action), phase: savedBefore.hitchPhase },
     'Persian RTL dark mode reopens the identical physical knot/action/half-hitch phase',
   );
-  for (const sel of ['.knot-anim', '.local-bracelet-svg']) {
-    const style = await page.locator(sel).first().evaluate((e) => ({ bg: getComputedStyle(e).backgroundColor, color: getComputedStyle(e).color }));
-    assert.equal(style.bg, PAPER, `${sel} keeps neutral diagram paper in dark mode`);
-    assert.equal(style.color, INK, `${sel} keeps fixed dark diagram ink in dark mode`);
-  }
+  assert.equal(await page.locator('.weaving-canvas').first().evaluate((e) => getComputedStyle(e).backgroundColor), SURFACE, 'workbench keeps its neutral craft surface in dark mode');
+  const faDrawn = await canvasStats();
+  assert.ok(faDrawn.colors >= 8, 'workbench draws the physical state in Persian dark mode');
   await page.screenshot({ path: '.test/instructional/fa-dark-coach.png', fullPage: true });
   await overflow('fa-dark coach 390');
   await page.setViewportSize({ width: 320, height: 680 });
@@ -486,12 +543,9 @@ try {
   await page.goto(url + '/#/weave/proj-contrast');
   await page.getByTestId('coach-action').waitFor();
   await waitIdle();
-  for (const sel of ['.knot-anim', '.local-bracelet-svg']) {
-    const bg = await page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundColor);
-    assert.equal(bg, PAPER, `${sel} stays neutral with black/white/similar threads`);
-  }
-  const contrastSvg = await page.locator('.knot-anim').evaluate((e) => ({ text: e.textContent || '', paths: e.querySelectorAll('path[stroke]').length }));
-  assert.ok(contrastSvg.paths >= 4, 'halo and thread layers are rendered for contrast threads');
+  assert.equal(await page.locator('.weaving-canvas').first().evaluate((e) => getComputedStyle(e).backgroundColor), SURFACE, 'workbench surface stays neutral with black/white/similar threads');
+  const contrastDrawn = await canvasStats();
+  assert.ok(contrastDrawn.colors >= 8 && contrastDrawn.dark > 0 && contrastDrawn.light > 0, 'black, white and cream threads are all drawn with contrast on the workbench');
   await page.screenshot({ path: '.test/instructional/contrast-fa-dark.png', fullPage: true });
   await overflow('contrast 390');
 
@@ -502,7 +556,9 @@ try {
   assert.match((await page.getByTestId('lab-caption').textContent()) || '', /Lay the old thread across|نیم‌گره اول عبور بده/i);
   await page.getByTestId('lab-view-back').click();
   assert.equal(await page.getByTestId('lab-view-back').getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('.switch-lab-stage .switch-diagram').evaluate((e) => getComputedStyle(e).backgroundColor), PAPER);
+  assert.equal(await page.locator('.switch-lab-stage [data-testid=sim-canvas]').evaluate((e) => getComputedStyle(e).backgroundColor), SURFACE);
+  assert.equal(await page.locator('.switch-lab-stage [data-testid=weaving-simulator]').getAttribute('data-view'), 'back');
+  assert.equal(await page.locator('.switch-lab-stage [data-testid=weaving-simulator]').getAttribute('data-phase-key'), 'tuck');
   await page.screenshot({ path: '.test/instructional/lesson-flat-lab-fa-dark.png', fullPage: true });
   await page.goto(url + '/#/learn/finishing');
   await page.getByTestId('finishing-lesson-practice').waitFor();
@@ -513,8 +569,8 @@ try {
   await page.goto(url + '/#/learn/knot-school');
   await page.getByTestId('knot-school-next').waitFor();
   await page.getByTestId('knot-school-next').click();
-  await page.locator('.knot-school .knot-anim').waitFor();
-  assert.equal(await page.locator('.knot-school .knot-anim').evaluate((e) => getComputedStyle(e).backgroundColor), PAPER);
+  await page.locator('.knot-school [data-testid=sim-canvas]').waitFor();
+  assert.equal(await page.locator('.knot-school [data-testid=sim-canvas]').evaluate((e) => getComputedStyle(e).backgroundColor), SURFACE);
   await page.screenshot({ path: '.test/instructional/lesson-knot-school-fa-dark.png', fullPage: true });
   assert.equal(await page.getByTestId('lesson-project-return').count(), 1, 'lesson offers contextual return to the project');
 
@@ -544,12 +600,12 @@ try {
     await page.goto(url + '/#/weave/proj-a');
     await page.reload();
     await page.getByTestId('coach-action').waitFor({ timeout: 15000 });
-    assert.equal(await page.getByTestId('coach-live-view').isVisible(), true);
+    assert.equal(await page.getByTestId('weaving-simulator').isVisible(), true);
     await context.setOffline(false);
   }
 
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('Instructional validation passed', JSON.stringify({ projects: projects.map((p) => p.id), standardPhases: phasesA, flatPhases: phasesB, edgePhases: edgePhases }));
+  console.log('Instructional validation passed', JSON.stringify({ projects: projects.map((p) => p.id), standardMarkers: markersA, flatMarkers: markersB }));
 } finally {
   await page?.close().catch(() => {});
   await browser.close();

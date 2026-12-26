@@ -1045,7 +1045,7 @@ export function Create() {
       </>}
       {stage===4&&estimate&&<>
         <div className="journey-heading"><span className="studio-eyebrow">{lang==='fa'?'۵ از ۵ · شروع بافت':'05 / 05 · START WEAVING'}</span><h2>{lang==='fa'?'نخ‌ها را ثابت کن و شروع کن':'Set up & start'}</h2><p>{lang==='fa'?'چیدمان را آماده کن؛ مربی از گره اول همراهت است.':'Set up once, then the coach guides every knot.'}</p></div>
-        <PreparationGuide plan={estimate.plan} meas={estimate} lang={lang} firstInfo={firstKnotInfo}/>
+        <PreparationGuide plan={estimate.plan} meas={estimate} lang={lang} firstInfo={firstKnotInfo} closure={bracelet.closure} closureTieCm={estimate.spec?.closureTieCm}/>
         {firstSwitch&&<details className="setup-switch" data-testid="setup-switch"><summary>{lang==='fa'?'پیش‌نمایش تعویض رنگ در این دستبند':'Preview a colour switch in this bracelet'}</summary><SwitchPlayer plan={estimate.plan} info={firstSwitch.info} lang={lang} compact/><p className="muted small">{lang==='fa'?'این نمودار از وضعیت واقعی همین الگو ساخته شده است.':'Generated from the actual thread state of this pattern.'}</p></details>}
         <div className="final-summary">
           <div><small>{lang==='fa'?'دستبند':'BRACELET'}</small><b>{n(estimate.widthCm,1)} × {n(estimate.lengthCm,1)} cm</b></div>

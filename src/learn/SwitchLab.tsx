@@ -1,41 +1,13 @@
-import React, { useId, useMemo, useState } from 'react';
-import { buildBracelet } from '../core/bracelet-spec';
-import { DEFAULT_CALIBRATION, defaultBracelet } from '../core/compose';
-import { fromAscii } from '../core/gridops';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { colorSwitchInfo, type ColorSwitchInfo } from '../core/instructions';
+import { buildKnotFilm } from '../core/weaving-sim';
 import type { Plan } from '../core/types';
-import { knotThreadContext } from '../core/instruction-model';
-import { SwitchDiagram, SwitchPlayer } from '../ui/SwitchDiagram';
+import { WeavingSimulator } from '../ui/WeavingSimulator';
 import { useStore } from '../ui/store';
+import { switchLabPlan } from './simPlans';
 
 export type SwitchTechnique = 'standard' | 'flat';
 export type SwitchMode = 'edge' | 'interior';
-
-const LAB_MOTIF = fromAscii(
-  ['111111', '111111', '222222', '222222', '112211', '112211', '111111', '111111'],
-  { '1': 1, '2': 2 },
-  ['#f3ead8', '#e8673c', '#2f7fc1'],
-  0,
-);
-
-function labPlan(flat: boolean): Plan {
-  return buildBracelet(
-    LAB_MOTIF,
-    {
-      ...defaultBracelet(),
-      orientation: 'vertical',
-      lengthMode: 'manual',
-      wovenLengthCm: 2.2,
-      layout: 'single',
-      straightEdges: true,
-      carry: flat ? 'float' : 'inside',
-      colorSwitch: flat ? 'flat' : 'regular',
-      introduceWhenNeeded: true,
-      baseColor: 0,
-    },
-    DEFAULT_CALIBRATION,
-  ).plan;
-}
 
 function pickSwitch(plan: Plan, mode: SwitchMode, lang: 'en' | 'fa'): { info: ColorSwitchInfo; knotIndex: number } | null {
   const changes = plan.knots.filter((k) => k.colorChange && k.prevColor !== null);
@@ -52,8 +24,9 @@ function pickSwitch(plan: Plan, mode: SwitchMode, lang: 'en' | 'fa'): { info: Co
 }
 
 /** A real-plan colour-switch lab: compare Standard vs Flat Alpha, edge vs
- * interior, and step through the Flat Alpha interior tuck one physical action
- * at a time. Every diagram comes from the actual engine plan. */
+ * interior, and scrub/play the same continuous Canvas workbench used by the
+ * project coach. Flat Alpha interior switches add four physical checkpoints
+ * (lift old, first half-hitch, tuck, finished) mapped into the actual film. */
 export function SwitchLab({
   initialTechnique = 'flat',
   initialMode = 'interior',
@@ -80,40 +53,85 @@ export function SwitchLab({
   const fa = useStore().lang === 'fa';
   const [tState, setT] = useState<SwitchTechnique>(initialTechnique);
   const [mState, setM] = useState<SwitchMode>(initialMode);
-  const [phase, setPhase] = useState(0);
   const [labView, setLabView] = useState<'front' | 'back'>('front');
   const [labPlaying, setLabPlaying] = useState(false);
-  const labTimer = React.useRef<number | null>(null);
-  React.useEffect(() => {
-    if (!labPlaying) return;
-    labTimer.current = window.setInterval(() => setPhase((p) => (p >= 3 ? (setLabPlaying(false), 3) : p + 1)), 1400);
-    return () => { if (labTimer.current) window.clearInterval(labTimer.current); };
-  }, [labPlaying]);
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const [labT, setLabT] = useState(0);
+  const labTRef = useRef(0);
+  labTRef.current = labT;
+  const [playKey, setPlayKey] = useState(0);
   const tech = technique ?? tState;
   const currentMode = mode ?? mState;
   const setTechnique = (v: SwitchTechnique) => {
     if (!technique) setT(v);
     onTechniqueChange?.(v);
-    setPhase(0);
   };
   const setMode = (v: SwitchMode) => {
     if (!mode) setM(v);
     onModeChange?.(v);
-    setPhase(0);
   };
-  const plans = useMemo(() => ({ standard: labPlan(false), flat: labPlan(true) }), []);
+  const plans = useMemo(() => ({ standard: switchLabPlan(false), flat: switchLabPlan(true) }), []);
   const plan = plans[tech];
   const sw = useMemo(() => pickSwitch(plan, currentMode, fa ? 'fa' : 'en'), [plan, currentMode, fa]);
   const info = sw?.info ?? null;
-  const inactive = useMemo(() => (sw ? (knotThreadContext(plan, sw.knotIndex)?.inactive ?? []) : []), [plan, sw]);
-  const flatPhaseKeys = ['liftOld', 'firstHitch', 'tuck', 'finished'] as const;
+  const ki = sw?.knotIndex ?? 0;
+  const film = useMemo(() => buildKnotFilm(plan, ki, fa ? 'fa' : 'en'), [plan, ki, fa]);
+  const oldSeg = film.segments.find((s) => s.key === 'lift-old' || s.key === 'move-old');
+  const tuckSeg = film.segments.find((s) => s.key === 'tuck');
+  const flatInterior = tech === 'flat' && currentMode === 'interior' && showPhasePlayer;
+
+  const phaseFilmT = (i: number): number => {
+    if (i <= 0) return oldSeg ? (oldSeg.start + oldSeg.end) / 2 : Math.max(0, film.hitches[0].start - 0.04);
+    if (i === 1) return Math.max(film.hitches[0].start + 0.01, film.hitches[0].tighten.end - 0.006);
+    if (i === 2) return tuckSeg ? tuckSeg.start + (tuckSeg.end - tuckSeg.start) * 0.55 : Math.max(0, film.hitches[1].start - 0.02);
+    return Math.min(0.995, film.hitches[1].tighten.end - 0.003);
+  };
+  const phaseAt = (t: number): number => {
+    if (t <= film.hitches[0].start) return 0;
+    if (!tuckSeg) return 1;
+    if (t < tuckSeg.start) return 1;
+    if (t < film.hitches[1].start) return 2;
+    return 3;
+  };
+  const defaultT = flatInterior ? phaseFilmT(0) : oldSeg ? (oldSeg.start + oldSeg.end) / 2 : Math.max(0, film.hitches[0].start - 0.02);
+  const jumpT = (v: number) => {
+    const next = Math.max(0, Math.min(1, v));
+    labTRef.current = next;
+    setLabT(next);
+  };
+
+  useEffect(() => {
+    // Reset the physical position when the selected switch changes.
+    setLabPlaying(false);
+    jumpT(defaultT);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan, ki, tech, currentMode, flatInterior]);
+
+  useEffect(() => {
+    if (!labPlaying) return;
+    let raf = 0;
+    let last = 0;
+    let cur = labTRef.current;
+    if (cur >= 0.999) cur = 0;
+    const rate = 1000 / Math.max(1500, film.totalMs);
+    const tick = (ts: number) => {
+      const dt = Math.min(0.06, last ? (ts - last) / 1000 : 0.016);
+      last = ts;
+      cur = Math.min(1, cur + dt * rate);
+      labTRef.current = cur;
+      setLabT(cur);
+      if (cur < 1 - 0.0005) raf = requestAnimationFrame(tick);
+      else setLabPlaying(false);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [labPlaying, playKey, film]);
+
   const base = plan.palette[plan.baseColor];
   const oldColor = info?.from !== null && info?.from !== undefined ? plan.palette[info.from] : '#9b9183';
   const newColor = info ? plan.palette[info.to] : plan.palette[1];
   const oldLetter = info?.from !== null && info?.from !== undefined ? String.fromCharCode(65 + (info.from % 26)) : '—';
   const newLetter = info ? String.fromCharCode(65 + (info.to % 26)) : 'B';
-  const flatInterior = tech === 'flat' && currentMode === 'interior' && showPhasePlayer;
+  const phaseNow = flatInterior ? phaseAt(labT) : 0;
 
   const phaseCopy = fa
     ? [
@@ -128,7 +146,7 @@ export function SwitchLab({
         { title: 'Lay the old thread across', body: 'Bring the old thread across the first half-knot in the row direction.' },
         { title: 'Complete the knot', body: 'Tie the second half-hitch with the new thread; the old thread is trapped behind.' },
       ];
-  const p = phaseCopy[phase];
+  const p = phaseCopy[phaseNow];
   const summary = currentMode === 'edge'
     ? (fa
         ? 'در لبه، نخ قبلی پشت کار و به کنار می‌رود؛ هرگز داخل گره لبه تاک نکن.'
@@ -141,8 +159,20 @@ export function SwitchLab({
           ? 'در آلفای معمولی، نخ قبلی پشت کار و بیرون از گره جدید می‌رود؛ نخ جدید هر دو نیم‌گره را می‌زند.'
           : 'In Standard Alpha, the old thread moves behind the work and out of the new knot; the new thread ties both half-hitches.');
 
+  const stage = (
+    <WeavingSimulator
+      plan={plan}
+      ki={ki}
+      filmT={labT}
+      lang={fa ? 'fa' : 'en'}
+      view={labView}
+      onViewChange={setLabView}
+      compact
+    />
+  );
+
   return (
-    <section className={`switch-lab ${className}`} data-testid="switch-lab" data-technique={tech} data-mode={currentMode} data-phase={flatInterior ? phase : ''}>
+    <section className={`switch-lab ${className}`} data-testid="switch-lab" data-technique={tech} data-mode={currentMode} data-phase={flatInterior ? phaseNow : ''}>
       <div className="switch-lab-controls">
         {showTechnique && (
           <div className="lab-toggle" role="group" aria-label={fa ? 'روش تعویض رنگ' : 'Colour-switch method'}>
@@ -158,20 +188,32 @@ export function SwitchLab({
         )}
       </div>
 
+      <div className="switch-lab-stage" data-testid={flatInterior ? 'lab-phase-stage' : 'lab-player-stage'}>
+        {stage}
+      </div>
+      <div className="lab-phase-tools" role="group" aria-label={fa ? 'کنترل نمایش' : 'Demo controls'}>
+        <button type="button" className="sp-btn play" data-testid="lab-play" aria-pressed={labPlaying} onClick={() => { if (!labPlaying && labTRef.current >= 0.999) jumpT(0); setLabPlaying((v) => !v); }}>{labPlaying ? (fa ? 'توقف' : 'Pause') : (fa ? 'پخش' : 'Play')}</button>
+        <button type="button" className="sp-btn ghost" data-testid="lab-replay" onClick={() => { jumpT(0); setPlayKey((k) => k + 1); setLabPlaying(true); }}>{fa ? '↻ از اول' : '↻ Replay'}</button>
+        <button type="button" className={'sp-btn view' + (labView === 'front' ? ' on' : '')} data-testid="lab-view-front" aria-pressed={labView === 'front'} onClick={() => setLabView('front')}>{fa ? 'روی کار' : 'Front of work'}</button>
+        <button type="button" className={'sp-btn view' + (labView === 'back' ? ' on' : '')} data-testid="lab-view-back" aria-pressed={labView === 'back'} onClick={() => setLabView('back')}>{fa ? 'پشت کار' : 'Back of work'}</button>
+      </div>
+      <input
+        type="range"
+        className="lab-scrub"
+        data-testid="lab-scrub"
+        min={0}
+        max={1}
+        step={0.002}
+        value={labT}
+        aria-label={fa ? 'لغزیدن در حرکت تعویض رنگ' : 'Scrub the colour-switch motion'}
+        onChange={(e) => { setLabPlaying(false); jumpT(Number(e.target.value)); }}
+      />
+
       {flatInterior ? (
         <>
-          <div className="switch-lab-stage" data-testid="lab-phase-stage">
-            {info && <SwitchDiagram plan={plan} info={info} lang={fa ? 'fa' : 'en'} phaseKey={flatPhaseKeys[phase]} view={labView} inactive={inactive} />}
-          </div>
-          <div className="lab-phase-tools" role="group" aria-label={fa ? 'کنترل نمایش' : 'Demo controls'}>
-            <button type="button" className="sp-btn play" data-testid="lab-play" aria-pressed={labPlaying} onClick={() => { if (phase >= 3) setPhase(0); setLabPlaying((v) => !v); }}>{labPlaying ? (fa ? 'توقف' : 'Pause') : (fa ? 'پخش' : 'Play')}</button>
-            <button type="button" className="sp-btn ghost" data-testid="lab-replay" onClick={() => { setPhase(0); setLabPlaying(true); }}>{fa ? '↻ از اول' : '↻ Replay'}</button>
-            <button type="button" className={'sp-btn view' + (labView === 'front' ? ' on' : '')} data-testid="lab-view-front" aria-pressed={labView === 'front'} onClick={() => setLabView('front')}>{fa ? 'روی کار' : 'Front of work'}</button>
-            <button type="button" className={'sp-btn view' + (labView === 'back' ? ' on' : '')} data-testid="lab-view-back" aria-pressed={labView === 'back'} onClick={() => setLabView('back')}>{fa ? 'پشت کار' : 'Back of work'}</button>
-          </div>
           <div className="lab-phases" role="tablist" aria-label={fa ? 'مراحل تعویض آلفای تخت' : 'Flat Alpha switch steps'}>
             {phaseCopy.map((step, i) => (
-              <button key={i} type="button" role="tab" aria-selected={phase === i} aria-pressed={phase === i} className={phase === i ? 'on' : ''} data-testid={`lab-phase-${i}`} onClick={() => { setLabPlaying(false); setPhase(i); }}>
+              <button key={i} type="button" role="tab" aria-selected={phaseNow === i} aria-pressed={phaseNow === i} className={phaseNow === i ? 'on' : ''} data-testid={`lab-phase-${i}`} onClick={() => { setLabPlaying(false); jumpT(phaseFilmT(i)); }}>
                 <i>{i + 1}</i><span>{step.title}</span>
               </button>
             ))}
@@ -179,10 +221,7 @@ export function SwitchLab({
           <p className="switch-lab-caption" data-testid="lab-caption"><b>{p.title}.</b> {p.body}</p>
         </>
       ) : (
-        <>
-          {info && <div className="switch-lab-stage" data-testid="lab-player-stage"><SwitchPlayer plan={plan} info={info} lang={fa ? 'fa' : 'en'} inactive={inactive} stageTestId="lab-player-svg"/></div>}
-          <p className="switch-lab-caption" data-testid="lab-caption">{summary}</p>
-        </>
+        <p className="switch-lab-caption" data-testid="lab-caption">{summary}</p>
       )}
       <div className="switch-lab-legend">
         <span><i style={{ background: oldColor }} />{fa ? `نخ قبلی ${oldLetter}` : `Old thread ${oldLetter}`}</span>
