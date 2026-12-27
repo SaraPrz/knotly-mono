@@ -7,6 +7,7 @@ import type { BraceletSpec } from '../core/bracelet-spec';
 import type { Lang } from '../core/instructions';
 import { threadLetter } from '../core/instruction-model';
 import type { BraceletSettings, Closure, Plan, WeaveGrid } from '../core/types';
+import { mixHex, relLuminance, shade } from '../core/color';
 import { catmull, drawScissors, drawThreadTag, paintCraftBackground, roundRectPath, strokePath } from './sim/renderWorkbench';
 
 export interface FinishingPlayerProps {
@@ -106,8 +107,8 @@ export function FinishingPlayer({ plan, grid, bracelet, spec, lang, stage, onSta
     const baseDark = '#a88963';
     const workingColors = (pl.threads ?? []).filter((th) => th.tied > 0).map((th) => ({ color: th.color, hex: pl.palette[th.color] ?? '#b85436' })).slice(0, 5);
     const rows = Math.max(1, pl.rows), cols = Math.max(2, pl.cols);
-    const bandX = 82, bandW = 196, bandY = 78;
-    const cellH = Math.min(7.2, 62 / cols);
+    const bandX = 64, bandW = 232, bandY = 68;
+    const cellH = Math.min(8.2, 68 / cols);
     const bandH = cellH * cols;
     const bandCY = bandY + bandH / 2;
     const backView = phNow.key === 'tails' || (phNow.key === 'trim' && p < 0.45);
@@ -123,44 +124,95 @@ export function FinishingPlayer({ plan, grid, bracelet, spec, lang, stage, onSta
     const cellW = bandW / rows;
     const drawBand = (back: boolean) => {
       ctx.save();
-      if (back) {
-        roundRectPath(ctx, bandX, bandY, bandW, bandH, 8); ctx.fillStyle = '#d3bc99'; ctx.fill();
-        ctx.strokeStyle = 'rgba(82,56,32,.38)'; ctx.lineWidth = 1.2; ctx.stroke();
-        // backside muted pattern + floats
-        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-          const idx = pl.knots[(r * cols) + c]; if (!idx) continue;
-          const color = pl.palette[idx.color] ?? '#b85436';
-          ctx.save(); ctx.globalAlpha = .36;
-          ctx.fillStyle = color;
-          roundRectPath(ctx, bandX + r * cellW + .5, bandY + c * cellH + .7, cellW - 1, cellH - 1.4, 2); ctx.fill();
-          ctx.restore();
-        }
-        ctx.globalAlpha = .22; ctx.strokeStyle = '#4d3420'; ctx.lineWidth = 1;
-        for (let r = 0; r <= rows; r += 2) { ctx.beginPath(); ctx.moveTo(bandX + r * cellW, bandY); ctx.lineTo(bandX + r * cellW + 3, bandY + bandH); ctx.stroke(); }
+      // Soft contact shadow grounds the finished band on the board.
+      if (!back) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(44,25,10,.32)'; ctx.shadowBlur = 9; ctx.shadowOffsetY = 5;
+        roundRectPath(ctx, bandX, bandY, bandW, bandH, 7); ctx.fillStyle = '#b89a74'; ctx.fill();
         ctx.restore();
-        return;
       }
       ctx.save();
-      ctx.shadowColor = 'rgba(50,28,12,.28)'; ctx.shadowBlur = 7; ctx.shadowOffsetY = 4;
-      roundRectPath(ctx, bandX, bandY, bandW, bandH, 8); ctx.fillStyle = '#cdb08a'; ctx.fill();
-      ctx.restore();
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const idx = pl.knots[r * cols + c]; if (!idx) continue;
-        const color = gr ? (gr.palette[gr.cells[r * gr.cols + c]] ?? pl.palette[idx.color]) : (pl.palette[idx.color] ?? '#b85436');
-        const x = bandX + r * cellW + .5, y = bandY + c * cellH + .7, w = Math.max(.6, cellW - 1), h = Math.max(1, cellH - 1.4);
-        ctx.save();
-        ctx.fillStyle = color; roundRectPath(ctx, x, y, w, h, Math.min(2.4, h * .38)); ctx.fill();
-        if (cellW > 3.4 && cellH > 4.6) {
-          ctx.fillStyle = 'rgba(255,255,255,.24)'; roundRectPath(ctx, x + 1, y + .9, Math.max(.5, w - 2), Math.max(.6, h * .26), 1); ctx.fill();
-          ctx.strokeStyle = 'rgba(30,18,8,.22)'; ctx.lineWidth = .6; ctx.stroke();
+      roundRectPath(ctx, bandX, bandY, bandW, bandH, 7); ctx.clip();
+      // Continuous woven substrate so cells never look like loose beads.
+      const sg = ctx.createLinearGradient(0, bandY, 0, bandY + bandH);
+      sg.addColorStop(0, back ? '#c4ad90' : '#c19f77');
+      sg.addColorStop(0.5, back ? '#b9a184' : '#b2946f');
+      sg.addColorStop(1, '#967a58');
+      ctx.fillStyle = sg; ctx.fillRect(bandX, bandY, bandW, bandH);
+      if (back) {
+        // Reverse side: muted pattern with travelling floats visible across the back.
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const idx = pl.knots[r * cols + c]; if (!idx) continue;
+          const color = pl.palette[idx.color] ?? '#b85436';
+          const x = bandX + r * cellW, y = bandY + c * cellH;
+          ctx.save();
+          ctx.globalAlpha = .58;
+          const cg = ctx.createLinearGradient(0, y, 0, y + cellH);
+          cg.addColorStop(0, shade(color, 0.03)); cg.addColorStop(1, shade(mixHex(color, '#9b8162', 0.18), -0.12));
+          ctx.fillStyle = cg;
+          roundRectPath(ctx, x - 0.2, y - 0.2, cellW + 0.4, cellH + 0.4, 2.2); ctx.fill();
+          ctx.restore();
         }
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const k = pl.knots[r * cols + c]; if (!k) continue;
+          const x = bandX + (r + .5) * cellW, y = bandY + (c + .5) * cellH;
+          k.carried.slice(0, 2).forEach((cc, ci) => {
+            const hx = pl.palette[cc]; if (!hx) return;
+            const yy = y + (ci - .5) * cellH * .28;
+            strokePath(ctx, catmull([[x - cellW * .48, yy - 1], [x, yy + cellH * .18], [x + cellW * .48, yy]], 4), hx, 2.6, { shadow: false, halo: 'rgba(255,248,238,.4)', fibre: false, alpha: .62 });
+          });
+        }
+        ctx.strokeStyle = 'rgba(52,34,18,.17)'; ctx.lineWidth = .8;
+        for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(bandX + r * cellW, bandY); ctx.lineTo(bandX + r * cellW + 1.4, bandY + bandH); ctx.stroke(); }
+      } else {
+        // Front: dense interlocking knot cells with matte cotton shading.
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const idx = pl.knots[r * cols + c]; if (!idx) continue;
+          const color = gr ? (gr.palette[gr.cells[r * gr.cols + c]] ?? pl.palette[idx.color]) : (pl.palette[idx.color] ?? '#b85436');
+          const x = bandX + r * cellW, y = bandY + c * cellH;
+          const light = relLuminance(color) > 0.5;
+          const cg = ctx.createLinearGradient(0, y, 0, y + cellH);
+          cg.addColorStop(0, shade(color, light ? .055 : .07));
+          cg.addColorStop(.5, color);
+          cg.addColorStop(1, shade(color, light ? -.09 : -.11));
+          ctx.fillStyle = cg;
+          roundRectPath(ctx, x - .35, y - .25, cellW + .7, cellH + .55, Math.min(3.1, cellH * .34)); ctx.fill();
+          // soft woven fold + fibre flecks
+          ctx.strokeStyle = light ? 'rgba(255,252,246,.24)' : 'rgba(255,250,242,.14)';
+          ctx.lineWidth = Math.max(.65, cellH * .12);
+          ctx.beginPath(); ctx.moveTo(x + 2, y + cellH * .34); ctx.lineTo(x + cellW - 2, y + cellH * .34); ctx.stroke();
+          ctx.strokeStyle = light ? 'rgba(62,42,24,.12)' : 'rgba(20,12,7,.18)';
+          ctx.lineWidth = .8;
+          ctx.beginPath(); ctx.moveTo(x + 1, y + cellH - 1); ctx.lineTo(x + cellW - 1, y + cellH - 1); ctx.stroke();
+          if (cellW > 14 && cellH > 5.5) {
+            ctx.strokeStyle = light ? 'rgba(74,50,30,.10)' : 'rgba(255,250,242,.10)';
+            ctx.lineWidth = .55;
+            ctx.beginPath();
+            ctx.moveTo(x + cellW * .28, y + 1); ctx.lineTo(x + cellW * .4, y + cellH - 1);
+            ctx.moveTo(x + cellW * .7, y + 1); ctx.lineTo(x + cellW * .78, y + cellH - 1); ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+      // Edge binding along both woven selvedges.
+      const sel = back ? shade(mixHex(baseHex, '#9b8162', .3), -.18) : shade(baseHex, -.1);
+      for (const [ey, alpha] of [[bandY + 1.2, .95], [bandY + bandH - 1.2, .9]] as [number, number][]) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(42,24,10,.28)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1.2;
+        ctx.strokeStyle = sel; ctx.globalAlpha = alpha; ctx.lineWidth = Math.max(2.4, cellH * .38); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(bandX + 2, ey); ctx.lineTo(bandX + bandW - 2, ey); ctx.stroke();
+        ctx.restore();
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,250,238,.26)'; ctx.lineWidth = Math.max(.6, cellH * .1);
+        ctx.beginPath(); ctx.moveTo(bandX + 4, ey - cellH * .12); ctx.lineTo(bandX + bandW - 4, ey - cellH * .12); ctx.stroke();
         ctx.restore();
       }
-      roundRectPath(ctx, bandX, bandY, bandW, bandH, 8); ctx.strokeStyle = 'rgba(64,40,20,.38)'; ctx.lineWidth = 1.2; ctx.stroke();
-      // subtle sheen
+      roundRectPath(ctx, bandX, bandY, bandW, bandH, 7);
+      ctx.strokeStyle = 'rgba(64,40,20,.36)'; ctx.lineWidth = 1.15; ctx.stroke();
       const sheen = ctx.createLinearGradient(0, bandY, 0, bandY + bandH);
-      sheen.addColorStop(0, 'rgba(255,250,238,.24)'); sheen.addColorStop(.45, 'rgba(255,255,255,0)'); sheen.addColorStop(1, 'rgba(52,30,12,.12)');
-      roundRectPath(ctx, bandX, bandY, bandW, bandH, 8); ctx.fillStyle = sheen; ctx.fill();
+      sheen.addColorStop(0, 'rgba(255,250,238,.18)'); sheen.addColorStop(.4, 'rgba(255,255,255,0)'); sheen.addColorStop(1, 'rgba(46,26,11,.12)');
+      roundRectPath(ctx, bandX, bandY, bandW, bandH, 7); ctx.fillStyle = sheen; ctx.fill();
+      ctx.restore();
     };
     // base strings extending behind the band ends
     for (let c = 0; c < cols; c++) {
@@ -250,15 +302,15 @@ export function FinishingPlayer({ plan, grid, bracelet, spec, lang, stage, onSta
           ctx.fillStyle = baseHex; ctx.strokeStyle = baseDark; ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.ellipse(tx + dir * 3, yBase, 5.5, 4.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           const extra = phNow.key === 'closure' ? 1 : 1; // tail stays tidy
-          strand([[tx + dir * 7, yBase], [tx + dir * (11 + 8 * extra), yBase + 1], [tx + dir * (17 + 8 * extra), yBase + 5]], baseHex, 4.4, { shadow: true });
+          strand([[tx + dir * 7, yBase], [tx + dir * (12 + 5 * extra), yBase + 1], [tx + dir * (16 + 4 * extra), yBase + 4]], baseHex, 4.4, { shadow: true });
           ctx.restore();
         }
       };
       if (cl === 'braids') {
-        drawBraid(bandX - 2, -1, 54, bandCY, 0);
-        drawBraid(bandX + bandW + 2, 1, 54, bandCY, 0.8);
+        drawBraid(bandX - 2, -1, 34, bandCY, 0);
+        drawBraid(bandX + bandW + 2, 1, 34, bandCY, 0.8);
       } else if (cl === 'loop') {
-        drawBraid(bandX + bandW + 2, 1, 48, bandCY, 0.4);
+        drawBraid(bandX + bandW + 2, 1, 34, bandCY, 0.4);
         // loop on the left
         const k = ease(Math.max(0, Math.min(1, (p - 0.08) / 0.8)));
         const lx = bandX - 32, ly = bandCY, rx = 24 * (0.3 + 0.7 * k), ry = 15 * (0.3 + 0.7 * k);
@@ -275,8 +327,8 @@ export function FinishingPlayer({ plan, grid, bracelet, spec, lang, stage, onSta
       } else {
         // sliding knot: two braids meet a square-knot barrel
         const k = ease(Math.max(0, Math.min(1, (p - 0.25) / 0.75)));
-        drawBraid(bandX - 2, -1, 38, bandCY, 0.2);
-        drawBraid(bandX + bandW + 2, 1, 38, bandCY, 0.7);
+        drawBraid(bandX - 2, -1, 24, bandCY, 0.2);
+        drawBraid(bandX + bandW + 2, 1, 24, bandCY, 0.7);
         // bring the two braided ties together and wrap the sliding barrel
         const bx = 180, by = bandCY;
         ctx.save(); ctx.globalAlpha = .35 + .65 * k;
@@ -348,7 +400,7 @@ export function FinishingPlayer({ plan, grid, bracelet, spec, lang, stage, onSta
       }
       // finished highlight sweep
       ctx.save(); ctx.globalAlpha = .25 + .15 * Math.sin(time * Math.PI * 6); ctx.strokeStyle = '#3f7654'; ctx.lineWidth = 2.2;
-      roundRectPath(ctx, bandX - 68, bandY - 12, bandW + 136, bandH + 24, 14); ctx.stroke(); ctx.restore();
+      roundRectPath(ctx, bandX - 54, bandY - 12, bandW + 108, bandH + 24, 14); ctx.stroke(); ctx.restore();
       label(180, 180, isFa ? 'تمام شد — دستبند آماده پوشیدن' : 'finished wearable — ready to wear');
     }
     ctx.restore();

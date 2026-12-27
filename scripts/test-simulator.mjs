@@ -324,6 +324,33 @@ try {
   await page.waitForTimeout(100);
   assert.equal((await simAttrs()).camera, 'closeup');
   assert.equal(await page.getByTestId('sim-canvas').isVisible(), true);
+  // Optional active-thread highlight changes the drawing for similar colours.
+  assert.equal(await page.getByTestId('weaving-simulator').getAttribute('data-highlight'), '1');
+  const highlightOnSig = await canvasSignature();
+  await page.getByTestId('sim-highlight').click();
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByTestId('weaving-simulator').getAttribute('data-highlight'), '0');
+  assert.equal(await page.getByTestId('sim-highlight').getAttribute('aria-pressed'), 'false');
+  const highlightOffSig = await canvasSignature();
+  assert.notEqual(highlightOnSig, highlightOffSig, 'highlight toggle visibly affects a similar-colour working thread');
+  await page.getByTestId('sim-highlight').click();
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByTestId('sim-highlight').getAttribute('aria-pressed'), 'true');
+  // Full-screen / expanded viewing keeps the same physical state and player controls.
+  const beforeExpand = await simAttrs();
+  await page.getByTestId('sim-expand').click();
+  await page.waitForTimeout(180);
+  assert.equal(await page.locator('.coach-animation').evaluate((e) => e.classList.contains('sim-expanded')), true);
+  assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden');
+  const expandedBox = await page.getByTestId('sim-canvas').boundingBox();
+  assert.ok(expandedBox && expandedBox.height > 420, 'expanded player gives the workbench a much larger canvas');
+  assert.equal(await page.getByTestId('sim-scrub').isVisible(), true, 'timeline remains available in expanded view');
+  assert.equal((await simAttrs()).filmT, beforeExpand.filmT);
+  await page.screenshot({ path: '.test/simulator/expanded.png', fullPage: false });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(140);
+  assert.equal(await page.locator('.coach-animation').evaluate((e) => e.classList.contains('sim-expanded')), false);
+  assert.notEqual(await page.evaluate(() => document.body.style.overflow), 'hidden');
   assert.deepEqual(await readProgress('sim-a'), savedA0);
 
   // Explicit Next is the only thing that advances saved weaving progress.
@@ -526,11 +553,11 @@ try {
   await waitSimReady();
   await openJump();
   assert.equal(await page.locator('.coach-map-cell[role=gridcell]').count(), 50);
-  await page.getByTestId('coach-cell-7').click();
+  await page.getByTestId('coach-cell-16').click();
   await page.waitForFunction(() => !document.querySelector('[data-testid=coach-jump-panel]'));
   await waitMode('preview');
   await page.waitForTimeout(320);
-  assert.equal((await coachState()).knot, 7);
+  assert.equal((await coachState()).knot, 16);
   assert.ok((await countColor(34, 160, 107)) > 5, 'workbench renders the edited green plan colour');
   await page.screenshot({ path: '.test/simulator/manual-edited.png', fullPage: true });
 

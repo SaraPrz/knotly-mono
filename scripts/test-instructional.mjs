@@ -492,10 +492,10 @@ try {
   assert.deepEqual([...mapColors].sort(), ['rgb(243, 234, 216)', 'rgb(34, 160, 107)'].sort(), 'edited green pattern plus only the plan background rows; no old source colour');
   const greenCells = await page.locator('.coach-map-cell[role=gridcell]').evaluateAll((els) => els.filter((e) => getComputedStyle(e).backgroundColor === 'rgb(34, 160, 107)').length);
   assert.equal(greenCells, 30, 'the full 5×6 edited motif occupies the map');
-  await page.getByTestId('coach-cell-7').click();
+  await page.getByTestId('coach-cell-16').click();
   await page.waitForFunction(() => !document.querySelector('[data-testid=coach-jump-panel]'));
   await waitMode('preview');
-  assert.equal((await locState()).knot, 7);
+  assert.equal((await locState()).knot, 16);
   await page.waitForTimeout(320);
   assert.ok((await hasCanvasColor(34, 160, 107)) > 5, 'workbench renders the edited green knot colour from the project plan');
   const pC = await readProject('proj-c');

@@ -6,8 +6,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Lang } from '../core/instructions';
 import { threadLetter, workingSides } from '../core/instruction-model';
 import type { Closure, Plan } from '../core/types';
+import { relLuminance } from '../core/color';
 import {
-  catmull, drawClipboard, drawKnotBead, drawScissors, drawThreadTag, halfHitchWorldPoints, paintCraftBackground, roundRectPath, strokePath,
+  catmull, drawClipboard, drawScissors, drawThreadTag, drawWovenKnot, halfHitchWorldPoints, paintCraftBackground, roundRectPath, strokePath,
 } from './sim/renderWorkbench';
 
 export interface PrepMeasureInfo {
@@ -160,13 +161,32 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
     const drawTag = (x: number, y: number, text: string, color: string, active = true, r = 8.5) => drawThreadTag(ctx, x, y, text, color, active, r);
     const drawVerticalBase = (i: number, k = 1, top = baseTop, bottom = baseBottom) => {
       const x = baseX(i);
-      strand([[x, top], [x + Math.sin(i * 1.7) * 1.1, lerp(top, bottom, .45)], [x, bottom]], baseHex, 7.2, { shadow: true });
-      if (k > 0.4) drawTag(x, bottom + 13, String(i + 1), baseHex, i === 0, 7.8);
+      strand([[x, top], [x + Math.sin(i * 1.7) * 1.1, lerp(top, bottom, .45)], [x, bottom]], baseHex, 8.2, { shadow: true });
+      if (k > 0.4) drawTag(x, bottom + 13, String(i + 1), baseHex, i === 0, 8.0);
     };
 
     // clipboard appears from arrange onward; during materials/measure/cut show
-    // the work surface with a subtle cutting mat.
+    // a calm linen cutting mat under the materials.
     const showBoard = phase.key === 'arrange' || phase.key === 'allowance' || phase.key === 'secure' || phase.key === 'introduce' || phase.key === 'knot';
+    if (!showBoard) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(44,27,11,.26)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 6;
+      roundRectPath(ctx, 16, 36, 328, 154, 16);
+      const mg = ctx.createLinearGradient(16, 36, 344, 190);
+      mg.addColorStop(0, '#ddd6c6'); mg.addColorStop(0.55, '#d0c8b5'); mg.addColorStop(1, '#bfb5a0');
+      ctx.fillStyle = mg; ctx.fill();
+      ctx.restore();
+      ctx.save();
+      roundRectPath(ctx, 16, 36, 328, 154, 16); ctx.clip();
+      ctx.strokeStyle = 'rgba(255,251,240,.26)'; ctx.lineWidth = 1;
+      for (let xx = 24; xx < 340; xx += 12) { ctx.beginPath(); ctx.moveTo(xx, 36); ctx.lineTo(xx, 190); ctx.stroke(); }
+      for (let yy = 44; yy < 190; yy += 12) { ctx.beginPath(); ctx.moveTo(16, yy); ctx.lineTo(344, yy); ctx.stroke(); }
+      ctx.strokeStyle = 'rgba(94,72,46,.20)'; ctx.lineWidth = 1.1; ctx.setLineDash([4, 4]);
+      roundRectPath(ctx, 24, 44, 312, 138, 11); ctx.stroke();
+      ctx.restore();
+      roundRectPath(ctx, 16, 36, 328, 154, 16);
+      ctx.strokeStyle = 'rgba(94,70,42,.32)'; ctx.lineWidth = 1.2; ctx.stroke();
+    }
     if (showBoard) {
       drawClipboard(ctx, 22, 16, 316, 168);
       // base strings on board
@@ -181,8 +201,8 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
             [lerp((startTop[0] + startBot[0]) / 2, tx + Math.sin(i * 1.7) * 1.1, k), lerp((startTop[1] + startBot[1]) / 2, (ty + by) / 2, k)],
             [lerp(startBot[0], tx, k), lerp(startBot[1], by, k)],
           ];
-          strand(pts, baseHex, 7.2, { shadow: true });
-          if (k > 0.65) drawTag(tx, by + 13, String(i + 1), baseHex, i === 0, 7.8 * Math.min(1, (k - .6) / .4));
+          strand(pts, baseHex, 8.2, { shadow: true });
+          if (k > 0.65) drawTag(tx, by + 13, String(i + 1), baseHex, i === 0, 8.0 * Math.min(1, (k - .6) / .4));
         } else {
           drawVerticalBase(i);
         }
@@ -196,7 +216,7 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
       for (let i = 0; i < Math.min(shown, 6); i++) {
         const k = ease(Math.max(0, Math.min(1, (p - i * 0.05) / 0.6)));
         const y = baseY + i * 7;
-        strand([[44 + (1 - k) * -22, y + 8], [90, y + 3], [140, y + 2]], baseHex, 6.2, { alpha: 0.25 + 0.75 * k, shadow: true });
+        strand([[44 + (1 - k) * -22, y + 8], [90, y + 3], [140, y + 2]], baseHex, 7.8, { alpha: 0.25 + 0.75 * k, shadow: true });
       }
       drawLabel(92, 138, `${fmt(lg, pl.cols)} × ${fmt(lg, baseLine?.practicalStartCm ?? 55)} cm`, { align: 'center', size: 9 });
       // right: working colour strands with actual lengths
@@ -206,7 +226,7 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
         const hex = pl.palette[w[i].color] ?? '#b85436';
         const cy = 62 + i * 23;
         const pts: [number, number][] = [[252 - (1 - k) * 30, cy + 6], [278, cy - 5], [304, cy + 5], [286, cy + 11], [266, cy + 4]];
-        strand(pts, hex, 6.2, { alpha: .15 + .85 * k, shadow: true });
+        strand(pts, hex, 8.0, { alpha: .15 + .85 * k, shadow: true });
         drawTag(314, cy + 2, threadLetter(w[i].color), hex, false, 7.2);
         drawLabel(236, cy + 18, `${w[i].pieces > 1 ? `${fmt(lg, w[i].pieces)}×` : ''}${fmt(lg, w[i].practicalStartCm)} cm`, { align: 'left', size: 7.8 });
       }
@@ -264,7 +284,7 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
         const k = ease(Math.max(0, Math.min(1, (p - .25 - i * .04) / .5)));
         const x = lerp(150 + i * 14, i % 2 ? 326 : 34, k);
         const y = lerp(128, 86 + i * 22, k);
-        strand([[x, y], [x + 5, y + 14], [x - 3, y + 27], [x + 4, y + 36]], hex, 5.6, { shadow: true, alpha: .35 + .65 * k });
+        strand([[x, y], [x + 5, y + 14], [x - 3, y + 27], [x + 4, y + 36]], hex, 7.8, { shadow: true, alpha: .35 + .65 * k });
       });
       if (shown > 1) drawLabel(baseX(0), baseBottom + 27, fa ? 'نخ ۱ = چپ' : 'base 1 = left', { align: 'center', size: 8 });
     }
@@ -288,7 +308,7 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
         strand([[xc - 26, baseBottom + 8], [xc + 20, baseBottom + 12]], baseHex, 5.0, { shadow: true });
         [0, 1, 2].forEach((i) => { ctx.save(); roundRectPath(ctx, xc - 8, baseBottom + 3 + i * 4.2, 16, 3.6, 1.8); ctx.fillStyle = '#f3ead8'; ctx.fill(); ctx.strokeStyle = 'rgba(80,55,35,.5)'; ctx.stroke(); ctx.restore(); });
       }
-      drawLabel(centerX, 178, `${closureLabel(cl, isFa)} · ≈${fmt(lg, tieCm, 1)} cm`, { align: 'center', size: 8 });
+      drawLabel(centerX, 190, `${closureLabel(cl, isFa)} · ≈${fmt(lg, tieCm, 1)} cm`, { align: 'center', size: 8 });
     }
 
     if (phase.key === 'secure') {
@@ -297,11 +317,6 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
       const targetY = baseTop - 15;
       const ty = lerp(-6, targetY, ease(p));
       const tapeH = 19;
-      ctx.save();
-      ctx.globalAlpha = 0.25 + 0.75 * pe;
-      strand([[baseX(0) - 8, baseTop - 4], [baseX(0) - 8, baseTop + 30]], baseHex, 5.4, { shadow: false });
-      void tapeX;
-      ctx.restore();
       ctx.save();
       ctx.shadowColor = 'rgba(55,35,16,.28)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2.5;
       roundRectPath(ctx, baseX(0) - spacing * 0.7, ty, tapeW, tapeH, 5);
@@ -312,10 +327,10 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
       ctx.restore();
       working.slice(0, 4).forEach((th, i) => {
         const hex = pl.palette[th.color] ?? '#b85436'; const x = i % 2 ? 326 : 34; const y = 84 + i * 20;
-        strand([[x, y], [x + 4, y + 12], [x - 3, y + 25], [x + 3, y + 34]], hex, 5.4, { shadow: true, alpha: .88 });
+        strand([[x, y], [x + 4, y + 12], [x - 3, y + 25], [x + 3, y + 34]], hex, 7.8, { shadow: true, alpha: .88 });
         drawTag(x, y - 10, threadLetter(th.color), hex, false, 7);
       });
-      drawLabel(centerX, 178, fa ? 'نخ‌های پایه ثابت — نخ‌ها آزاد' : 'base strings secured · working threads free', { align: 'center', size: 8 });
+      drawLabel(centerX, 190, fa ? 'نخ‌های پایه ثابت — نخ‌ها آزاد' : 'base strings secured · working threads free', { align: 'center', size: 8 });
     }
 
     if (phase.key === 'introduce' || phase.key === 'knot') {
@@ -331,7 +346,7 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
       ctx.restore();
       working.slice(0, 4).forEach((th, i) => {
         const hex = pl.palette[th.color] ?? '#b85436'; const x = i % 2 ? 328 : 32; const y = 84 + i * 20;
-        strand([[x, y], [x + 4, y + 13], [x - 3, y + 26], [x + 3, y + 36]], hex, 5.4, { shadow: true, alpha: .9 });
+        strand([[x, y], [x + 4, y + 13], [x - 3, y + 26], [x + 3, y + 36]], hex, 7.8, { shadow: true, alpha: .9 });
       });
       const col0 = Math.max(1, Math.min(shown, firstKnot?.col ?? 1));
       const bx = baseX(col0 - 1);
@@ -341,19 +356,19 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
       const rowY = 86;
       // 6cm tail behind the base
       ctx.save(); ctx.globalAlpha = .65;
-      strokePath(ctx, catmull([[gapX, rowY - 4], [gapX - sign * 2, rowY + 12], [gapX + 2, rowY + 26]], 8), firstHex, 5.8, { behind: true, shadow: false, halo: 'rgba(255,248,236,.7)' });
+      strokePath(ctx, catmull([[gapX, rowY - 4], [gapX - sign * 2, rowY + 12], [gapX + 2, rowY + 26]], 8), firstHex, 7.8, { behind: true, shadow: false, halo: 'rgba(255,248,236,.7)' });
       ctx.restore();
       if (phase.key === 'introduce') {
         const k = ease(p);
         const supply: [number, number][] = [[gapX + sign * 46, 172], [gapX + sign * 38, 140], [gapX + sign * 20, 108], [gapX + sign * 4, rowY + 2], [gapX, rowY]];
         const sampled = catmull(supply, 10);
         const shownPts = sampled.slice(0, Math.max(2, Math.ceil(sampled.length * k)));
-        strokePath(ctx, shownPts, firstHex, 9.8, { shadow: true, halo: 'rgba(52,33,19,.85)', dash: time * 20 });
+        strokePath(ctx, shownPts, firstHex, 8.8, { shadow: true, halo: relLuminance(firstHex) > 0.44 ? 'rgba(52,33,19,.62)' : 'rgba(255,248,236,.7)', dash: time * 20, highlight: relLuminance(firstHex) > 0.44 && Math.abs(relLuminance(firstHex) - relLuminance(baseHex)) < 0.25 });
         drawTag(gapX + sign * 12, rowY + 14, firstLetter, firstHex, true, 9.5);
         // highlight base 1
         ctx.save(); ctx.globalAlpha = .35 + .2 * Math.sin(p * Math.PI * 4); ctx.fillStyle = '#f1c86f';
         roundRectPath(ctx, bx - spacing * 0.4, baseTop + 6, spacing * 0.8, baseBottom - baseTop - 8, 10); ctx.fill(); ctx.restore();
-        drawLabel(centerX, 178, fa ? `۶ cm دنباله پشت کار` : '6 cm tail behind work', { align: 'center', size: 8 });
+        drawLabel(centerX, 190, fa ? `۶ cm دنباله پشت کار` : '6 cm tail behind work', { align: 'center', size: 8 });
       } else {
         // first half-hitch forming, sharing the coach geometry
         const dir = firstKnot?.type === 'B' || firstKnot?.type === 'BF' ? 'b' : 'f';
@@ -373,13 +388,13 @@ export function PreparationPlayer({ plan, meas, lang, closure = 'braids', closur
           else { if (cur.length > 1) runs.push({ pts: cur, back: curB }); const lastPt = cur[cur.length - 1]; cur = [lastPt, s.p]; curB = s.back; }
         }
         if (cur.length > 1 && curB !== null) runs.push({ pts: cur, back: curB });
-        for (const r of runs.filter((r) => r.back)) strokePath(ctx, r.pts, firstHex, 9.6, { behind: true, alpha: .8, shadow: false, halo: 'rgba(52,33,19,.75)' });
+        for (const r of runs.filter((r) => r.back)) strokePath(ctx, r.pts, firstHex, 8.2, { behind: true, alpha: .8, shadow: false, halo: 'rgba(52,33,19,.62)' });
         // base occlusion patch
-        strokePath(ctx, catmull([[bx, rowY - u * 1.15], [bx, rowY + u * 0.72]], 6), baseHex, 7.2, { shadow: false, halo: 'rgba(255,248,236,.82)' });
-        for (const r of runs.filter((r) => !r.back)) strokePath(ctx, r.pts, firstHex, 10.4, { shadow: true, halo: 'rgba(52,33,19,.88)', dash: time * 30 });
+        strokePath(ctx, catmull([[bx, rowY - u * 1.15], [bx, rowY + u * 0.72]], 6), baseHex, 8.2, { shadow: false, halo: 'rgba(255,248,236,.70)' });
+        for (const r of runs.filter((r) => !r.back)) strokePath(ctx, r.pts, firstHex, 8.9, { shadow: true, halo: relLuminance(firstHex) > 0.44 ? 'rgba(52,33,19,.60)' : 'rgba(255,248,236,.70)', dash: time * 30 });
         drawTag(gapX, rowY + 26, firstLetter, firstHex, true, 9);
-        if (tighten > .8) drawKnotBead(ctx, bx, rowY, firstHex, firstKnot?.dir === 'R' ? 'R' : 'L', 0.8 + .2 * tighten, Math.min(1, (tighten - .8) / .2), false, true);
-        drawLabel(centerX, 178, fa ? `آماده اولین گره` : 'ready for the first knot', { align: 'center', size: 8 });
+        if (tighten > .8) drawWovenKnot(ctx, bx, rowY, firstHex, firstKnot?.dir === 'R' ? 'R' : 'L', { w: Math.min(36, spacing * 1.2), h: 29, alpha: Math.min(1, (tighten - .8) / .2), detailed: true, seed: 9, edgeLeft: col0 === 1, edgeRight: col0 === shown });
+        drawLabel(centerX, 190, fa ? `آماده اولین گره` : 'ready for the first knot', { align: 'center', size: 8 });
       }
     }
     ctx.restore();

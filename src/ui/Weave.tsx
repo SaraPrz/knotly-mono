@@ -49,6 +49,7 @@ function WeaveInner({ proj }: { proj: Project }) {
   const playLoopRef = useRef(0);
   const playStateRef = useRef({ t: 0, target: 1, dwell: 0 });
   const [expanded, setExpanded] = useState(false);
+  const [theaterExpanded, setTheaterExpanded] = useState(false);
   const [hitchPhase, setHitchPhase] = useState(initialHitchPhase);
   const [phase, setPhase] = useState<number | undefined>([.35, .719, 1][initialHitchPhase]);
   const [help, setHelp] = useState(false);
@@ -549,6 +550,15 @@ function WeaveInner({ proj }: { proj: Project }) {
   const moveText = phaseMove;
   const stepTitleFor = (s: Step) => ({row:isFa?'شروع رج':'Start the row',edge:isFa?'گره لبه':'Edge knot',float:isFa?'نخ را از پشت بیاور':'Bring the thread across',introduce:isFa?'نخ جدید بردار':'Pick up a new thread',switch:isFa?'رنگ را عوض کن':'Change colour',hold:isFa?'نخ پایه را نگه دار':'Hold the base thread',hitch:isFa?'نیم‌گره '+n(s.hitch?.n??1):'Half-hitch '+(s.hitch?.n??1),tuck:isFa?'نخ قبلی را جا بده':'Tuck the previous thread',retire:isFa?'نخ تمام‌شده را کنار بگذار':'Secure the finished thread',row2:''} as Record<string,string>)[s.kind];
 
+  useEffect(() => {
+    if (!theaterExpanded) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setTheaterExpanded(false); };
+    addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prevOverflow; removeEventListener('keydown', onKey); };
+  }, [theaterExpanded]);
+
   // keyboard (for tablets with keyboards / pedals)
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -753,7 +763,7 @@ function WeaveInner({ proj }: { proj: Project }) {
   const speedOptions = [0.25, 0.5, 1, 1.5, 2];
   const speedValue = speedOptions.includes(speed) ? speed : 1;
   const simulatorStage = (
-    <section className="coach-animation sim-theater" data-testid="coach-animation">
+    <section className={`coach-animation sim-theater${theaterExpanded ? ' sim-expanded' : ''}`} data-testid="coach-animation" aria-label={isFa ? 'پخش‌کننده نمایش بافت' : 'Weaving tutorial player'}>
       <WeavingSimulator
         plan={plan}
         ki={ki}
@@ -763,8 +773,10 @@ function WeaveInner({ proj }: { proj: Project }) {
         onViewChange={setView}
         compact={fast}
         className="coach-sim"
+        expanded={theaterExpanded}
+        onToggleExpand={() => setTheaterExpanded((v) => !v)}
       />
-      <div className="sim-under">
+      <div className="sim-under" style={{ '--sim-progress': `${Math.round(filmT * 1000) / 10}%` } as React.CSSProperties}>
         <div className="sim-caption" data-testid="sim-phase-caption" aria-live="off">
           <span className="sim-caption-eyebrow">{isFa ? 'در حال نمایش' : 'NOW PLAYING'}</span>
           <b>{phaseCaption}</b>

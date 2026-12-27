@@ -1707,3 +1707,305 @@ button.bo-cell { cursor: pointer; }
   .switch-lab-stage .sim-tool { font-size: .52rem; padding: 2px 5px; min-height: 26px; }
   .switch-lab-stage .sim-tool.icon { width: 26px; }
 }
+
+/* ==========================================================================
+   Visual & motion polish — premium craft tutorial player
+   ========================================================================== */
+/* Larger, calmer player surface with a soft daylight frame. */
+.coach-sim.sim-wrap {
+  height: clamp(320px, 44vh, 540px) !important;
+  min-height: 310px;
+  border-radius: 24px !important;
+  border: 1px solid rgba(111, 81, 48, .26) !important;
+  background: #e6d7c0 !important;
+  box-shadow: 0 18px 38px -30px rgba(48, 29, 11, .62), inset 0 1px 0 rgba(255, 252, 244, .72) !important;
+}
+.level-compact .coach-sim.sim-wrap { height: clamp(280px, 38vh, 450px) !important; min-height: 275px; }
+
+/* Player console: one calm control deck instead of nested cards. */
+.sim-under {
+  position: relative; gap: 6px; padding: 10px 12px 11px;
+  border-radius: 20px; border: 1px solid color-mix(in srgb, var(--line) 86%, transparent);
+  background: color-mix(in srgb, var(--card) 88%, var(--guide-paper));
+  box-shadow: 0 14px 30px -28px rgba(40, 23, 8, .65);
+}
+.sim-caption { align-items: center; gap: 4px 7px; min-height: 22px; }
+.sim-caption-eyebrow {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: .53rem; letter-spacing: .085em; color: var(--ink2);
+}
+.sim-caption-eyebrow::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.sim-caption b { font-size: .86rem; line-height: 1.25; font-weight: 750; letter-spacing: -.005em; }
+.sim-caption em {
+  font-size: .56rem; font-weight: 750; color: #8a5520; padding: 2px 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--guide-gold) 20%, transparent);
+}
+.sim-scrub-wrap { padding: 5px 0 7px; }
+.sim-scrub {
+  -webkit-appearance: none; appearance: none; height: 28px; background: transparent; cursor: pointer;
+}
+.sim-scrub::-webkit-slider-runnable-track {
+  height: 7px; border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) 0 var(--sim-progress, 0%), color-mix(in srgb, var(--ink) 16%, transparent) var(--sim-progress, 0%) 100%);
+  box-shadow: inset 0 1px 2px rgba(40, 23, 8, .16);
+}
+.sim-scrub::-moz-range-track {
+  height: 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  box-shadow: inset 0 1px 2px rgba(40, 23, 8, .16);
+}
+.sim-scrub::-moz-range-progress { height: 7px; border-radius: 999px; background: var(--accent); }
+.sim-scrub::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 20px; height: 20px; margin-top: -6.5px;
+  border-radius: 50%; background: var(--accent); border: 3px solid #fff8ec;
+  box-shadow: 0 2px 7px rgba(45, 25, 10, .36); cursor: grab;
+}
+.sim-scrub::-moz-range-thumb {
+  width: 15px; height: 15px; border-radius: 50%; background: var(--accent); border: 3px solid #fff8ec;
+  box-shadow: 0 2px 7px rgba(45, 25, 10, .36); cursor: grab;
+}
+.sim-marker-ticks { top: 13px; }
+.sim-marker-ticks i { width: 2px; height: 8px; background: rgba(78, 52, 30, .26); }
+.sim-marker-ticks i.past { background: color-mix(in srgb, var(--accent) 82%, #fff); }
+.sim-marker-labels {
+  gap: 2px; padding: 1px 0 0; scrollbar-width: none; -ms-overflow-style: none;
+}
+.sim-marker-labels::-webkit-scrollbar { display: none; }
+.sim-marker-label {
+  padding: 4px 6px; min-height: 25px; font-size: .57rem; font-weight: 750;
+  border-radius: 8px; transition: background .16s ease, color .16s ease;
+}
+.sim-marker-label.on {
+  color: #fffaf2; background: var(--guide-primary);
+  box-shadow: 0 3px 8px -4px rgba(30, 47, 38, .6);
+}
+.sim-transport.anim-ctl { gap: 5px; padding-top: 2px; }
+.sim-transport .iconbtn {
+  width: 36px; height: 36px; min-height: 36px; border-radius: 50%;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 76%, transparent);
+}
+.sim-transport > .iconbtn:nth-child(2) {
+  width: 46px; height: 46px; min-height: 46px;
+  background: var(--accent) !important; color: var(--accent-ink) !important;
+  border-color: transparent !important; box-shadow: 0 6px 16px -8px rgba(120, 65, 25, .75);
+}
+.sim-transport > .iconbtn:nth-child(2) svg { width: 20px; height: 20px; }
+.sim-chip {
+  min-height: 34px !important; padding: 4px 10px !important; font-size: .62rem !important;
+  border-radius: 999px !important;
+}
+.sim-speed { margin-inline-start: auto; }
+.sim-speed select {
+  min-height: 34px; border-radius: 999px; padding: 0 8px !important;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 80%, transparent);
+  font-weight: 750;
+}
+.coach-phase-buttons { gap: 5px; }
+.coach-phase-buttons .chip {
+  min-height: 33px; padding: 4px 8px; font-size: .63rem; border-radius: 999px;
+}
+.coach-phase-buttons .chip[aria-pressed='true'] {
+  background: var(--guide-primary); color: var(--guide-primary-ink); border-color: transparent;
+}
+
+/* Calmer tool pills on the visualization, clear active/back states. */
+.sim-view-badge {
+  left: 10px; top: 10px; padding: 4px 10px; background: rgba(255, 249, 238, .88);
+  border: 1px solid rgba(110, 80, 50, .30); box-shadow: 0 4px 12px rgba(48, 28, 10, .18);
+  font-size: .58rem; backdrop-filter: blur(6px);
+}
+.sim-tools { right: 8px; top: 8px; left: 66px; gap: 3px; max-width: none; flex-wrap: wrap; justify-content: flex-end; }
+.sim-tool {
+  min-height: 30px; padding: 3px 7px; border-radius: 999px;
+  border: 1px solid rgba(110, 80, 50, .28); background: rgba(255, 249, 238, .86);
+  color: #39281b; font-weight: 750; box-shadow: 0 3px 9px rgba(48, 28, 10, .14);
+  backdrop-filter: blur(6px); transition: background .15s ease, color .15s ease, transform .15s ease;
+}
+.sim-tool:active { transform: scale(.96); }
+.sim-tool.on { background: #315947; border-color: #315947; color: #fffaf2; }
+.sim-tool.icon { width: 29px; font-size: .94rem; }
+
+/* Instruction card: one clear sentence, quiet reference row, no nested boxes. */
+.coach-instruction.coach-now {
+  padding: 10px 13px 9px; border-radius: 18px; gap: 5px;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  background: color-mix(in srgb, var(--card) 84%, var(--guide-paper));
+  box-shadow: 0 10px 24px -30px rgba(40, 23, 8, .55);
+}
+.coach-instruction .coach-step-head .studio-eyebrow {
+  display: inline-flex; align-items: center; gap: 5px; font-size: .57rem; letter-spacing: .075em;
+}
+.coach-instruction .coach-step-head .studio-eyebrow::before {
+  content: ''; width: 14px; height: 2px; border-radius: 2px; background: var(--accent);
+}
+.coach-instruction .coach-step-head small { font-size: .58rem; letter-spacing: .01em; }
+.coach-instruction p[data-testid='coach-action'] {
+  font-size: .92rem; line-height: 1.42; font-weight: 650; letter-spacing: -.003em;
+}
+.coach-instruction .coach-holdmove {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-top: 1px;
+  padding-top: 6px; border-top: 1px dashed color-mix(in srgb, var(--line) 80%, transparent);
+}
+.coach-instruction .coach-holdmove > div {
+  display: inline-flex; align-items: baseline; gap: 4px; padding: 0; border-radius: 0; background: transparent !important;
+}
+.coach-instruction .coach-holdmove span { font-size: .51rem; letter-spacing: .07em; color: var(--ink2); }
+.coach-instruction .coach-holdmove b { font-size: .65rem; line-height: 1.34; font-weight: 600; color: var(--ink2); }
+
+/* Result + next as a slim supporting strip, not a rival card. */
+.coach-follow {
+  border: 0; border-radius: 0; background: transparent; padding: 2px 4px 4px; margin: 0 0 5px;
+  grid-template-columns: 1fr; gap: 2px;
+}
+.coach-follow .coach-result { gap: 7px; }
+.coach-follow .knot-result-svg {
+  width: 48px !important; height: 36px !important; border-radius: 9px;
+  box-shadow: 0 3px 8px -4px rgba(40, 23, 8, .35);
+}
+.coach-follow .coach-result b { font-size: .61rem; }
+.coach-follow .coach-result span { font-size: .61rem; }
+.coach-follow .coach-next { font-size: .6rem; padding-inline-start: 2px; }
+
+/* Secondary navigation row: compact, low-contrast, still fully reachable. */
+.coach-nav-row {
+  gap: 5px; padding: 5px 6px; margin: 0 0 7px; border-radius: 15px;
+  border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  background: color-mix(in srgb, var(--card) 50%, transparent);
+}
+.coach-nav-row .coach-jumpbar { flex-wrap: wrap; gap: 4px; }
+.coach-nav-row .jump-group {
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 999px; padding: 1px 3px;
+}
+.coach-nav-row .jump-group > button { width: 26px; height: 26px; }
+.coach-nav-row .jump-next-colour {
+  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  color: var(--ink) !important; font-weight: 750 !important;
+}
+.coach-nav-row .coach-level-chip,
+.coach-nav-row .jump-open,
+.coach-more-btn {
+  border-radius: 999px !important; border: 1px solid var(--line) !important;
+  background: color-mix(in srgb, var(--card) 68%, transparent) !important;
+  min-height: 29px !important; font-size: .61rem !important;
+}
+.coach-more-btn { margin: 0; padding: 3px 10px; color: var(--ink2); }
+
+/* Switch / trouble / details stay accessible but visually quieter. */
+.coach-switch-compact {
+  border-radius: 17px; border-color: color-mix(in srgb, var(--line) 86%, transparent);
+  background: color-mix(in srgb, var(--card) 66%, transparent);
+  box-shadow: none;
+}
+.coach-switch-compact .switch-card-head h3 { font-size: .76rem; }
+.coach-trouble { border-radius: 15px; background: color-mix(in srgb, var(--card) 44%, transparent); }
+.coach-trouble summary { font-size: .68rem; color: var(--ink2); }
+
+/* Full-screen / expanded tutorial player. */
+.coach-animation.sim-expanded {
+  position: fixed !important; inset: 0 !important; z-index: 3000 !important;
+  width: 100vw !important; height: 100vh !important; height: 100dvh !important;
+  margin: 0 !important; padding: 0 !important;
+  display: flex !important; flex-direction: column !important; gap: 0 !important;
+  background: #e6d7c0;
+}
+.coach-animation.sim-expanded .coach-sim.sim-wrap {
+  flex: 1 1 auto; width: 100% !important; height: auto !important; min-height: 0 !important;
+  border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+}
+.coach-animation.sim-expanded .sim-under {
+  position: relative; z-index: 5; flex: none; margin-top: -16px;
+  border-radius: 22px 22px 0 0 !important; border: 0 !important;
+  padding: 9px 14px calc(10px + env(safe-area-inset-bottom)) !important;
+  background: color-mix(in srgb, var(--card) 95%, var(--guide-paper));
+  box-shadow: 0 -14px 30px rgba(26, 15, 6, .18);
+  max-height: 46vh; overflow-y: auto;
+}
+.coach-animation.sim-expanded .sim-caption b { font-size: .9rem; }
+.coach-animation.sim-expanded .sim-view-badge { left: 12px; top: 12px; }
+.coach-animation.sim-expanded .sim-tools { left: 76px; right: 12px; top: 12px; justify-content: flex-end; }
+
+/* Shared prep/finish players match the same crafted frame. */
+.prep-player .setup-diagram.prep-canvas-wrap,
+.finish-canvas-wrap {
+  border-radius: 18px !important; border-color: rgba(111, 81, 48, .26) !important;
+  box-shadow: 0 12px 26px -24px rgba(44, 26, 10, .55);
+  background: #e6d7c0 !important;
+}
+.prep-player .setup-diagram.prep-canvas-wrap { height: 224px !important; }
+.finish-canvas-wrap { height: 224px; }
+.prep-media { gap: 6px; margin-top: 2px; }
+.prep-media-btn {
+  border-radius: 50%; min-width: 34px; min-height: 34px;
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  border-color: var(--line);
+}
+.prep-media-btn[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.prep-media-btn.text { border-radius: 999px; padding: 0 10px; font-weight: 750; }
+.prep-scrub { -webkit-appearance: none; appearance: none; height: 26px; background: transparent; }
+.prep-scrub::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.prep-scrub::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 17px; height: 17px; margin-top: -5.5px;
+  border-radius: 50%; background: var(--accent); border: 2.5px solid #fff8ec; box-shadow: 0 2px 6px rgba(45, 25, 10, .3);
+}
+.prep-scrub::-moz-range-track { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.prep-scrub::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: var(--accent); border: 2.5px solid #fff8ec; }
+.prep-media-caption b { font-size: .79rem; }
+.prep-media-caption span { font-size: .66rem; }
+
+@media (max-width: 430px) {
+  .coach-sim.sim-wrap {
+    height: clamp(286px, 38vh, 410px) !important; min-height: 276px;
+    border-radius: 20px !important;
+  }
+  .level-compact .coach-sim.sim-wrap { height: clamp(266px, 34vh, 380px) !important; min-height: 258px; }
+  .sim-under { padding: 7px 9px 8px; border-radius: 17px; gap: 4px; }
+  .sim-caption b { font-size: .78rem; }
+  .sim-scrub-wrap { padding: 3px 0 5px; }
+  .sim-marker-label { font-size: .53rem; padding: 3px 4px; }
+  .sim-transport.anim-ctl { padding-top: 0; }
+  .sim-transport > .iconbtn:nth-child(2) { width: 40px; height: 40px; min-height: 40px; }
+  .sim-transport .iconbtn { width: 33px; height: 33px; min-height: 33px; }
+  .sim-tools { left: 62px; right: 7px; gap: 3px; }
+  .sim-tool { min-height: 28px; padding: 2px 5px; font-size: .54rem; }
+  .sim-tool.icon { width: 27px; font-size: .88rem; }
+  .coach-instruction.coach-now { padding: 8px 11px 8px; border-radius: 17px; }
+  .coach-instruction p[data-testid='coach-action'] { font-size: .84rem; }
+  .coach-instruction .coach-holdmove b { font-size: .62rem; }
+  .coach-follow .knot-result-svg { width: 44px !important; height: 34px !important; }
+  .coach-nav-row { padding: 4px 5px; border-radius: 14px; }
+  .prep-player .setup-diagram.prep-canvas-wrap { height: 208px !important; }
+  .finish-canvas-wrap { height: 208px; }
+}
+@media (max-width: 350px) {
+  .coach-sim.sim-wrap { height: 238px !important; min-height: 232px; }
+  .sim-under { padding: 4px 6px 5px; gap: 2px; }
+  .sim-caption-eyebrow { font-size: .47rem; }
+  .sim-caption b { font-size: .72rem; }
+  .sim-scrub-wrap { padding: 1px 0 2px; }
+  .sim-scrub { height: 24px; }
+  .sim-scrub::-webkit-slider-thumb { width: 17px; height: 17px; margin-top: -5px; }
+  .sim-marker-label { font-size: .47rem; padding: 1px 3px; min-height: 20px; }
+  .sim-transport.anim-ctl { gap: 3px; }
+  .sim-transport > .iconbtn:nth-child(2) { width: 32px; height: 32px; min-height: 32px; }
+  .sim-transport .iconbtn { width: 27px; height: 27px; min-height: 27px; }
+  .sim-chip { min-height: 27px !important; padding: 2px 7px !important; font-size: .55rem !important; }
+  .sim-speed select { min-height: 27px; font-size: .56rem; padding: 0 5px !important; }
+  .sim-tools { left: 60px; right: 5px; top: 5px; gap: 2px; }
+  .sim-view-badge { left: 6px; top: 7px; padding: 3px 7px; font-size: .5rem; }
+  .sim-tool { min-height: 24px; padding: 1px 4px; font-size: .48rem; }
+  .sim-tool.icon { width: 23px; font-size: .8rem; }
+  .coach-instruction.coach-now { padding: 7px 9px 6px; gap: 3px; }
+  .coach-instruction .coach-step-head .studio-eyebrow { font-size: .52rem; }
+  .coach-instruction p[data-testid='coach-action'] { font-size: .78rem; line-height: 1.36; }
+  .coach-instruction .coach-holdmove { gap: 1px 9px; padding-top: 4px; }
+  .coach-instruction .coach-holdmove b { font-size: .59rem; }
+  .coach-phase-buttons .chip { font-size: .55rem; padding: 2px 4px; min-height: 26px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sim-tool, .sim-marker-label, .coach-animation, .sim-under { transition: none !important; }
+}

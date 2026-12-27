@@ -22,10 +22,12 @@ export interface WeavingSimulatorProps {
   className?: string;
   testId?: string;
   ariaLabel?: string;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
 }
 
 export function WeavingSimulator({
-  plan, ki, filmT, lang, view: controlledView, onViewChange, allDone, compact, quiet, className = '', testId = 'weaving-simulator', ariaLabel,
+  plan, ki, filmT, lang, view: controlledView, onViewChange, allDone, compact, quiet, className = '', testId = 'weaving-simulator', ariaLabel, expanded, onToggleExpand,
 }: WeavingSimulatorProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -38,12 +40,13 @@ export function WeavingSimulator({
   const [mode, setMode] = useState<'closeup' | 'workbench'>('closeup');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [highlight, setHighlight] = useState(true);
   const camCur = useRef<{ scale: number; cx: number; cy: number } | null>(null);
   const camInit = useRef(false);
   const rafRef = useRef(0);
   const lastTs = useRef(0);
-  const propsRef = useRef({ plan, ki, filmT, lang, view, allDone, quiet, layout, mode, zoom, pan, size });
-  propsRef.current = { plan, ki, filmT, lang, view, allDone, quiet, layout, mode, zoom, pan, size };
+  const propsRef = useRef({ plan, ki, filmT, lang, view, allDone, quiet, layout, mode, zoom, pan, size, highlight });
+  propsRef.current = { plan, ki, filmT, lang, view, allDone, quiet, layout, mode, zoom, pan, size, highlight };
   const reducedRef = useRef(false);
   useEffect(() => {
     try { reducedRef.current = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false; } catch { reducedRef.current = false; }
@@ -76,7 +79,7 @@ export function WeavingSimulator({
     if (!canvas || !renderer || p.size.w < 2 || p.size.h < 2) return;
     const film = buildKnotFilm(p.plan, p.ki, p.lang);
     const k = p.plan.knots[film.knotIndex];
-    const focus = { x: p.layout.x(k?.col ?? 1), y: p.layout.y(k?.row ?? 1) + (compact ? 0 : p.layout.rowH * 0.05) };
+    const focus = { x: p.layout.x(k?.col ?? 1), y: p.layout.y(k?.row ?? 1) + p.layout.rowH * (compact ? 0.04 : 0.10) };
     const target = simCameraTarget(p.layout, focus, { mode: p.mode, zoom: p.zoom, panX: p.pan.x, panY: p.pan.y, back: p.view === 'back' }, p.size.w, p.size.h);
     if (!camInit.current || !camCur.current) { camCur.current = { ...target }; camInit.current = true; }
     const dpr = Math.min(1.6, Math.max(1, (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1));
@@ -84,6 +87,7 @@ export function WeavingSimulator({
     renderer.draw(canvas, {
       plan: p.plan, ki: p.ki, filmT: p.filmT, view: p.view, camera,
       width: p.size.w, height: p.size.h, dpr, lang: p.lang, allDone: p.allDone, quiet: p.quiet,
+      highlightActiveThread: p.highlight,
     });
   }, [compact]);
 
@@ -98,7 +102,7 @@ export function WeavingSimulator({
     if (p.size.w < 2 || p.size.h < 2) return;
     const film = buildKnotFilm(p.plan, p.ki, p.lang);
     const k = p.plan.knots[film.knotIndex];
-    const focus = { x: p.layout.x(k?.col ?? 1), y: p.layout.y(k?.row ?? 1) + p.layout.rowH * 0.05 };
+    const focus = { x: p.layout.x(k?.col ?? 1), y: p.layout.y(k?.row ?? 1) + p.layout.rowH * (compact ? 0.04 : 0.10) };
     const target = simCameraTarget(p.layout, focus, { mode: p.mode, zoom: p.zoom, panX: p.pan.x, panY: p.pan.y, back: p.view === 'back' }, p.size.w, p.size.h);
     if (!camInit.current || !camCur.current) { camCur.current = { ...target }; camInit.current = true; }
     const cur = camCur.current;
@@ -118,11 +122,11 @@ export function WeavingSimulator({
     }
     draw();
     rafRef.current = requestAnimationFrame(frame);
-  }, [draw]);
+  }, [draw, compact]);
 
   useLayoutEffect(() => {
     schedule();
-  }, [plan, ki, filmT, lang, view, size.w, size.h, mode, zoom, pan.x, pan.y, allDone, quiet, schedule]);
+  }, [plan, ki, filmT, lang, view, size.w, size.h, mode, zoom, pan.x, pan.y, allDone, quiet, highlight, schedule]);
 
   useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
 
@@ -164,6 +168,7 @@ export function WeavingSimulator({
       data-film-t={filmT.toFixed(4)}
       data-view={view}
       data-camera-mode={mode}
+      data-highlight={highlight ? '1' : '0'}
     >
       <canvas
         ref={canvasRef}
@@ -194,6 +199,10 @@ export function WeavingSimulator({
             <button type="button" className={'sim-tool' + (view === 'back' ? ' on' : '')} data-testid="sim-view-toggle" aria-pressed={view === 'back'} onClick={() => setView(view === 'front' ? 'back' : 'front')} title={fa ? 'دیدن پشت کار' : 'Inspect the back'}>
               {view === 'front' ? (fa ? 'پشت' : 'Back') : (fa ? 'رو' : 'Front')}
             </button>
+            <button type="button" className={'sim-tool icon' + (highlight ? ' on' : '')} data-testid="sim-highlight" aria-pressed={highlight} aria-label={fa ? 'هایلایت نخ در حال کار (خودکار برای رنگ‌های مشابه)' : 'Highlight working thread (automatic for similar colours)'} title={fa ? 'هایلایت نخ در حال کار' : 'Highlight working thread'} onClick={() => setHighlight((h) => !h)}>✦</button>
+            {onToggleExpand && (
+              <button type="button" className={'sim-tool icon' + (expanded ? ' on' : '')} data-testid="sim-expand" aria-pressed={!!expanded} aria-label={expanded ? (fa ? 'خروج از تمام‌صفحه' : 'Exit full-screen view') : (fa ? 'نمای تمام‌صفحه' : 'Full-screen view')} title={expanded ? (fa ? 'خروج از تمام‌صفحه' : 'Exit full-screen') : (fa ? 'تمام‌صفحه' : 'Full screen')} onClick={onToggleExpand}>{expanded ? '⤡' : '⤢'}</button>
+            )}
           </div>
         </>
       )}
